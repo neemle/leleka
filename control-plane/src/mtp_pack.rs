@@ -1,5 +1,6 @@
-//! Structural preflight for the current Qwen3.8 Flash Next Q2 MTP runtime.
-//! Checks current MTP tensor geometry, not values, base-model pairing or draft quality.
+//! Structural preflight for the Q2 MTP runtime of a served model.
+//! Checks MTP tensor geometry, not values, base-model pairing or draft quality.
+use leleka_model_profile::DraftShape;
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -8,43 +9,17 @@ use std::{
 };
 
 const INDEX_LIMIT: u64 = 64 * 1024;
-// Strata 41cf05a0, include/strata/kernels/cpu/expert.hpp: NE * BLOB.
-const EXPERT_BYTES: u64 = 512 * 1_382_400;
-// Shapes from pinned upstream mtp-manifest.json, normalized by tools/mtp_rt.py.
-// Consumer: Strata 41cf05a0, src/core/mtp.cpp (N=2560, HC=4, NH=24, HD=256).
-const REQUIRED: &[(&str, &str, u64, u64)] = &[
-    ("fc_embedding.weight", "q8_0", 2560, 2560),
-    ("fc_hidden.weight", "q8_0", 2560, 2560),
-    ("self_attn.q_proj.weight", "q8_0", 12288, 2560),
-    ("self_attn.k_proj.weight", "q8_0", 512, 2560),
-    ("self_attn.v_proj.weight", "q8_0", 512, 2560),
-    ("self_attn.o_proj.weight", "q8_0", 2560, 6144),
-    ("mlp.shared_expert.gate_proj.weight", "q8_0", 640, 2560),
-    ("mlp.shared_expert.up_proj.weight", "q8_0", 640, 2560),
-    ("mlp.shared_expert.down_proj.weight", "q8_0", 2560, 640),
-    ("attn_hyper_connection.block_inject_weight.weight", "bf16", 4, 10240),
-    ("attn_hyper_connection.input_mix_weight_down.weight", "bf16", 320, 10240),
-    ("attn_hyper_connection.input_mix_weight_up.weight", "bf16", 10240, 320),
-    ("hyper_connection_mixer.input_mix_weight_down.weight", "bf16", 320, 10240),
-    ("hyper_connection_mixer.input_mix_weight_up.weight", "bf16", 10240, 320),
-    ("mlp.gate.weight", "bf16", 512, 2560),
-    ("mlp.shared_expert_gate.weight", "bf16", 1, 2560),
-    ("mlp_hyper_connection.block_inject_weight.weight", "bf16", 4, 10240),
-    ("mlp_hyper_connection.input_mix_weight_down.weight", "bf16", 320, 10240),
-    ("mlp_hyper_connection.input_mix_weight_up.weight", "bf16", 10240, 320),
-    ("attn_hyper_connection.hc_norm.weight", "f32", 1, 10240),
-    ("hyper_connection_mixer.hc_norm.weight", "f32", 1, 10240),
-    ("mlp_hyper_connection.hc_norm.weight", "f32", 1, 10240),
-    ("pre_fc_norm_embedding.weight", "f32", 1, 2560),
-    ("pre_fc_norm_hidden.weight", "f32", 1, 10240),
-    ("self_attn.k_norm.weight", "f32", 1, 256),
-    ("self_attn.q_norm.weight", "f32", 1, 256),
-];
-const OPTIONAL: &[(&str, &str, u64, u64)] = &[
-    ("self_attn.indexer.index_qk_proj.weight", "q8_0", 640, 2560),
-    ("self_attn.indexer.k_layernorm.weight", "f32", 1, 128),
-    ("self_attn.indexer.q_layernorm.weight", "f32", 1, 128),
-];
+/// The draft shapes the served models have. The size of `experts.bin` (Strata 41cf05a0,
+/// include/strata/kernels/cpu/expert.hpp: NE * BLOB) says which one a directory holds; the runtime then checks it
+/// against the model it serves.
+const SHAPES: [DraftShape; 2] = [DraftShape::FLASH_NEXT, DraftShape::QWEN4_35B];
+
+fn shape_of(expert_bytes: u64) -> Result<DraftShape, &'static str> {
+    SHAPES
+        .into_iter()
+        .find(|shape| shape.expert_bank_bytes() as u64 == expert_bytes)
+        .ok_or("MTP Q2 experts size does not match the draft profile of a served model")
+}
 
 fn regular(path: &Path) -> Result<File, &'static str> {
     let mut options = OpenOptions::new();
@@ -86,15 +61,12 @@ pub fn check(directory: &Path) -> Result<(), &'static str> {
     let text = read_index(directory)?;
     let dense = regular(&directory.join("dense.bin"))?.metadata().map_err(|_| "cannot inspect MTP dense file")?.len();
     let experts = regular(&directory.join("experts.bin"))?.metadata().map_err(|_| "cannot inspect MTP experts")?.len();
-    if experts != EXPERT_BYTES {
-        return Err("MTP Q2 experts size does not match the 512-expert runtime profile");
-    }
-    validate_index(&text, dense)
+    validate_index(&shape_of(experts)?, &text, dense)
 }
 
 type Shapes<'a> = HashMap<&'a str, (&'a str, u64, u64)>;
 
-fn validate_index(text: &str, dense_bytes: u64) -> Result<(), &'static str> {
+fn validate_index(shape: &DraftShape, text: &str, dense_bytes: u64) -> Result<(), &'static str> {
     if !text.is_ascii() {
         return Err("MTP index must use the ASCII engine format");
     }
@@ -107,7 +79,7 @@ fn validate_index(text: &str, dense_bytes: u64) -> Result<(), &'static str> {
         tensors.insert(fields[0], (fields[1], rows, cols));
         ranges.push(range);
     }
-    check_shapes(&tensors)?;
+    check_shapes(shape, &tensors)?;
     check_ranges(ranges, dense_bytes)
 }
 
@@ -164,16 +136,16 @@ fn row_size(kind: &str, rows: u64, cols: u64) -> Result<u64, &'static str> {
     .ok_or("MTP tensor row size overflow")
 }
 
-/// Every required tensor is present with the runtime's dtype and shape; an optional one matches when present.
-fn check_shapes(tensors: &Shapes) -> Result<(), &'static str> {
-    for &(name, kind, rows, cols) in REQUIRED {
-        if tensors.get(name) != Some(&(kind, rows, cols)) {
-            return Err("MTP required tensor dtype or geometry does not match the current runtime");
-        }
-    }
-    for &(name, kind, rows, cols) in OPTIONAL {
-        if tensors.get(name).is_some_and(|shape| *shape != (kind, rows, cols)) {
-            return Err("MTP optional tensor dtype or geometry does not match the current runtime");
+/// Every required tensor is present with the runtime's dtype and shape; an optional one (the indexer, which the draft
+/// never reads) matches when present.
+fn check_shapes(shape: &DraftShape, tensors: &Shapes) -> Result<(), &'static str> {
+    let required = shape.dense_tensors(false);
+    for tensor in shape.dense_tensors(true) {
+        let optional = required.iter().all(|t| t.name != tensor.name);
+        let wanted = (tensor.kind.name(), tensor.rows as u64, tensor.columns as u64);
+        let found = tensors.get(tensor.name);
+        if found.is_none_or(|found| *found != wanted) && !(optional && found.is_none()) {
+            return Err("MTP tensor dtype or geometry does not match the current runtime");
         }
     }
     Ok(())
@@ -194,25 +166,44 @@ fn check_ranges(mut ranges: Vec<(u64, u64)>, dense_bytes: u64) -> Result<(), &'s
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> (String, u64) {
+    const FLASH: DraftShape = DraftShape::FLASH_NEXT;
+    const FLASH_EXPERT_BYTES: u64 = 707_788_800;
+
+    /// The index of `shape` with its indexer tensors, and the length of the dense file it describes.
+    fn fixture_of(shape: DraftShape) -> (String, u64) {
         let mut text = String::new();
         let mut end = 0u64;
-        for (name, kind, rows, cols) in REQUIRED.iter().chain(OPTIONAL) {
-            let at = end.div_ceil(256) * 256;
-            let bytes = match *kind {
-                "q8_0" => rows * (cols / 32) * 34,
-                "bf16" => rows * cols * 2,
-                _ => rows * cols * 4,
-            };
-            text.push_str(&format!("{name} {kind} {rows} {cols} {at} {bytes}\n"));
-            end = at + bytes;
+        for t in shape.dense_tensors(true) {
+            let (name, kind, rows, columns) = (t.name, t.kind.name(), t.rows, t.columns);
+            text.push_str(&format!("{name} {kind} {rows} {columns} {} {}\n", t.offset, t.bytes()));
+            end = (t.offset + t.bytes()) as u64;
         }
         (text, end)
+    }
+    fn fixture() -> (String, u64) {
+        fixture_of(FLASH)
+    }
+    fn validate_flash(text: &str, bytes: u64) -> Result<(), &'static str> {
+        validate_index(&FLASH, text, bytes)
+    }
+    #[test]
+    fn flash_next_sizes_are_those_of_the_shipped_pack() {
+        assert_eq!(fixture().1, 116_099_072);
+        assert_eq!(FLASH.expert_bank_bytes() as u64, FLASH_EXPERT_BYTES);
+    }
+    #[test]
+    fn the_expert_file_size_names_the_shape_and_the_index_must_agree_with_it() {
+        let qwen4 = shape_of(226_492_416).unwrap();
+        assert!(qwen4 == DraftShape::QWEN4_35B);
+        let (text, bytes) = fixture_of(qwen4);
+        validate_index(&qwen4, &text, bytes).unwrap();
+        assert!(validate_flash(&text, bytes).is_err());
+        assert!(shape_of(FLASH_EXPERT_BYTES - 1).is_err());
     }
     #[test]
     fn validates_layout_and_rejects_malformed_mtp() {
         let (text, bytes) = fixture();
-        validate_index(&text, bytes).unwrap();
+        validate_flash(&text, bytes).unwrap();
         for invalid in [
             text.replacen(' ', "\u{a0}", 1),
             text.replacen("q8_0", "bf16", 1),
@@ -226,15 +217,16 @@ mod tests {
             text.replacen("fc_hidden", "fc_embedding", 1),
             text.replacen("2560 2560", "18446744073709551615 2560", 1),
         ] {
-            assert!(validate_index(&invalid, bytes).is_err());
+            assert!(validate_flash(&invalid, bytes).is_err());
         }
-        assert!(validate_index(&text, bytes - 1).is_err());
-        assert!(validate_index(&text, bytes + 1).is_err());
+        assert!(validate_flash(&text, bytes - 1).is_err());
+        assert!(validate_flash(&text, bytes + 1).is_err());
     }
     #[test]
     fn rejects_byte_consistent_transposed_or_undersized_tensors() {
         let (text, bytes) = fixture();
-        for (name, _, _, _) in REQUIRED.iter().chain(OPTIONAL) {
+        for tensor in FLASH.dense_tensors(true) {
+            let name = tensor.name;
             let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
             let line = lines.iter_mut().find(|line| line.starts_with(&format!("{name} "))).unwrap();
             let mut fields: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
@@ -247,7 +239,7 @@ mod tests {
                 fields[5] = (fields[5].parse::<u64>().unwrap() / 2).to_string();
             }
             *line = fields.join(" ");
-            assert!(validate_index(&lines.join("\n"), bytes).unwrap_err().contains("geometry"), "{name}");
+            assert!(validate_flash(&lines.join("\n"), bytes).unwrap_err().contains("geometry"), "{name}");
         }
     }
     /// Create `name` in `dir` as a sparse file of `len` bytes.
@@ -287,11 +279,11 @@ mod tests {
         let (text, bytes) = fixture();
         fs::write(dir.join("dense.txt"), text).unwrap();
         sized(&dir, "dense.bin", bytes);
-        sized(&dir, "experts.bin", EXPERT_BYTES);
+        sized(&dir, "experts.bin", FLASH_EXPERT_BYTES);
         check(&dir).unwrap();
-        sized(&dir, "experts.bin", EXPERT_BYTES - 1);
+        sized(&dir, "experts.bin", FLASH_EXPERT_BYTES - 1);
         assert!(check(&dir).is_err());
-        sized(&dir, "experts.bin", EXPERT_BYTES);
+        sized(&dir, "experts.bin", FLASH_EXPERT_BYTES);
         fs::remove_file(dir.join("dense.bin")).unwrap();
         assert!(check(&dir).is_err());
         refuses_symlinked_dense(&dir);

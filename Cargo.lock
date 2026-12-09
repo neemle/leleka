@@ -1278,6 +1278,7 @@ dependencies = [
  "leleka-kar-codec",
  "leleka-memory",
  "leleka-model-format",
+ "leleka-model-profile",
  "leleka-obs",
  "leleka-offline-tools",
  "leleka-quant-core",
