@@ -3,7 +3,8 @@
 use super::{
     ChunkCommit, ChunkRowResidual, Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, GrRole,
     InjectedResidual, LayerId, ModelBinding, PlePrior, Position, QsaIndexPrior, QwenChunkTxn, QwenSession, QwenStepTxn,
-    Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepOrigin, TokenId, TokenLayer, host_charge_bounded,
+    Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepOrigin, TokenId, TokenLayer, attention_pointer_bytes,
+    host_charge_bounded, rolling_state_bytes,
 };
 #[cfg(test)]
 use super::{GdnChunkStart, PromptInit};

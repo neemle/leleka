@@ -7,6 +7,7 @@ use super::{
     GdnChunkSeal, GdnChunkStart, GdnPrior, GrRole, LayerId, Position, Rc, Result, TargetStepOrigin, TokenId,
     TokenLayer, host_charge_bounded,
 };
+use leleka_cuda_driver::Dims;
 
 impl GdnChunkStart {
     pub(in crate::qwen_forward) fn prior(&self) -> &GdnPrior {
@@ -265,6 +266,6 @@ impl ChunkCommit {
 // Charge new rolling GDN/PLE, two QSA pointer vectors and appended pages,
 // all T inputs + residuals + copied warm witnesses; baseline owners/caches
 // remain charged externally. Does not retain T full recurrent snapshots.
-pub(super) fn host_charge(tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
-    host_charge_bounded(tokens, end, 64, serving_cells)
+pub(super) fn host_charge(dims: Dims, tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
+    host_charge_bounded(dims, tokens, end, (64, serving_cells))
 }

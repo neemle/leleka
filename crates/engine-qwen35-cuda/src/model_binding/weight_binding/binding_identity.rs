@@ -16,8 +16,12 @@ impl fmt::Display for InputBindingError {
 }
 impl std::error::Error for InputBindingError {}
 impl BindingIdentity {
-    pub(super) fn new(serving_cells: u64) -> Self {
-        Self(Rc::new(BindingSeal { serving_cells }))
+    pub(super) fn new(serving_cells: u64, dims: leleka_cuda_driver::Dims) -> Self {
+        Self(Rc::new(BindingSeal { serving_cells, dims }))
+    }
+    /// The widths and counts of the kernel set the model was bound under.
+    pub(crate) fn dims(&self) -> leleka_cuda_driver::Dims {
+        self.0.dims
     }
     pub(crate) fn matches(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)

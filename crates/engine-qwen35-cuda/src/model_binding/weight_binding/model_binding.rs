@@ -32,7 +32,7 @@ impl ModelBinding {
         let (embedding_kind, embedding_bytes) = embedding_row_layout(&artifact, dims)?;
         let layers = bind_layers(&artifact, geometry.trunk_layers, geometry.file_blocks())?;
         let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
-        let identity = BindingIdentity::new(constants.bound_cells());
+        let identity = BindingIdentity::new(constants.bound_cells(), dims);
         Ok(Self {
             artifact: RefCell::new(artifact),
             constants,

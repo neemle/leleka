@@ -30,17 +30,22 @@ fn real_head_decision_stops_at_first_rejection_or_eos() {
 }
 #[test]
 fn complete_journal_charge_preserves_512_mib_refusal() {
-    assert_eq!(verification_extra_charge(0, 1, 262_144), Err(Error::InvalidDimension));
-    assert_eq!(verification_extra_charge(5, 5, 262_144), Err(Error::InvalidDimension));
-    assert_eq!(verification_extra_charge(2, 262145, 262_144), Err(Error::InvalidDimension));
+    let flash = leleka_cuda_driver::FLASH_NEXT.geometry.dims();
+    let extra = |rows, end, cells| verification_extra_charge(flash, rows, end, cells);
+    assert_eq!(extra(0, 1, 262_144), Err(Error::InvalidDimension));
+    assert_eq!(extra(5, 5, 262_144), Err(Error::InvalidDimension));
+    assert_eq!(extra(2, 262145, 262_144), Err(Error::InvalidDimension));
+    let bounded = |rows, end| host_charge_bounded(flash, rows, end, (256, 262_144));
     for rows in [2, 3] {
-        let charge = host_charge_bounded(rows, rows as u64, 256, 262_144).unwrap()
-            + verification_extra_charge(rows, rows as u64, 262_144).unwrap();
+        let charge = bounded(rows, rows as u64).unwrap() + extra(rows, rows as u64, 262_144).unwrap();
         assert!(charge < HOST_LIMIT);
     }
-    let four = host_charge_bounded(4, 4, 256, 262_144).unwrap() + verification_extra_charge(4, 4, 262_144).unwrap();
+    let four = bounded(4, 4).unwrap() + extra(4, 4, 262_144).unwrap();
     assert!(four > HOST_LIMIT);
-    assert!(verification_extra_charge(3, 190000, 262_144).unwrap() > verification_extra_charge(3, 3, 262_144).unwrap());
+    assert!(extra(3, 190000, 262_144).unwrap() > extra(3, 3, 262_144).unwrap());
+    // One rolling state of Flash-Next per extra row, plus the retained pointer vectors and the journal's own states.
+    let state = std::mem::size_of::<PrefixState>();
+    assert_eq!(extra(2, 2, 262_144), Ok(118_038_912 + 2 * state));
 }
 
 // This tests private session/phase admission, NOT a ModelBinding, CUDA

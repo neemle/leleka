@@ -81,6 +81,7 @@ impl<'a> TensorSignature<'a> {
 /// What one binding stamps on everything built from it: the serving context in cells, fixed when the model is bound.
 pub(crate) struct BindingSeal {
     serving_cells: u64,
+    dims: leleka_cuda_driver::Dims,
 }
 
 /// The identity of one model binding: two identities match only when they are clones of the same one.
@@ -148,8 +149,9 @@ mod tests {
     }
     #[test]
     fn exact_model_identity_is_retained_and_not_reconstructible_from_value() {
-        let first = BindingIdentity::new(262_144);
-        let second = BindingIdentity::new(262_144);
+        let dims = leleka_cuda_driver::FLASH_NEXT.geometry.dims();
+        let first = BindingIdentity::new(262_144, dims);
+        let second = BindingIdentity::new(262_144, dims);
         assert!(first.matches(&first.clone()));
         assert!(!first.matches(&second));
     }

@@ -209,9 +209,9 @@ fn admit_prompt_host(
     check_vocab(tokens, known_next)?;
     let cells = session.binding.bound_cells();
     let charge = if windowed {
-        host_charge_bounded(tokens.len(), end, 256, cells)?
+        host_charge_bounded(session.binding.dims(), tokens.len(), end, (256, cells))?
     } else {
-        host_charge(tokens.len(), end, cells)?
+        host_charge(session.binding.dims(), tokens.len(), end, cells)?
     };
     if charge > host_remaining {
         return Err(Error::InputAllocation);

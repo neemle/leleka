@@ -84,6 +84,10 @@ pub(super) fn bind_layer(artifact: &Qwen4ExpArtifact, index: u32, interval: u32)
 #[cfg(test)]
 impl BindingIdentity {
     pub(crate) fn test_identity() -> Self {
-        Self::new(262_144)
+        Self::test_identity_with(leleka_cuda_driver::FLASH_NEXT.geometry.dims())
+    }
+    /// An identity of a model of the given widths and counts.
+    pub(crate) fn test_identity_with(dims: leleka_cuda_driver::Dims) -> Self {
+        Self::new(262_144, dims)
     }
 }
