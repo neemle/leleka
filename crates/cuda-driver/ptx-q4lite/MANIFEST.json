@@ -126,8 +126,8 @@
    "bytes": 5995,
    "sha256": "6243cfe5d3c600f18a37c8e58f568b269a9dc308065379737dd6b379d86f3834",
    "sm86_file": "ptx-q4lite-sm86/mmq_original_group_swiglu_q4lite.ptx",
-   "sm86_bytes": 5994,
-   "sm86_sha256": "e5881cfbc3c4739f8f3dbe9c8960c801962c4f9917fb8902d78c2b259ccc2fd2",
+   "sm86_bytes": 5993,
+   "sm86_sha256": "fcfbe81dfe3d363c67ead1b3ff6014be30f64a9d56791325c74ac999506f3fa9",
    "sm86_key": "1d20b523405ea28b248f298b0de6beb5df826114ab660111493c696ade7cf687",
    "sm86_rules": [
     {
@@ -158,8 +158,8 @@
    "bytes": 50911,
    "sha256": "e7b5c3d103daa78bfdb89af5c3ecca7a7b07bb8d49a7dfdf837000e360476c1d",
    "sm86_file": "ptx-q4lite-sm86/mtp_original_full_attention_q4lite.ptx",
-   "sm86_bytes": 50910,
-   "sm86_sha256": "f419b6906c6fa5116b01114bc6814a4dd1dd1d86aa93727f90af1257285561f7",
+   "sm86_bytes": 50909,
+   "sm86_sha256": "2e0df87115d1ad1899f0b5006233f9068b9629c4ee7e48778f80a1380d668dbc",
    "sm86_key": "e30ea5793b4d799ad480f48c0d4e6a41043c100052dec96828d897b664538e70",
    "sm86_rules": [
     {
@@ -190,8 +190,8 @@
    "bytes": 63409,
    "sha256": "a3348eb1bb9949fbc221c949122d01a776c0e629559e22873e561b9d10aa004b",
    "sm86_file": "ptx-q4lite-sm86/mtp_original_full_router_q4lite.ptx",
-   "sm86_bytes": 63408,
-   "sm86_sha256": "997d2c1dbca371e51bee6ba1729fed646e83384d568a46e4107f0a94b27fd8ef",
+   "sm86_bytes": 63407,
+   "sm86_sha256": "6daa36603f6d8a7c6cab2a33cc1c6893f040d97d5f3e4afe208044974f071925",
    "sm86_key": "1789709b7bd9dc65ceec734063440507f86d86827556a7f9b763668189e7330e",
    "sm86_rules": [
     {
@@ -222,8 +222,8 @@
    "bytes": 373615,
    "sha256": "d7c6956d73e0d596956006cd7555d71b2e440a0b49129bf3f32f539ec99d0ec6",
    "sm86_file": "ptx-q4lite-sm86/mtp_original_full_s2_q4lite.ptx",
-   "sm86_bytes": 373614,
-   "sm86_sha256": "ee7dd55fd5f20caa3b0388f1412930a199685eb8a206164774cb0002dc27674a",
+   "sm86_bytes": 373613,
+   "sm86_sha256": "ae1ca9624ca798b08b54dd75424f0ee948fa544560db7974a3306426a4f25306",
    "sm86_key": "7e08399fe854cb9a6c15abd5b279d8b26641ee4da18c39a2b83f1ebe77fe65df",
    "sm86_rules": [
     {
@@ -254,8 +254,8 @@
    "bytes": 64912,
    "sha256": "d03ee77f63653fb055b27a0ddf309d54cf56d3cf561514886e9224ba05768bd2",
    "sm86_file": "ptx-q4lite-sm86/mtp_original_prefill_q4lite.ptx",
-   "sm86_bytes": 64911,
-   "sm86_sha256": "170f0f9e67e836463271b01766eae0cc65bf55f89874c880fcda243df6d798cf",
+   "sm86_bytes": 64910,
+   "sm86_sha256": "c020537acb1023cc6355b1357a0b1be58fb9b34297dbf22936bccbfaf9f467bc",
    "sm86_key": "125a7d70061c5d202be57ffed3f965b6916f098774ccc01663fac661eb18e3f4",
    "sm86_rules": [
     {
@@ -446,8 +446,8 @@
    "bytes": 50911,
    "sha256": "e7b5c3d103daa78bfdb89af5c3ecca7a7b07bb8d49a7dfdf837000e360476c1d",
    "sm86_file": "ptx-q4lite-sm86/qsa_native_decode_q4lite.ptx",
-   "sm86_bytes": 50910,
-   "sm86_sha256": "f419b6906c6fa5116b01114bc6814a4dd1dd1d86aa93727f90af1257285561f7",
+   "sm86_bytes": 50909,
+   "sm86_sha256": "2e0df87115d1ad1899f0b5006233f9068b9629c4ee7e48778f80a1380d668dbc",
    "sm86_key": "e30ea5793b4d799ad480f48c0d4e6a41043c100052dec96828d897b664538e70",
    "sm86_rules": [
     {
@@ -478,8 +478,8 @@
    "bytes": 78067,
    "sha256": "00cb8f8e3f76edd8cad4b2f5081007bfa26f1e03e855390897b7d10475cd6a5e",
    "sm86_file": "ptx-q4lite-sm86/qsa_prompt_attention_q4lite.ptx",
-   "sm86_bytes": 78066,
-   "sm86_sha256": "7017e224c030a8018af142243f0e3474f6bd68c8798dd1ea35138fc9122b2888",
+   "sm86_bytes": 78065,
+   "sm86_sha256": "213097da73488507fb5e8cc1d8378629f4111616d69da3c2f1079dc56a34d92d",
    "sm86_key": "729a562fc72a85c4577b12760761b626b3cd541cde0ce216d1d70f62a65ec06b",
    "sm86_rules": [
     {
@@ -510,8 +510,8 @@
    "bytes": 198456,
    "sha256": "3d95dd212a661d846a8cb7d5a461e2417fb6a0343db1875ff7832e0499c9ec11",
    "sm86_file": "ptx-q4lite-sm86/qsa_prompt_attention_variants_q4lite.ptx",
-   "sm86_bytes": 198455,
-   "sm86_sha256": "88216b2ec03d345f43c5c9d25460188a52479b055bd28ac2795daf5fd1ff5948",
+   "sm86_bytes": 198454,
+   "sm86_sha256": "841d27f3346d5e71087d354cc13bf4a041369cfb84ad749342e617f87a9d4290",
    "sm86_key": "3919d27a017320dd21e820dd038b04319c78200c99226936d86f4758060c7b39",
    "sm86_rules": [
     {
@@ -571,8 +571,8 @@
    "bytes": 21522,
    "sha256": "d339a9eeb8eb91b8e4af636bab5b7bacd4f6c332fd042cb364de55ea7290ef95",
    "sm86_file": "ptx-q4lite-sm86/qsa_prompt_postops_q4lite.ptx",
-   "sm86_bytes": 21521,
-   "sm86_sha256": "2d796b08ad28578a69310537c5a78537c5bbf2a0234265cf3648d9d1393fcba4",
+   "sm86_bytes": 21520,
+   "sm86_sha256": "2a6a3fbbbdf948b6938acd45daf1543f30fa361ce2266634e9545d32a99d4c09",
    "sm86_key": "5623a5a647e2fe947a5641d2cf1b2d808846b2d683458d7d5c07546e0891753e",
    "sm86_rules": [
     {
@@ -667,8 +667,8 @@
    "bytes": 318266,
    "sha256": "8d9a3579826c8bfe9e18af5b791a921708896cb4c179b3de0b5c9ac71f494177",
    "sm86_file": "ptx-q4lite-sm86/mtp_original_full_fused_gr_q4lite.ptx",
-   "sm86_bytes": 318265,
-   "sm86_sha256": "330f5e38a503dc414746a7c2313025b044807cfdc1e9af86543b1f308cde3e51",
+   "sm86_bytes": 318264,
+   "sm86_sha256": "e1610fbfed570b240e291566ddacae2ea1a4d6fb87ad9d97d5696cf0702c5dcd",
    "sm86_key": "5881e1b4caccc2797c1fc4286040d539665449fa5705075872e2c6f47c1e910f",
    "sm86_rules": [
     {
@@ -699,8 +699,8 @@
    "bytes": 317849,
    "sha256": "b3f2a0007e4c02e03b2d3888281be20b62dd70e72c52a96037fbd3d1aad87861",
    "sm86_file": "ptx-q4lite-sm86/mtp_original_scalar_gr_q4lite.ptx",
-   "sm86_bytes": 317848,
-   "sm86_sha256": "ea04911ace360557aff946d6b07a61006b95a010569845251e1dedefef9438c7",
+   "sm86_bytes": 317847,
+   "sm86_sha256": "8e546b41adac54053c6e4fd427c1aa320779b52b0772925db0440eb7f2e79082",
    "sm86_key": "91d90d7a3be6ae7d4ade96ebd590ee393d71abd3533fea034ff7461bce50aba8",
    "sm86_rules": [
     {
