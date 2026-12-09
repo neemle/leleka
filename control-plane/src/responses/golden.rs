@@ -5,7 +5,10 @@
 
 #[cfg(test)]
 use super::tests;
-use super::{CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json, render_request};
+use super::{
+    ChatDialect, CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json,
+    render_request,
+};
 use std::{fs, path::PathBuf};
 
 fn fixture_path() -> PathBuf {
@@ -33,7 +36,7 @@ fn render_case(case: &Value) -> Value {
         Ok(request) => request,
         Err(error) => return error,
     };
-    match render_request(&request, &tests::test_marks()) {
+    match render_request(&request, ChatDialect::FlashNext, &tests::test_marks()) {
         Ok((prompt, images)) => json!({"prompt": prompt, "images": images}),
         Err(error) => json!({"error": error}),
     }

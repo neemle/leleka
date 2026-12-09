@@ -35,5 +35,5 @@ pub(super) fn reasoning_plan(
 /// The prompt text, for tests and callers that do not read pictures.
 #[cfg(test)]
 pub(super) fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
-    render_request(request, &tests::test_marks()).map(|(prompt, _)| prompt)
+    render_request(request, super::ChatDialect::FlashNext, &tests::test_marks()).map(|(prompt, _)| prompt)
 }

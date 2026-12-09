@@ -46,6 +46,7 @@ pub struct Fast {
     pub classes: Classes,
     pairs: PairTable,
     byte_ids: [u32; 256],
+    whole_pieces: HashMap<Box<[u8]>, u32>,
 }
 
 /// Reusable buffers of one encoding call.

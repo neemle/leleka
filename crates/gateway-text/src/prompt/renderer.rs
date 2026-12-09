@@ -4,8 +4,21 @@
 
 use super::{
     BTreeMap, ChatInput, Effort, Environment, Error, ErrorKind, Json, Message, OnceLock, PINNED_TEMPLATE, Part, Plain,
-    Renderer, Role, Value, py_space, render_with_images, tojson, trim, without_empty_assistant_turns,
+    QWEN4_TEMPLATE, Renderer, Role, Value, py_space, render_with_images, tojson, trim, without_empty_assistant_turns,
 };
+
+pub fn qwen4() -> &'static Renderer {
+    static QWEN4: OnceLock<Renderer> = OnceLock::new();
+    QWEN4.get_or_init(|| {
+        Renderer::new(&without_generation_tags(QWEN4_TEMPLATE)).expect("the Qwen4 chat template compiles")
+    })
+}
+
+fn without_generation_tags(source: &str) -> String {
+    source
+        .replace("{%- generation -%}", "{#- generation -#}")
+        .replace("{%- endgeneration -%}", "{#- endgeneration -#}")
+}
 
 impl Renderer {
     /// A template configured like `ChatTemplate`: `trim_blocks`, `lstrip_blocks`, no autoescape, Python string

@@ -12,14 +12,24 @@ impl Tokenizer {
                 return Err("qwen35 pre-tokenizer left an unmatched text span".into());
             }
             let mapped: String = piece.as_str().as_bytes().iter().map(|byte| self.byte_chars[*byte as usize]).collect();
-            let parts = if mapped.chars().count() > 64 { self.bpe_heap(&mapped) } else { self.bpe_scan(&mapped) };
-            self.push_ids(parts, &mut ids)?;
+            self.push_piece(&mapped, &mut ids)?;
             offset = piece.end();
         }
         if offset != text.len() {
             return Err("qwen35 pre-tokenizer left an unmatched text suffix".into());
         }
         Ok(ids)
+    }
+
+    fn push_piece(&self, mapped: &str, ids: &mut Vec<u32>) -> Result<()> {
+        if self.pre.takes_whole_pieces()
+            && let Some(&id) = self.vocab.get(mapped)
+        {
+            ids.push(id);
+            return Ok(());
+        }
+        let parts = if mapped.chars().count() > 64 { self.bpe_heap(mapped) } else { self.bpe_scan(mapped) };
+        self.push_ids(parts, ids)
     }
 
     fn push_ids(&self, parts: Vec<String>, ids: &mut Vec<u32>) -> Result<()> {
