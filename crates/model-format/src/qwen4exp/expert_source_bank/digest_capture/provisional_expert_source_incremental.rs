@@ -2,7 +2,7 @@
 //! as chunks arrive; also Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental.
 
 use super::{
-    BANKS, Bank, BankDescriptor, CapturedTensor, FUTURE_OWNERS, File, IncrementalCapture, IncrementalTensor,
+    BANKS, CAPTURE_LAYERS, Bank, BankDescriptor, CapturedTensor, FUTURE_OWNERS, File, IncrementalCapture, IncrementalTensor,
     PINNED_IDENTITIES, Path, ProvisionalExpertSource, Qwen4ExpArtifact, ResidentExpertBank, ResidentExpertSourceError,
     TensorIndex, VerifiedGgufFile, capture_admit, check_retained_kar, expert_roles, gguf, memory_available,
     provisional_descriptor, size_of,
@@ -34,7 +34,7 @@ impl ProvisionalExpertSource {
     /// Reserves the cell of every expert tensor under the memory admission, then admits the finished reservation.
     fn reserve_incremental_cells(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
         let mut remaining = self.source_bytes;
-        for role in expert_roles() {
+        for role in expert_roles(CAPTURE_LAYERS) {
             let descriptor = provisional_descriptor(index, role)?;
             self.check_incremental_disjoint(&descriptor)?;
             remaining = self.reserve_incremental_cell(descriptor, remaining)?;

@@ -271,6 +271,7 @@ mod expected_inventory;
 pub use expected_inventory::*;
 mod validate_role_inventory;
 pub use validate_role_inventory::*;
+mod compiled_shapes;
 mod plan_stream_rows;
 pub use plan_stream_rows::*;
 mod routed_moe_source_opening;

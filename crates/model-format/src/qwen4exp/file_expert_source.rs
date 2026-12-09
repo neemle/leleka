@@ -1,5 +1,6 @@
 //! Literal FileExpertSource GGUF role directory. No payload copy, finite or
 //! pinning authority. The immutable directory retains the actual admitted FD.
+use super::compiled_shapes;
 use super::{BindingError, LayerRole, Qwen4ExpArtifact, ResolvedTensor, TensorRole, gguf, plan_stream_rows};
 use std::mem::size_of;
 #[derive(Clone, Copy)]
@@ -55,24 +56,12 @@ impl FileExpertSourceLease {
             LayerRole::FfnDownExperts => 2,
             _ => return Err(BindingError::Role("file_expert_role")),
         };
-        if layer >= 48 {
-            return Err(BindingError::Range("file_expert_layer"));
-        }
-        self.members.get(usize::from(layer) * 3 + r).ok_or(BindingError::Geometry("file_expert_directory"))
+        self.members.get(usize::from(layer) * 3 + r).ok_or(BindingError::Range("file_expert_layer"))
     }
 }
 impl Qwen4ExpArtifact {
     pub fn file_expert_source_lease(&self) -> Result<FileExpertSourceLease, BindingError> {
-        let mut members = Vec::new();
-        members.try_reserve_exact(144).map_err(|_| BindingError::Io("file expert directory allocation".into()))?;
-        if members.capacity() > 144 {
-            return Err(BindingError::Geometry("file_expert_metadata"));
-        }
-        for layer in 0..48u8 {
-            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                members.push(self.file_expert_extent(layer, role)?);
-            }
-        }
+        let members = self.file_expert_extents()?;
         let file = self.shards[0].expert_file_owner().map_err(BindingError::Io)?;
         let metadata_bytes = members
             .capacity()
@@ -85,15 +74,34 @@ impl Qwen4ExpArtifact {
         Ok(FileExpertSourceLease { file, members, metadata_bytes })
     }
 
+    /// The extent of every routed-expert bank, in layer order.
+    fn file_expert_extents(&self) -> Result<Vec<FileExpertExtent>, BindingError> {
+        let (blocks, experts) = (self.topology.block_count, self.topology.expert_count);
+        let layers = compiled_shapes::expert_layers(blocks, experts, self.topology.embedding_length)
+            .ok_or(BindingError::Geometry("file_expert_metadata"))?;
+        let count = usize::from(layers) * 3;
+        let mut members = Vec::new();
+        members.try_reserve_exact(count).map_err(|_| BindingError::Io("file expert directory allocation".into()))?;
+        if members.capacity() > count {
+            return Err(BindingError::Geometry("file_expert_metadata"));
+        }
+        for layer in 0..layers {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
+                members.push(self.file_expert_extent(layer, role)?);
+            }
+        }
+        Ok(members)
+    }
+
     /// The extent of one routed-expert bank in the file, after the bank shape and stride admission.
     fn file_expert_extent(&self, layer: u8, role: LayerRole) -> Result<FileExpertExtent, BindingError> {
         let named = TensorRole::Layer { layer, role };
         let tensor = self.roles.get(&named).ok_or(BindingError::Role("file_expert_role"))?;
         // Reuse the actual routed bank shape/kind/domain admission; no wider stream geometry.
-        if tensor.shard != 0 || tensor.dimensions.len() != 3 || tensor.dimensions[2] != 512 {
+        if tensor.shard != 0 || tensor.dimensions.len() != 3 {
             return Err(BindingError::Geometry("file_expert_bank"));
         }
-        let length = expert_stride(tensor, named, role)?;
+        let length = expert_stride(tensor, named)?;
         self.shards[0].validate_empty_tensor_source(tensor.tensor_number).map_err(BindingError::Io)?;
         Ok(FileExpertExtent {
             role: named,
@@ -132,11 +140,13 @@ impl Qwen4ExpArtifact {
     }
 }
 
-/// The bytes of one expert of the bank: the 512 experts are equal spans that fill the tensor from its start.
-fn expert_stride(tensor: &ResolvedTensor, named: TensorRole, role: LayerRole) -> Result<u64, BindingError> {
-    let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
+/// The bytes of one expert of the bank: the experts are equal spans that fill the tensor from its start.
+fn expert_stride(tensor: &ResolvedTensor, named: TensorRole) -> Result<u64, BindingError> {
+    let &[_, rows, experts] = tensor.dimensions.as_slice() else {
+        return Err(BindingError::Geometry("file_expert_bank"));
+    };
     let (offset, length) = plan_stream_rows(tensor, named, 0, rows, Some(0))?;
-    if offset != 0 || length.checked_mul(512) != Some(tensor.byte_length) {
+    if offset != 0 || length.checked_mul(experts) != Some(tensor.byte_length) {
         return Err(BindingError::Geometry("file_expert_bank"));
     }
     Ok(length)

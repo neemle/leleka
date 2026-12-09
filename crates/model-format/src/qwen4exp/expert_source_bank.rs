@@ -5,7 +5,8 @@ use super::{
 };
 use std::{cell::Cell, mem::size_of, rc::Rc};
 
-const BANKS: usize = 48 * 3;
+const CAPTURE_LAYERS: u8 = 48;
+const BANKS: usize = CAPTURE_LAYERS as usize * 3;
 const SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;
 const FUTURE_HEADROOM: u64 = 8 * 1024 * 1024 * 1024;
 

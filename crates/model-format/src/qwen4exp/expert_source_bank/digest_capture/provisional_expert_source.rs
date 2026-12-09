@@ -2,7 +2,7 @@
 //! cells under memory admission, copies observed chunks in file order, binds the verified file, checks retained KAR.
 
 use super::{
-    BANKS, Bank, BankDescriptor, BindingError, CapturedTensor, FUTURE_OWNERS, File, PINNED_IDENTITIES,
+    BANKS, CAPTURE_LAYERS, Bank, BankDescriptor, BindingError, CapturedTensor, FUTURE_OWNERS, File, PINNED_IDENTITIES,
     ProvisionalExpertSource, RETAINED_KAR_BYTES, ResidentExpertBank, ResidentExpertSourceError, SOURCE_CAP,
     TensorIndex, VerifiedGgufFile, capture_admit, expert_roles, memory_available, provisional_descriptor, size_of,
 };
@@ -59,7 +59,7 @@ impl ProvisionalExpertSource {
     /// Allocates the cell of every expert tensor under the memory admission, then admits the finished capture.
     fn capture_cells(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
         let mut remaining = self.source_bytes;
-        for role in expert_roles() {
+        for role in expert_roles(CAPTURE_LAYERS) {
             let descriptor = provisional_descriptor(index, role)?;
             self.check_disjoint(&descriptor)?;
             remaining = self.allocate_cell(descriptor, remaining)?;
@@ -77,7 +77,7 @@ impl ProvisionalExpertSource {
 
     /// First geometry pass: the bytes of every expert tensor, summed into `source_bytes`.
     pub(super) fn add_source_bytes(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
-        for role in expert_roles() {
+        for role in expert_roles(CAPTURE_LAYERS) {
             let descriptor = provisional_descriptor(index, role)?;
             self.source_bytes =
                 self.source_bytes.checked_add(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;

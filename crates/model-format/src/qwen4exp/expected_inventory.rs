@@ -162,9 +162,9 @@ fn predictor_tensors(w: &Widths) -> [LayerEntry; 6] {
     ]
 }
 
-/// The gate, up and down routed-expert tensors of every Flash-Next layer, in layer order.
-pub(super) fn expert_roles() -> impl Iterator<Item = TensorRole> {
-    (0..48).flat_map(|layer| {
+/// The gate, up and down routed-expert tensors of every trunk layer, in layer order.
+pub(super) fn expert_roles(layers: u8) -> impl Iterator<Item = TensorRole> {
+    (0..layers).flat_map(|layer| {
         [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts]
             .map(|role| TensorRole::Layer { layer, role })
     })
