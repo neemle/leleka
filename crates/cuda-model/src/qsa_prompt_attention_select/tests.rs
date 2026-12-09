@@ -139,7 +139,8 @@ fn entry_table_matches_the_cuda_source() {
     }
     // constants shared with the source
     assert!(source.contains("constexpr int HD = 256;"));
-    assert!(source.contains("constexpr int G = 12;"));
+    assert!(source.contains("constexpr int G = LK_HEADS_PER_KV;"));
+    assert!(driver_source!("src/leleka_geometry.cuh").contains("#define LK_N_HEAD 24"));
     assert!(source.contains("constexpr int THREADS = 128;"));
     assert!(source.contains("#define D1_CH 32"));
     assert!(source.contains("constexpr int QS = HD + 8;"));

@@ -64,6 +64,7 @@ fn hex(digest: [u8; 32]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leleka_model_profile::{FLASH_NEXT, QWEN4_35B};
 
     #[test]
     fn every_image_of_the_set_passes_its_pin_for_both_generations() {
@@ -71,6 +72,29 @@ mod tests {
         for row in &rows::ROWS {
             for generation in [GpuGeneration::Sm120, GpuGeneration::Sm86] {
                 assert!(pinned(row, generation).is_some(), "{} {generation:?}", row.name);
+            }
+        }
+    }
+
+    /// The widths the kernel sources were compiled with, per set, are the ones the binary states.
+    #[test]
+    fn the_geometry_header_states_the_shapes_of_both_kernel_sets() {
+        let header = include_str!("leleka_geometry.cuh");
+        let guarded = header.split_once("#if defined(LELEKA_GEOMETRY_Q4_LITE)").unwrap().1;
+        let (q4, flash) = guarded.split_once("#else").unwrap();
+        for (block, set) in [(flash.split_once("#endif").unwrap().0, FLASH_NEXT), (q4, QWEN4_35B)] {
+            let g = set.geometry;
+            let widths = [
+                ("N_EMBD", g.embedding_length),
+                ("N_HEAD", g.attention_heads),
+                ("SSM_V_HEADS", g.ssm_value_heads),
+                ("HC_LR", g.hc_low_rank),
+                ("N_EXPERT", g.expert_count),
+                ("N_EXPERT_USED", g.experts_used),
+                ("N_FF", g.expert_feed_forward),
+            ];
+            for (name, value) in widths {
+                assert!(block.lines().any(|line| line == format!("#define LK_{name} {value}")), "{} {name}", set.id);
             }
         }
     }
