@@ -174,8 +174,8 @@ pub(crate) fn validate_tokenizer_metadata(tokenizer: TokenizerMetadata) -> Resul
 }
 
 fn check_tokenizer_shape(tokenizer: &TokenizerMetadata) -> Result<()> {
-    if tokenizer.model != "gpt2" || tokenizer.pre != "qwen35" {
-        return Err("only the qwen35 byte-level BPE tokenizer is supported".into());
+    if tokenizer.model != "gpt2" || !matches!(tokenizer.pre.as_str(), "qwen35" | "qwen4") {
+        return Err("only the qwen35 and qwen4 byte-level BPE tokenizers are supported".into());
     }
     if tokenizer.tokens.is_empty() || tokenizer.chat_template.is_empty() {
         return Err("GGUF tokenizer has an empty vocabulary or chat template".into());
@@ -250,4 +250,30 @@ pub(super) fn read_index(path: &Path, strict: bool) -> Result<TensorIndex> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     read_index_file(&mut file, size, strict)
+}
+
+#[cfg(test)]
+mod pre_type_tests {
+    use super::*;
+
+    fn tokenizer(model: &str, pre: &str) -> TokenizerMetadata {
+        TokenizerMetadata {
+            model: model.to_owned(),
+            pre: pre.to_owned(),
+            tokens: vec!["a".to_owned()],
+            merges: Vec::new(),
+            token_types: None,
+            special_ids: Default::default(),
+            chat_template: "{}".to_owned(),
+        }
+    }
+
+    #[test]
+    fn both_qwen_pre_types_are_admitted_and_no_other() {
+        for pre in ["qwen35", "qwen4"] {
+            assert!(validate_tokenizer_metadata(tokenizer("gpt2", pre)).is_ok(), "{pre}");
+        }
+        assert!(validate_tokenizer_metadata(tokenizer("gpt2", "qwen2")).is_err());
+        assert!(validate_tokenizer_metadata(tokenizer("llama", "qwen4")).is_err());
+    }
 }

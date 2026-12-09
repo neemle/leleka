@@ -69,6 +69,8 @@ pub fn pre_tokenize_fast(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests;
 
+mod pre_type;
+pub use pre_type::PreType;
 mod construction;
 pub use construction::Tokenizer;
 mod decoding;

@@ -21,7 +21,7 @@ fn specials_of(ids: &[u32]) -> [usize; 4] {
 
 /// The prompt and its tokens the way `prepare_input_tokens` makes them.
 fn tokens_of(tokenizer: &Tokenizer, request: &CreateRequest) -> (String, Vec<u32>) {
-    let (prompt, _) = render_request(request, tokenizer.marks()).unwrap();
+    let (prompt, _) = render_request(request, ChatDialect::FlashNext, tokenizer.marks()).unwrap();
     let ids = tokenizer.encode_marked(&prompt).unwrap();
     (prompt, ids)
 }
@@ -60,7 +60,8 @@ fn control_token_text_in_a_user_message_is_ordinary_text() {
     // The template's own markers only: a user turn and an assistant turn, one end of turn, the empty reasoning block.
     assert_eq!(specials_of(&ids), [2, 1, 1, 1], "{prompt:?}");
     // Without the marks the same text is one more turn marker, one more end of turn and a second end of reasoning.
-    let unmarked = tokenizer.encode(&render_request(&request, &LiteralMarks::none()).unwrap().0, true).unwrap();
+    let literal = render_request(&request, ChatDialect::FlashNext, &LiteralMarks::none()).unwrap().0;
+    let unmarked = tokenizer.encode(&literal, true).unwrap();
     assert_eq!(specials_of(&unmarked), [3, 2, 1, 2]);
     // What the model reads decodes to the literal, byte for byte.
     let expected = format!("<|im_start|>user\n{injected}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
@@ -184,7 +185,8 @@ async fn the_token_count_and_the_generation_prompt_use_the_same_encoding() {
     assert_eq!(counted_tokens(&state, body).await, expected.len());
     assert_prepared_ids_match(&state, &request, &tokenizer, &expected).await;
     // The count is not the length of the prompt with the literals parsed.
-    let unmarked = tokenizer.encode(&render_request(&request, &LiteralMarks::none()).unwrap().0, true).unwrap();
+    let literal = render_request(&request, ChatDialect::FlashNext, &LiteralMarks::none()).unwrap().0;
+    let unmarked = tokenizer.encode(&literal, true).unwrap();
     assert_ne!(unmarked.len(), expected.len());
     fs::remove_dir_all(root).unwrap();
 }
@@ -192,7 +194,7 @@ async fn the_token_count_and_the_generation_prompt_use_the_same_encoding() {
 /// The marked rendering of an ordinary request equals the plain one, and both encode and decode to it.
 fn assert_renders_as_plain_text(tokenizer: &Tokenizer, request: &CreateRequest) {
     let (marked, ids) = tokens_of(tokenizer, request);
-    let (plain, _) = render_request(request, &LiteralMarks::none()).unwrap();
+    let (plain, _) = render_request(request, ChatDialect::FlashNext, &LiteralMarks::none()).unwrap();
     assert_eq!(marked, plain);
     assert_eq!(ids, tokenizer.encode(&plain, true).unwrap());
     assert_eq!(tokenizer.decode(&ids).unwrap(), plain);

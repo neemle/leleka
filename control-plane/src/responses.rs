@@ -39,6 +39,7 @@ use crate::{
     app::AppState,
     codec::{Family, TextCodec},
     ports::{SharedClock, SharedResponseStore, response_store::InputItemsQuery},
+    prompt::ChatDialect,
     response_tools::Catalog,
     tokenizer::{LiteralMarks, Tokenizer},
     wire::{Event, Finish, Generate},
@@ -93,7 +94,7 @@ pub use leleka_gateway_domain::responses::{
     CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, TextFormat, TextOptions, Usage,
 };
 use leleka_gateway_domain::responses::{
-    flat_tools, is_structured, reasoning_enabled, render_request_with, text_part, validate_live_subset,
+    chat_dialect, flat_tools, is_structured, reasoning_enabled, render_request_with, text_part, validate_live_subset,
 };
 
 use leleka_gateway_domain::sampler_limit::{drop_unsupported_samplers, unsupported_sampler};

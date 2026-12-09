@@ -1,0 +1,13 @@
+[
+  " terdapat",
+  "anjutnya",
+  " penerb",
+  " giurid",
+  "Ini terdapat di sana; selanjutnya penerbit.",
+  "fn main() {\n    println!(\"{}\", 42_u32);\n}\n",
+  "Привіт, світ! Як справи?\n\n\tОдин, два.",
+  "天气很好。 21°C — naïve café 🙂",
+  "  \r\n\r\n   trailing   \n",
+  "<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+  "</think>Done.<|im_end|>"
+]
