@@ -8,7 +8,7 @@ use super::super::read_at;
 use crate::Result;
 
 const F32: u32 = 0;
-const Q4_K: u32 = 15;
+const Q4_K: u32 = 12;
 const Q4_K_BLOCK_VALUES: usize = 256;
 const Q4_K_BLOCK_BYTES: usize = 144;
 /// Only the draft block has this tensor, so its prefix names the block.
