@@ -1,25 +1,10 @@
-use super::{ChatInput, Effort, Json, OnceLock, Plain, Renderer, chat_tool};
+use super::{ChatInput, Effort, Json, Plain, chat_tool, qwen4};
 
 #[cfg(test)]
 use super::ChatDialect;
 #[cfg(test)]
 #[path = "qwen4_tests.rs"]
 mod tests;
-
-pub const QWEN4_TEMPLATE: &str = include_str!("../../../../third_party/strata/serve/qwen4/chat_template.jinja");
-
-pub fn qwen4() -> &'static Renderer {
-    static QWEN4: OnceLock<Renderer> = OnceLock::new();
-    QWEN4.get_or_init(|| {
-        Renderer::new(&without_generation_tags(QWEN4_TEMPLATE)).expect("the Qwen4 chat template compiles")
-    })
-}
-
-fn without_generation_tags(source: &str) -> String {
-    source
-        .replace("{%- generation -%}", "{#- generation -#}")
-        .replace("{%- endgeneration -%}", "{#- endgeneration -#}")
-}
 
 pub fn render_qwen4(messages: &[Json], effort: Effort, tools: &[Plain]) -> Result<String, String> {
     let last_role = messages.last().and_then(|message| message.get("role"));
