@@ -88,9 +88,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let expected_next = self.rows.get(index + 1).map(|r| r.token).or(self.known_next);
         row.token == witness.token
             && row.position == witness.position
-            && row.completed == 48
+            && row.completed == self.session.binding.layers()
             && witness.known_next == expected_next
-            && witness.streams.len() == 10240
+            && witness.streams.len() == self.session.binding.dims().hc_width()
             && witness.streams.iter().all(|v| v.is_finite())
     }
     pub(in crate::qwen_forward) fn validate_row<'a>(
@@ -124,7 +124,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.next_layer != layer.get()
             || self.next_row != 0
             || self.micro.cursor != 0
-            || slot >= 48
+            || slot >= self.session.binding.layers() as usize
             || !self.session.gdn_layers[slot]
             || self.rows.iter().any(|row| row.completed != layer.get())
         {

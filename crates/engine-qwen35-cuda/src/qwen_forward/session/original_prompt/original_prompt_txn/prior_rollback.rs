@@ -28,7 +28,8 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn gdn_prior(&self, layer: LayerId) -> Result<GdnPrior> {
         self.validate_phase(GrRole::Attention(layer.get()), true)?;
         let slot = layer.get() as usize;
-        if slot >= 48 || !self.session.gdn_layers[slot] || self.gdn_completed.get() & (1 << slot) != 0 {
+        let known = slot < self.session.layer_count as usize;
+        if !known || !self.session.gdn_layers[slot] || self.gdn_completed.get() & (1 << slot) != 0 {
             return Err(Error::IdentityMismatch);
         }
         if let Some(prior) = self.gdn_priors.borrow()[slot].as_ref() {
@@ -107,7 +108,8 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     ) -> Result<ResidentQsaPrior<'driver>> {
         self.validate_phase(GrRole::Attention(layer.get()), true)?;
         let slot = layer.get() as usize;
-        if slot >= 48 || !self.session.qsa_layers[slot] || self.qsa_completed.get() & (1 << slot) != 0 {
+        let known = slot < self.session.layer_count as usize;
+        if !known || !self.session.qsa_layers[slot] || self.qsa_completed.get() & (1 << slot) != 0 {
             return Err(Error::IdentityMismatch);
         }
         let prior = self.session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.clone();

@@ -3,7 +3,7 @@
 //! checks.
 
 use super::{
-    Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
+    Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
     PrefixState, QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId,
     TokenLayer, VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
 };
@@ -40,7 +40,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         host_remaining: usize,
     ) -> Result<()> {
         session.target_origin()?;
-        if !session.binding.matches(&binding.identity()) || session.layer_count != 48 {
+        if !session.binding.matches(&binding.identity()) || session.layer_count != binding.layer_count() {
             return Err(Error::IdentityMismatch);
         }
         let end = session.next_position.checked_add(tokens as u64).ok_or(Error::Overflow)?;
@@ -205,7 +205,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::Unsupported(Stage::Executor));
         }
         self.origin.validate(self.session)?;
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         let proofs = self.slot_proofs(slot, layer, lease, count)?;
         let prior =
             workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.replay(lease, &proofs, cancelled)?;

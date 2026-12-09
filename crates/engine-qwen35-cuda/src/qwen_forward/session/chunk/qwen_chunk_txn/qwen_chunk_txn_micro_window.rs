@@ -6,7 +6,7 @@ use super::{
     STATE_CAPACITY,
 };
 #[cfg(test)]
-use super::{Dimension, GrRole, InjectedResidual, Stage};
+use super::{GrRole, InjectedResidual, Stage};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// A micro window opens only on an idle windowed transaction, at the cursor, for the current layer.
@@ -25,7 +25,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.finished
             || self.micro.active.is_some()
             || self.next_layer != layer.get()
-            || layer.get() >= 48
+            || layer.get() >= self.session.binding.layers()
             || self.micro.cursor >= self.rows.len()
             || self.next_row != self.micro.cursor
             || self.attention.next != self.micro.cursor
@@ -164,7 +164,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             residual.validate_origin(&self.session.binding, GrRole::Ffn(0))?;
             let (token, position) = self.row_ids(index)?;
             residual.identity().validate(token, position, layer)?;
-            if residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite()) {
+            let width = self.session.binding.dims().hc_width();
+            if residual.streams().len() != width || residual.streams().iter().any(|v| !v.is_finite()) {
                 return Err(Error::NonFinite);
             }
             words = words.checked_add(residual.streams().len()).ok_or(Error::Overflow)?;
@@ -198,7 +199,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<()> {
         self.check()?;
         self.check_first_layer(residuals)?;
-        let layer = LayerId::new(0, Dimension::new(48)?)?;
+        let layer = LayerId::new(0, self.session.binding.layer_dimension())?;
         let words = self.first_layer_words(residuals, layer)?;
         let end = Position::new(self.end, self.session.binding.position_dimension())?;
         self.validate_first_layer_prior(layer, end)?;

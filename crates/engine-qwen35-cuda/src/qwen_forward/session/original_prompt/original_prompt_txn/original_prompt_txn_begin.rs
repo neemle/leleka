@@ -4,7 +4,7 @@
 use super::{
     Cell, Context, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalPromptInput,
     OriginalPromptPhase, OriginalPromptRowKey, OriginalPromptTxn, Position, QwenSession, QwenStepTxn, Rc, RefCell,
-    Result, TargetStepOrigin, TokenId,
+    Result, STATE_CAPACITY, TargetStepOrigin, TokenId,
 };
 
 impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
@@ -129,7 +129,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             cuda: self.session.cuda.clone(),
             checkpoint_generation: self.session.checkpoint_generation,
             cuda_failed: false,
-            layer_count: 48,
+            layer_count: self.session.layer_count,
             ple_required: self.session.ple_required,
             ple_owner: self.session.ple_owner.clone(),
             ple_state: self.session.ple_state.clone(),
@@ -206,7 +206,7 @@ fn owned_tokens(tokens: &[TokenId]) -> Result<Vec<TokenId>> {
 }
 /// One QSA slot holds a resident witness valid at the session position and no non-resident state.
 fn check_prompt_slot(session: &QwenSession<'_>, binding: &ModelBinding, slot: usize) -> Result<()> {
-    let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+    let layer = LayerId::new(slot as u64, session.binding.layer_dimension())?;
     session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(
         binding,
         session,
@@ -218,18 +218,17 @@ fn check_prompt_slot(session: &QwenSession<'_>, binding: &ModelBinding, slot: us
     }
     Ok(())
 }
-/// The window length or the binding does not fit a bound 48-layer device session.
+/// The window length or the binding does not fit a bound device session of the model's layers.
 fn prompt_session_off(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> bool {
     !(1..=8192).contains(&count)
-        || binding.layer_count() != 48
         || !session.binding.matches(&binding.identity())
-        || session.layer_count != 48
+        || session.layer_count != binding.layer_count()
         || session.cuda.is_none()
 }
-/// The session is a bound 48-layer device session, every QSA slot holds a resident witness valid at its
+/// The session is a bound device session of the model's layers, every QSA slot holds a resident witness valid at its
 /// position (and no non-resident state), and the window length is within the prompt bound.
 fn check_prompt_session(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> Result<()> {
-    for slot in 0..48 {
+    for slot in 0..STATE_CAPACITY {
         if session.qsa_layers[slot] {
             check_prompt_slot(session, binding, slot)?;
         } else if session.resident_qsa_states[slot].is_some() {

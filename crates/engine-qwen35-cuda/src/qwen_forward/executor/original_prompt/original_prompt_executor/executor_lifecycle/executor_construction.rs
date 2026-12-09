@@ -3,7 +3,7 @@
 //! restore).
 
 use super::{
-    BoundLayerKind, Context, DenseWeightCache, Dimension, DraftAttachmentTables, DraftAttachmentTarget, Error,
+    BoundLayerKind, Context, DenseWeightCache, DraftAttachmentTables, DraftAttachmentTarget, Error,
     ExecutorSizing, ExecutorTarget, GrNativeProfile, LayerId, ModelBinding, MoeWeightCache, OriginalDraftSession,
     OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, OriginalPromptEmbedding,
     OriginalPromptExecutor, PleBf16Mode, PromptWeights, QsaNativePacking, QwenSession, ResidentQsaLayer,
@@ -51,7 +51,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         context: &'ctx Context<'ctx>,
         (capacity, max_t): (usize, usize),
     ) -> Result<()> {
-        if binding.layer_count() != 48
+        if binding.layer_count() as usize != binding.dims().layers
             || !(1..=8192).contains(&capacity)
             || !(1..=8).contains(&max_t)
             || dense.native_prompt_capacity(binding, context)? != capacity
@@ -160,7 +160,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         (index, context): (u32, &'ctx Context<'ctx>),
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<ResidentQsaLayer<'ctx>> {
-        let id = LayerId::new(index as u64, Dimension::new(48)?)?;
+        let id = LayerId::new(index as u64, binding.identity().layer_dimension())?;
         let empty = session.original_qsa_seed(binding, id)?;
         let resident_index = context.original_qsa_resident_index().map_err(driver_error)?;
         let kv = context.qsa_prompt_kv().map_err(driver_error)?.into_original_mapped_journal();
@@ -214,7 +214,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> std::result::Result<(Self, OriginalDraftSession<'ctx>), OriginalMtpLoadError> {
         let ExecutorTarget { weights, session, context } = target;
         let (binding, request) = (weights.binding, load.request);
-        if !(1..=8).contains(&request.max_t) || request.prompt_capacity != capacity || binding.layer_count() != 48 {
+        let layers_off = binding.layer_count() as usize != binding.dims().layers;
+        if !(1..=8).contains(&request.max_t) || request.prompt_capacity != capacity || layers_off {
             return Err(Error::IdentityMismatch.into());
         }
         let retained = Self::load_rt_retained(binding, context, load.directory)?;

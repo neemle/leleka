@@ -2,7 +2,7 @@
 //! of complete row states, and selecting and publishing the verified prefix.
 
 use super::{
-    ChunkCommit, ChunkRowResidual, Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, GrRole, HOST_LIMIT,
+    ChunkCommit, ChunkRowResidual, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, GrRole, HOST_LIMIT,
     InjectedResidual, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn, QwenSession, QwenStepTxn, Rc, Result,
     Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, TokenLayer, VerificationJournal, VerifiedDraftPublication,
     VerifiedTargetPrefix, greedy_prefix, host_charge_bounded, verification_extra_charge,

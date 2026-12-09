@@ -3,7 +3,7 @@
 //! publication.
 
 use super::{
-    ChunkCommit, ChunkDraftPublication, ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId,
+    ChunkCommit, ChunkDraftPublication, ChunkRowResidual, Error, GrRole, InjectedResidual, LayerId,
     Position, QwenChunkTxn, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TokenId,
 };
 
@@ -20,7 +20,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Every layer of every row is complete and no phase or window is open.
     fn check_finishable(&self, residuals: &[Option<InjectedResidual>]) -> Result<()> {
         if self.finished
-            || self.next_layer != 48
+            || self.next_layer != self.session.binding.layers()
             || self.next_row != 0
             || self.micro.active.is_some()
             || self.micro.cursor != 0
@@ -34,14 +34,18 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     fn witness_for(&self, index: usize, residual: &Option<InjectedResidual>) -> Result<ChunkRowResidual> {
         let row = &self.rows[index];
         let residual = residual.as_ref().ok_or(Error::Unsupported(Stage::Executor))?;
-        residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
-        residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
-        if row.completed != 48 || residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite())
-        {
+        let (layers, width) = (self.session.binding.layers(), self.session.binding.dims().hc_width());
+        residual.validate_origin(&self.session.binding, GrRole::Ffn(layers - 1))?;
+        let last = LayerId::new(u64::from(layers - 1), self.session.binding.layer_dimension())?;
+        residual.identity().validate(row.token, row.position, last)?;
+        if row.completed != layers || residual.streams().len() != width {
+            return Err(Error::NonFinite);
+        }
+        if residual.streams().iter().any(|v| !v.is_finite()) {
             return Err(Error::NonFinite);
         }
         let mut streams = Vec::new();
-        streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
+        streams.try_reserve_exact(width).map_err(|_| Error::InputAllocation)?;
         streams.extend_from_slice(residual.streams());
         Ok(ChunkRowResidual {
             binding: self.session.binding.clone(),
@@ -64,7 +68,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let row = &self.rows[index];
         let mut step = view.begin(row.token, row.position)?;
         step.input = row.input.clone();
-        step.completed_layers = 48;
+        step.completed_layers = self.session.binding.layers();
         match execute_head(&mut step, residuals[index].as_ref().ok_or(Error::IdentityMismatch)?) {
             Ok(output) if step.forward_output == Some(output) && !step.prefill_finished => {
                 self.output = Some(output);
@@ -99,7 +103,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if !self.finished
             || self.micro.active.is_some()
             || self.micro.cursor != 0
-            || self.next_layer != 48
+            || self.next_layer != self.session.binding.layers()
             || self.next_row != 0
             || self.witnesses.len() != self.rows.len()
             || (self.known_next.is_none() != self.output.is_some())
@@ -110,7 +114,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// A GDN slot holds a prior at the end position (or a verified device state); other slots hold none.
     fn validate_gdn_slot(&self, slot: usize, end_position: Position) -> Result<()> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if !self.session.gdn_layers[slot] {
             return if self.next_gdn[slot].is_some() { Err(Error::IdentityMismatch) } else { Ok(()) };
         }
@@ -126,7 +130,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// A QSA slot holds an index prior at the end position; other slots hold none.
     fn validate_qsa_slot(&self, slot: usize, end_position: Position) -> Result<()> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if !self.session.qsa_layers[slot] {
             return if self.next_qsa[slot].is_some() { Err(Error::IdentityMismatch) } else { Ok(()) };
         }
@@ -176,7 +180,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let position = source.position;
         let binding = source.binding.clone();
         let mut streams = Vec::new();
-        streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
+        streams.try_reserve_exact(source.streams.len()).map_err(|_| Error::InputAllocation)?;
         streams.extend_from_slice(source.streams.as_ref());
         let streams = streams.into_boxed_slice();
         // Every fallible operation above. Neither target nor draft is exposed

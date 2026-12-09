@@ -175,7 +175,8 @@ fn prompt_origin(
 ) -> Result<TargetStepOrigin> {
     let limit = if windowed { 256 } else { 64 };
     let origin = session.target_origin()?;
-    if !session.binding.matches(&binding.identity()) || session.layer_count != 48 || count == 0 || count > limit {
+    let same_model = session.binding.matches(&binding.identity()) && session.layer_count == binding.layer_count();
+    if !same_model || count == 0 || count > limit {
         return Err(Error::InvalidDimension);
     }
     Ok(origin)

@@ -3,7 +3,7 @@
 
 use super::super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaPublication;
 use super::{
-    DenseWeightCache, DevicePhase, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior,
+    DenseWeightCache, DevicePhase, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior,
     Position, PromptPublication, PromptWeights, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal,
     Result, STATE_CAPACITY, TargetStepOrigin, TokenId, draft,
 };
@@ -27,7 +27,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     }
     /// A GDN slot holds a prior valid at the end position, and a non-GDN slot holds none: whether it is required.
     fn publish_gdn_slot(&self, gdn: &Option<GdnPrior>, slot: usize, end: Position) -> Result<bool> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if self.session.gdn_layers[slot] {
             gdn.as_ref().ok_or(Error::IdentityMismatch)?.validate(
                 &self.session.binding,
@@ -65,7 +65,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         (layer_slot, seal): (&Option<ResidentQsaLayer<'driver>>, &Option<ResidentQsaSeal<'driver>>),
         slot: usize,
     ) -> Result<bool> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if !self.session.qsa_layers[slot] {
             return if seal.is_some() || layer_slot.is_some() { Err(Error::IdentityMismatch) } else { Ok(false) };
         }
@@ -97,7 +97,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         }
         let mut required_gdn = 0u64;
         let mut required_qsa = 0u64;
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             required_gdn |= u64::from(self.publish_gdn_slot(&gdn[slot], slot, end)?) << slot;
             required_qsa |=
                 u64::from(self.publish_qsa_slot((binding, dense), (&layers[slot], &qsa[slot]), slot)?) << slot;

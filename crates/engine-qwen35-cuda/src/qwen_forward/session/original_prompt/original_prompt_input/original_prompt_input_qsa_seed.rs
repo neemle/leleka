@@ -59,7 +59,7 @@ impl<'driver> QwenSession<'driver> {
         let slot = layer.get() as usize;
         if !self.binding.matches(&binding.identity())
             || self.next_position != 0
-            || slot >= 48
+            || slot >= self.layer_count as usize
             || !self.qsa_layers[slot]
             || self.qsa_states[slot].is_some()
             || self.resident_qsa_states[slot].is_some()
@@ -75,7 +75,7 @@ impl<'driver> QwenSession<'driver> {
     ) -> Result<()> {
         let slot = prior.layer().get() as usize;
         if self.next_position != 0
-            || slot >= 48
+            || slot >= self.layer_count as usize
             || !self.qsa_layers[slot]
             || self.qsa_states[slot].is_some()
             || self.resident_qsa_states[slot].is_some()
@@ -86,10 +86,10 @@ impl<'driver> QwenSession<'driver> {
         self.resident_qsa_states[slot] = Some(prior);
         Ok(())
     }
-    /// The session is not an empty, untouched 48-layer session of `binding`.
+    /// The session is not an empty, untouched session of `binding`'s layers.
     fn seed_set_blocked(&self, binding: &ModelBinding) -> bool {
         self.next_position != 0
-            || self.layer_count != 48
+            || self.layer_count != binding.layer_count()
             || !self.binding.matches(&binding.identity())
             || self.qsa_states.iter().any(Option::is_some)
             || self.resident_qsa_states.iter().any(Option::is_some)
@@ -100,9 +100,9 @@ impl<'driver> QwenSession<'driver> {
         binding: &ModelBinding,
         priors: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
     ) -> Result<()> {
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             if self.qsa_layers[slot] {
-                let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+                let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
                 priors[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(binding, self, layer, 0)?;
             } else if priors[slot].is_some() {
                 return Err(Error::IdentityMismatch);

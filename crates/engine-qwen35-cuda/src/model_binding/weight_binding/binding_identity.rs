@@ -26,6 +26,14 @@ impl BindingIdentity {
     pub(crate) fn matches(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
+    /// The trunk layers of the model: the bound of every `LayerId` built for this binding.
+    pub(crate) fn layers(&self) -> u32 {
+        self.0.dims.layers as u32
+    }
+    /// The `LayerId` dimension of the model (its trunk layers).
+    pub(crate) fn layer_dimension(&self) -> Dimension {
+        Dimension::new(self.0.dims.layers as u64).expect("the layers of a kernel set are a positive i32")
+    }
     /// The serving context in cells (the bound of every `Position`) the model was bound under.
     pub(crate) fn bound_cells(&self) -> u64 {
         self.0.serving_cells

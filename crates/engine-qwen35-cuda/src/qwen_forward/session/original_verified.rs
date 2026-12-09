@@ -20,7 +20,7 @@
 use super::super::qsa_index::prompt_device::resident_device::ResidentQsaPrior;
 use super::checkpoint::{committed_origin, origin_at};
 use super::{
-    Dimension, Error, GdnPrior, LayerId, PlePrior, Position, QwenSession, Result, STATE_CAPACITY, TargetStepOrigin,
+    Error, GdnPrior, LayerId, PlePrior, Position, QwenSession, Result, STATE_CAPACITY, TargetStepOrigin,
 };
 
 /// Largest verified window (`kVerifyMaxT`).
@@ -74,7 +74,8 @@ impl<'driver> QwenSession<'driver> {
         Ok(match &self.gdn_states[slot] {
             Some(prior) => prior.clone(),
             None if state_position == 0 => {
-                GdnPrior::zero(self.binding.clone(), &self.gdn_owner, LayerId::new(slot as u64, Dimension::new(48)?)?)?
+                let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
+                GdnPrior::zero(self.binding.clone(), &self.gdn_owner, layer)?
             }
             None => return Err(Error::IdentityMismatch),
         })
@@ -83,7 +84,7 @@ impl<'driver> QwenSession<'driver> {
     /// published GDN/PLE state yet; the zero priors are the genuine initial ones, as in the prompt transaction.
     pub(in crate::qwen_forward) fn original_verified_base(&self) -> Result<OriginalVerifiedBase<'driver>> {
         self.target_origin()?;
-        if self.layer_count != 48 {
+        if self.layer_count != self.binding.layers() {
             return Err(Error::IdentityMismatch);
         }
         let state_position = self.state_lag.unwrap_or(self.next_position);
@@ -109,7 +110,7 @@ impl<'driver> QwenSession<'driver> {
         &self,
     ) -> Result<[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY]> {
         self.target_origin()?;
-        if self.layer_count != 48 {
+        if self.layer_count != self.binding.layers() {
             return Err(Error::IdentityMismatch);
         }
         let mut qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
@@ -132,7 +133,7 @@ impl<'driver> QwenSession<'driver> {
         restored: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
     ) -> Result<()> {
         self.target_origin()?;
-        if self.layer_count != 48 {
+        if self.layer_count != self.binding.layers() {
             return Err(Error::IdentityMismatch);
         }
         self.check_qsa(&restored, self.next_position)?;
@@ -166,7 +167,7 @@ impl<'driver> QwenSession<'driver> {
 
     fn check_accepted(&self, accepted: &[i32], limit: u64, max_rows: usize) -> Result<(u64, Position)> {
         self.target_origin()?;
-        if self.layer_count != 48 || accepted.is_empty() || accepted.len() > max_rows {
+        if self.layer_count != self.binding.layers() || accepted.is_empty() || accepted.len() > max_rows {
             return Err(Error::IdentityMismatch);
         }
         if accepted.iter().any(|&token| !(0..248_320).contains(&token)) {
@@ -180,7 +181,7 @@ impl<'driver> QwenSession<'driver> {
     }
     fn check_qsa(&self, qsa: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY], end: u64) -> Result<()> {
         for slot in 0..STATE_CAPACITY {
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+            let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
             match (self.qsa_layers[slot], &qsa[slot]) {
                 (true, Some(prior)) => {
                     if prior.layer() != layer {
@@ -211,7 +212,7 @@ impl<'driver> QwenSession<'driver> {
     ) -> Result<()> {
         self.check_state_ple(ple, at)?;
         for slot in 0..STATE_CAPACITY {
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+            let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
             match (self.gdn_layers[slot], &gdn[slot]) {
                 (true, Some(prior)) => prior.validate(&self.binding, &self.gdn_owner, layer, at)?,
                 (false, None) => {}
@@ -267,7 +268,7 @@ impl<'driver> QwenSession<'driver> {
         ple: Option<PlePrior>,
     ) -> Result<()> {
         self.target_origin()?;
-        if self.layer_count != 48 || self.state_lag.is_none() {
+        if self.layer_count != self.binding.layers() || self.state_lag.is_none() {
             return Err(Error::IdentityMismatch);
         }
         let at = Position::new(self.next_position, self.binding.position_dimension())?;

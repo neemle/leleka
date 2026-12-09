@@ -222,7 +222,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let moe_span = prof::span(PStage::Moe, drain);
         // Literal fused GR norm is prohibited across PLE and final head.
-        let carrier = if self.fused && index != 0 && index != 47 {
+        let carrier = if self.fused && index != 0 && index + 1 != binding.layer_count() {
             Carrier::Normed(read.complete_original_moe_normed(binding, dense, moe, prompt)?)
         } else {
             Carrier::Plain(read.complete_original_moe(binding, dense, moe, prompt)?)

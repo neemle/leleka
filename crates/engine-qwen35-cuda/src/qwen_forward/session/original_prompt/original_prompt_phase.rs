@@ -2,7 +2,7 @@
 //! keys that bind a source row to it. Shared only by authentic source rows and their producers.
 
 use super::{
-    BindingIdentity, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, OriginalPromptPhase,
+    BindingIdentity, DevicePhase, Error, GrRole, InputReady, LayerId, OriginalPromptPhase,
     OriginalPromptRowKey, Rc, Result, TokenLayer,
 };
 
@@ -43,10 +43,11 @@ impl OriginalPromptPhase {
     }
     pub(in crate::qwen_forward) fn inject(&self, from: GrRole, to: GrRole) -> Result<()> {
         self.validate_role(&self.binding, from, true)?;
+        let last = self.binding.layers() - 1;
         let expected = match from {
             GrRole::Attention(layer) => GrRole::Ffn(layer),
-            GrRole::Ffn(47) => GrRole::Final,
-            GrRole::Ffn(layer) if layer < 47 => GrRole::Attention(layer + 1),
+            GrRole::Ffn(layer) if layer == last => GrRole::Final,
+            GrRole::Ffn(layer) if layer < last => GrRole::Attention(layer + 1),
             _ => return Err(Error::IdentityMismatch),
         };
         if to != expected {
@@ -116,7 +117,7 @@ impl OriginalPromptRowKey {
             GrRole::Attention(layer) | GrRole::Ffn(layer) => layer,
             GrRole::Final => return Err(Error::IdentityMismatch),
         };
-        Ok(TokenLayer::new(self.token, self.position, LayerId::new(layer as u64, Dimension::new(48)?)?))
+        Ok(TokenLayer::new(self.token, self.position, LayerId::new(layer as u64, binding.layer_dimension())?))
     }
     pub(in crate::qwen_forward) fn phase(&self) -> Rc<OriginalPromptPhase> {
         Rc::clone(&self.phase)
