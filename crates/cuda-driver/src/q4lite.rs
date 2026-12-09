@@ -43,6 +43,11 @@ pub fn q4_lite_image(flash_next: &[u8], generation: GpuGeneration) -> Option<&'s
     pinned(row, generation)
 }
 
+/// A module only this set has (the low-bit grouped MMQ pair), by kernel name.
+pub fn q4_lite_added_module(kernel: &str, generation: GpuGeneration) -> Option<&'static [u8]> {
+    pinned(rows::ADDED.iter().find(|row| row.name == kernel)?, generation)
+}
+
 fn pinned(row: &Row, generation: GpuGeneration) -> Option<&'static [u8]> {
     let ((len, sha), image) = match generation {
         GpuGeneration::Sm120 => row.sm120,
@@ -68,8 +73,8 @@ mod tests {
 
     #[test]
     fn every_image_of_the_set_passes_its_pin_for_both_generations() {
-        assert_eq!(rows::ROWS.len(), 24);
-        for row in &rows::ROWS {
+        assert_eq!((rows::ROWS.len(), rows::ADDED.len()), (25, 2));
+        for row in rows::ROWS.iter().chain(&rows::ADDED) {
             for generation in [GpuGeneration::Sm120, GpuGeneration::Sm86] {
                 assert!(pinned(row, generation).is_some(), "{} {generation:?}", row.name);
             }

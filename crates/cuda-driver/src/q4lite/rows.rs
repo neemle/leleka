@@ -4,7 +4,7 @@
 
 use super::Row;
 
-pub(super) const ROWS: [Row; 24] = [
+pub(super) const ROWS: [Row; 25] = [
     row!(
         append_nul,
         "draft_commit",
@@ -172,5 +172,30 @@ pub(super) const ROWS: [Row; 24] = [
         "03c9f663495beaf1dd42025f14809b7bfb8cd7ad4c7fb55e173a79b1a9720c3b",
         (5126, "b6ae282252cd0f84ab25034a9975a597010a22098aea598e3b8451ffe83442dc"),
         (5125, "62c9cbc8ebb5266a28b399cda6cade1490d37b8ad4d22c06b3e51a1f93eacd3e")
+    ),
+    row!(
+        stored_nul,
+        "original_verify_window_moe_experts",
+        "24d28ccd9c3a5bbedbeb933b4feb376f840a74e21a448217488c06ee23821157",
+        (1088072, "5ec3dc9094b639f21f45b888c66572ad31b572b5c676d4962b075228797149d9"),
+        (1088071, "5b729056d848a33b70a16c834441e376d4328ddeab55425fea2c80db9f0ae1fb")
+    ),
+];
+
+/// The modules only this set has: no Flash-Next image names them.
+pub(super) const ADDED: [Row; 2] = [
+    row!(
+        stored_nul,
+        "mmq_original_group_lowbit_mul",
+        "",
+        (5013669, "1fff9777fcc15212267cbda4aa31ab22c03c1b3da5c9b09493345117c58a3c4a"),
+        (5013668, "e01574868f3f563e5cd7c5701e5276cb2c17c6a1225dd2559ef0f84a1a73e2f4")
+    ),
+    row!(
+        stored_nul,
+        "mmq_original_group_lowbit_fixup",
+        "",
+        (544497, "8256858f381d378128b932fa86fa8f40b29f6d7a55dbc575648e440d170e83db"),
+        (544496, "dea3dc24616241ae186239af518acac3eb739acddb93248dbe636e224f1d07d0")
     ),
 ];

@@ -222,7 +222,7 @@ mod original_sampler_params;
 mod sealed_ptx;
 mod sm86_table;
 mod q4lite;
-pub use q4lite::q4_lite_image;
+pub use q4lite::{q4_lite_added_module, q4_lite_image};
 
 mod gdn_prefill_tc;
 mod launch_ex;
