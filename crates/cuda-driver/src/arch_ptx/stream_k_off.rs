@@ -2,8 +2,8 @@
 //! forced SM count and chunk-drain diagnostics, the compute-capability gates, and the sm_86 companion image lookup.
 
 use super::STREAM_K_AVOIDED;
-#[cfg(feature = "sm86")]
 use super::imp;
+use leleka_model_profile::GpuGeneration;
 
 /// STRA-235: the grouped / MTP / resident MMQ launch one block per tile instead of the stream-K grid of `sms` blocks
 /// (no split of the K loop, no fixup kernel). On by default for an sm_86-class device (latched by
@@ -52,35 +52,33 @@ pub(crate) fn latch_stream_k_policy() {
     if crate::settings::var_os("LELEKA_MMQ_STREAMK").is_some_and(|v| v != "0") {
         return;
     }
-    #[cfg(feature = "sm86")]
     if !native_sm120() {
         STREAM_K_AVOIDED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
 /// Accept the compute-capability major of the scalar-MTP and prefill modules (sm_120 sealed, or an sm_86-class
-/// device when the companions are built in).
+/// device through the companions).
 #[inline]
 pub(crate) fn cc_major_ok(major: i32) -> bool {
-    major == 12 || (cfg!(feature = "sm86") && (8..12).contains(&major))
+    (8..=12).contains(&major)
 }
 
-/// Accept the (major, minor) of the MMQ resident modules (sm_120 exactly, or >= 8.6 below 12.0 with `sm86`).
+/// Accept the (major, minor) of the MMQ resident modules (sm_120 exactly, or an sm_86-class device).
 #[inline]
 pub(crate) fn mmq_cc_ok(major: i32, minor: i32) -> bool {
-    (major, minor) == (12, 0) || (cfg!(feature = "sm86") && companion_cc(major, minor))
+    (major, minor) == (12, 0) || companion_cc(major, minor)
 }
 
 /// Devices the sm_86 companions are valid for: PTX built for sm_86 loads on every device with cc >= 8.6, and the
 /// sealed sm_120 image keeps the cc 12.x devices.
 #[inline]
 pub(crate) fn companion_cc(major: i32, minor: i32) -> bool {
-    (major, minor) >= (8, 6) && major < 12
+    GpuGeneration::of_compute_capability(major, minor) == Some(GpuGeneration::Sm86)
 }
 
-/// The sealed image can be loaded by the current device: always without `sm86`; with it, on a cc < 12 device only if a
-/// pinned companion exists. Needs a current context.
-#[cfg(feature = "sm86")]
+/// The sealed image can be loaded by the current device: on an sm_86-class device only if a pinned companion exists.
+/// Needs a current context.
 pub(crate) fn loadable(ptx: &[u8]) -> bool {
     match imp::current_cc() {
         Some((major, minor)) if companion_cc(major, minor) => companion_for(ptx).is_some(),
@@ -90,18 +88,10 @@ pub(crate) fn loadable(ptx: &[u8]) -> bool {
 }
 
 /// The current device runs the sealed sm_120 images natively (cc >= 12). Needs a current context.
-#[cfg(feature = "sm86")]
 pub(crate) fn native_sm120() -> bool {
     matches!(imp::current_cc(), Some((major, _)) if major >= 12)
 }
 
-#[cfg(not(feature = "sm86"))]
-#[inline]
-pub(crate) fn image(ptx: &[u8]) -> &[u8] {
-    ptx
-}
-
-#[cfg(feature = "sm86")]
 pub(crate) fn image(ptx: &[u8]) -> &[u8] {
     match imp::current_cc() {
         Some((major, minor)) if companion_cc(major, minor) => companion_for(ptx).unwrap_or_else(|| {
@@ -113,7 +103,6 @@ pub(crate) fn image(ptx: &[u8]) -> &[u8] {
 }
 
 /// Reports an image that has no pinned companion (only with `LELEKA_SM86_TRACE`).
-#[cfg(feature = "sm86")]
 fn trace_passed_through(ptx: &[u8]) {
     if crate::settings::var_os("LELEKA_SM86_TRACE").is_some() {
         let end = ptx.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
@@ -126,7 +115,6 @@ fn trace_passed_through(ptx: &[u8]) {
 }
 
 /// The pinned sm_86 companion of a sealed sm_120 image, if there is one.
-#[cfg(feature = "sm86")]
 pub(crate) fn companion_for(ptx: &[u8]) -> Option<&'static [u8]> {
     // some assets are stored with their own NUL and then get another from `concat!(.., "\0")`: strip every terminal NUL
     let end = ptx.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);

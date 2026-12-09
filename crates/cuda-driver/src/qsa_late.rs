@@ -78,27 +78,18 @@ pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
 fn topk_choice(wide: bool, tile_reach: usize) -> (usize, u32) {
     if wide && tile_reach >= TOPK_WIDE_MIN_BLOCKS { (TOPK_WIDE, 1024) } else { (TOPK_FAST, 256) }
 }
-/// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; a build with
-/// `sm86` on a pre-Blackwell card loads the retargeted companion only with
+/// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; on a
+/// pre-Blackwell card loads the retargeted companion only with
 /// `LELEKA_QSA_LATE_SM86=1` (its identity gate has not run on sm_86 hardware: the cuBLAS-dependent probe
 /// `qsa_late::gpu_tests` needs the pinned cuBLAS next to the card) and otherwise keeps the original launches.
 pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
     if !enabled() || admit().is_err() {
         return false;
     }
-    #[cfg(feature = "sm86")]
-    {
-        let Ok(guard) = context.enter() else { return false };
-        let loadable = crate::arch_ptx::loadable(PTX)
-            && (crate::arch_ptx::native_sm120()
-                || crate::settings::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
-        return guard.finish().is_ok() && loadable;
-    }
-    #[cfg(not(feature = "sm86"))]
-    {
-        let _ = context;
-        true
-    }
+    let Ok(guard) = context.enter() else { return false };
+    let loadable = crate::arch_ptx::loadable(PTX)
+        && (crate::arch_ptx::native_sm120() || crate::settings::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
+    guard.finish().is_ok() && loadable
 }
 
 #[cfg(test)]

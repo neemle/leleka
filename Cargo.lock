@@ -1337,6 +1337,7 @@ dependencies = [
  "leleka-experimental-ref",
  "leleka-libc-shim",
  "leleka-model-format",
+ "leleka-model-profile",
  "libc",
  "serde_json",
  "sha2",

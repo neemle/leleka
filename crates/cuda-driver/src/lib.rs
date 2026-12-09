@@ -220,7 +220,6 @@ mod original_sampler_ffi;
 mod original_sampler_mapped;
 mod original_sampler_params;
 mod sealed_ptx;
-#[cfg(feature = "sm86")]
 mod sm86_table;
 
 mod gdn_prefill_tc;
