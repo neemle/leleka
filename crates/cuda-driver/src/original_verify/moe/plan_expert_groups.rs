@@ -3,10 +3,10 @@
 
 use super::super::down;
 use super::{
-    A, ArenaMap, COMBINE, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES,
-    EXPERTS, Error, ExpertBlob, ExpertTier, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs,
-    OriginalVerifyExpertFormats, OriginalVerifyGeometry, PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows,
-    expert_scratch, f32s, lowbit_down, plan_word, proj,
+    A, ArenaMap, COMBINE, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES, EXPERTS, Error,
+    ExpertBlob, ExpertTier, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs, OriginalVerifyExpertFormats,
+    OriginalVerifyGeometry, PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows, expert_scratch, f32s, lowbit_down,
+    plan_word, proj,
 };
 
 /// The row arena the planners read, as a trait object (one place names the dyn).

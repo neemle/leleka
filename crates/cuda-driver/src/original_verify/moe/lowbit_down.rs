@@ -11,13 +11,8 @@ pub(super) const LOWBIT_DOWN_ENTRIES: &[(u32, &str)] = &[
     (22, "window_moe_down_22"),
 ];
 
-const ENTRY_NAMES: &[&str] = &[
-    "window_moe_down_16",
-    "window_moe_down_17",
-    "window_moe_down_18",
-    "window_moe_down_21",
-    "window_moe_down_22",
-];
+const ENTRY_NAMES: &[&str] =
+    &["window_moe_down_16", "window_moe_down_17", "window_moe_down_18", "window_moe_down_21", "window_moe_down_22"];
 
 pub(crate) static EXPERTS_LOWBIT_DOWN: AssetSpec = AssetSpec {
     name: "original_verify_window_moe_experts.ptx#lowbit-down",

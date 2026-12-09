@@ -1,5 +1,5 @@
-//! Loading the resident expert source onto Qwen4ExpArtifact: layout check, bank plan, memory-admitted reads of all
-//! the expert banks (three per trunk layer), report and publish, plus the low-RAM variant mapping banks read-only from shard 0.
+//! Loading the resident expert source onto Qwen4ExpArtifact: layout check, bank plan, memory-admitted reads of the
+//! expert banks (three per trunk layer), report and publish, plus the low-RAM variant mapping them from shard 0.
 
 use super::super::compiled_shapes;
 use super::{
@@ -90,7 +90,12 @@ impl Qwen4ExpArtifact {
     }
 
     /// Bank publication itself retains the same current-source refusal.
-    fn verify_loaded_banks(&mut self, banks: &[Bank], count: usize, remaining: usize) -> Result<(), ResidentExpertSourceError> {
+    fn verify_loaded_banks(
+        &mut self,
+        banks: &[Bank],
+        count: usize,
+        remaining: usize,
+    ) -> Result<(), ResidentExpertSourceError> {
         let last = banks.last().ok_or(ResidentExpertSourceError::Geometry)?;
         self.shards[0]
             .stream_tensor(last.descriptor.tensor_number, 0, 0, |_| Ok(()))
@@ -225,7 +230,9 @@ impl ResidentExpertBankLease {
     }
     pub fn retention_metadata_bytes(&self) -> usize {
         // Complete lease was minted only after this checked closed bound.
-        self.banks.len() * gguf::ResidentTensor::retention_metadata_bytes() + size_of::<Vec<Bank>>() + 2 * size_of::<usize>()
+        self.banks.len() * gguf::ResidentTensor::retention_metadata_bytes()
+            + size_of::<Vec<Bank>>()
+            + 2 * size_of::<usize>()
     }
 }
 impl ResidentExpertBankMember {

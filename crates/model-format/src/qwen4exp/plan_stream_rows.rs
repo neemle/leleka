@@ -24,9 +24,7 @@ fn global_matrix(g: &Geometry, role: GlobalRole) -> Option<WholeMatrix> {
         GlobalRole::OutputHcUp => Some(WholeMatrix::dense([rank, width])),
         // The complete vocabulary-major head / embedding table: the native head and embedding owners
         // (`generate.cpp` NativeHead / embedding upload) read each as ONE whole-tensor stream.
-        GlobalRole::Output | GlobalRole::TokenEmbedding => {
-            Some(WholeMatrix::dense([g.embedding_length, g.vocab_size]))
-        }
+        GlobalRole::Output | GlobalRole::TokenEmbedding => Some(WholeMatrix::dense([g.embedding_length, g.vocab_size])),
         _ => None,
     }
 }

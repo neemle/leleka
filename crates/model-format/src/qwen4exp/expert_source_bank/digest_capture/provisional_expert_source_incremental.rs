@@ -2,10 +2,10 @@
 //! as chunks arrive; also Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental.
 
 use super::{
-    BANKS, CAPTURE_LAYERS, Bank, BankDescriptor, CapturedTensor, FUTURE_OWNERS, File, IncrementalCapture, IncrementalTensor,
-    PINNED_IDENTITIES, Path, ProvisionalExpertSource, Qwen4ExpArtifact, ResidentExpertBank, ResidentExpertSourceError,
-    TensorIndex, VerifiedGgufFile, capture_admit, check_retained_kar, expert_roles, gguf, memory_available,
-    provisional_descriptor, size_of,
+    BANKS, Bank, BankDescriptor, CAPTURE_LAYERS, CapturedTensor, FUTURE_OWNERS, File, IncrementalCapture,
+    IncrementalTensor, PINNED_IDENTITIES, Path, ProvisionalExpertSource, Qwen4ExpArtifact, ResidentExpertBank,
+    ResidentExpertSourceError, TensorIndex, VerifiedGgufFile, capture_admit, check_retained_kar, expert_roles, gguf,
+    memory_available, provisional_descriptor, size_of,
 };
 
 impl ProvisionalExpertSource {

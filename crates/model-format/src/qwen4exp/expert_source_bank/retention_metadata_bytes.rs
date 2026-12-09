@@ -51,8 +51,8 @@ fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor) -> Result<(),
         return Err(ResidentExpertSourceError::Geometry);
     };
     let first = plan_stream_rows(tensor, role, 0, rows, Some(0)).map_err(|_| ResidentExpertSourceError::Geometry)?;
-    let last = plan_stream_rows(tensor, role, 0, rows, Some(experts - 1))
-        .map_err(|_| ResidentExpertSourceError::Geometry)?;
+    let last =
+        plan_stream_rows(tensor, role, 0, rows, Some(experts - 1)).map_err(|_| ResidentExpertSourceError::Geometry)?;
     if first.0 != 0
         || first.1 == 0
         || first.1.checked_mul(experts) != Some(tensor.byte_length)

@@ -2,7 +2,7 @@
 //! cells under memory admission, copies observed chunks in file order, binds the verified file, checks retained KAR.
 
 use super::{
-    BANKS, CAPTURE_LAYERS, Bank, BankDescriptor, BindingError, CapturedTensor, FUTURE_OWNERS, File, PINNED_IDENTITIES,
+    BANKS, Bank, BankDescriptor, BindingError, CAPTURE_LAYERS, CapturedTensor, FUTURE_OWNERS, File, PINNED_IDENTITIES,
     ProvisionalExpertSource, RETAINED_KAR_BYTES, ResidentExpertBank, ResidentExpertSourceError, SOURCE_CAP,
     TensorIndex, VerifiedGgufFile, capture_admit, expert_roles, memory_available, provisional_descriptor, size_of,
 };
