@@ -18,14 +18,21 @@ use super::{
     cpu_expert_miss::{CpuMissWorkspace, runtime_error, validate_triplet},
     input::binding_error,
 };
-use crate::model_binding::weight_binding::{ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope};
+use crate::model_binding::weight_binding::{
+    ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, RoutedShape,
+};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
 
+/// The shape the native CPU expert kernels (`leleka-native-cpu-expert`) and the tables of the direct tier below are
+/// compiled for: Flash-Next's hidden width, expert feed-forward width, experts per layer, experts per token and layers.
+/// A model of another shape has no CPU expert tier (`native_cpu_shape`).
 const HIDDEN: usize = 2560;
+const FF: usize = 640;
 const TOP_K: usize = 10;
 const EXPERTS: i32 = 512;
+const LAYERS: usize = 48;
 /// Distinct experts prepared, run and scattered per native batch (`MAX_JOBS` is 96; the Original admits
 /// at most 16 jobs / 48 MiB of owned bytes per batch, this keeps a margin below that).
 const JOBS_PER_BATCH: usize = 12;
@@ -168,9 +175,22 @@ struct DirectTier {
 /// One opened expert of a group: its bank spans, formats and whether it was already admitted.
 type Opened = ([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat), bool);
 
-/// The all-CPU expert tier over the pinned model's mapped routed weights.
+/// Whether the native CPU expert kernels exist for a model of this shape: they are compiled for Flash-Next's widths
+/// only, so a model of any other shape (Qwen4-35B) computes its routed experts on the GPU tiers alone.
+pub(in crate::qwen_forward) const fn native_cpu_shape(shape: RoutedShape) -> bool {
+    shape.n == HIDDEN
+        && shape.ff == FF
+        && shape.experts == EXPERTS as usize
+        && shape.selected == TOP_K
+        && shape.layers == LAYERS
+}
+
+/// The all-CPU expert tier over the pinned model's mapped routed weights. For a model without native CPU expert
+/// kernels (`native_cpu_shape`) it holds neither tier: it zero-fills the groups the GPU tiers own and refuses a group
+/// that needs the CPU with `Error::Unsupported(Stage::MoeExpert)`.
 pub(in crate::qwen_forward) struct CpuExpertPool<'a> {
     binding: &'a ModelBinding,
+    shape: RoutedShape,
     direct: Option<DirectTier>,
     legacy: Option<CpuMissWorkspace>,
     crosscheck: CrosscheckCounts,

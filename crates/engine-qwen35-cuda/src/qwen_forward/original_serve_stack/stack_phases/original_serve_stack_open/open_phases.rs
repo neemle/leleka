@@ -150,7 +150,7 @@ pub(super) fn open_tier<'ctx>(
     let (binding, context, config, layout) = (ctx.binding, ctx.context, ctx.config, ctx.layout);
     let prefix = open_prefix(config, binding.serving().kernel_set.id, binding.dims().qsa_layers());
     let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
-    let residency = ResidencyState::new(&config.expert_tier, &binding.settings().memory);
+    let residency = ResidencyState::new(&config.expert_tier, &binding.settings().memory, binding.routed_shape());
     report_kernel_selection();
     vram_note(context, "before expert tier");
     let (expert_cache, loan) = open_expert_cache(binding, context, moe, config, layout)?;

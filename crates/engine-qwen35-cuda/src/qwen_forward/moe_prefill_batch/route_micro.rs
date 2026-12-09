@@ -272,9 +272,7 @@ fn check_window_size(binding: &ModelBinding, layer: LayerId, tokens: usize) -> R
     if checked != layer {
         return Err(Error::IdentityMismatch);
     }
-    if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
-        return Err(Error::InvalidDimension);
-    }
+    crate::qwen_forward::moe_route::admit_fixed_router(binding.expert_count(), binding.expert_used_count())?;
     Ok(())
 }
 

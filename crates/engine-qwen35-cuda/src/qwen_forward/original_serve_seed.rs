@@ -21,12 +21,15 @@ use super::{
     original_serve_residency::{AdaptTuning, SpanCache, Swap, choose_swaps, source_spans},
     original_serve_verifier::driver_error,
 };
-use crate::model_binding::weight_binding::ModelBinding;
+use crate::model_binding::weight_binding::{ModelBinding, RoutedShape};
 use leleka_cuda_driver::OriginalExpertCache;
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use std::rc::Rc;
 
+/// The Flash-Next counts the unit tests below pin; the seed itself takes the bound model's `RoutedShape`.
+#[cfg(test)]
 const LAYERS: usize = 48;
+#[cfg(test)]
 const EXPERTS: usize = 512;
 
 /// What `LELEKA_ORIGINAL_SERVE_SEED=on` allows: every slot may change (the ranking's own gain floor decides).
@@ -51,9 +54,10 @@ pub(crate) struct SeedReport {
     pub(crate) max_layer_swaps: usize,
 }
 
-/// The seed's swaps: `counts[layer * 512 + expert]` are the prompt's routed rows per expert, `keep` a credit for every
-/// resident expert (the blend with the profile's placement).
+/// The seed's swaps: `counts[layer * experts + expert]` are the prompt's routed rows per expert, `keep` a credit for
+/// every resident expert (the blend with the profile's placement).
 pub(super) fn plan(
+    shape: RoutedShape,
     counts: &[f32],
     cache: &OriginalExpertCache<'_>,
     (max_swaps, keep): (usize, f32),
@@ -61,15 +65,16 @@ pub(super) fn plan(
 ) -> Vec<Swap> {
     let mut usage: Vec<f32> = counts.to_vec();
     if keep > 0.0 {
-        for layer in 0..LAYERS {
-            for expert in 0..EXPERTS {
+        for layer in 0..shape.layers {
+            for expert in 0..shape.experts {
                 if cache.resident_slot(layer, expert).is_some() {
-                    usage[layer * EXPERTS + expert] += keep;
+                    usage[layer * shape.experts + expert] += keep;
                 }
             }
         }
     }
-    choose_swaps(&usage, |layer, expert| cache.resident_slot(layer, expert).is_some(), max_swaps, tuning)
+    let resident = |layer, expert| cache.resident_slot(layer, expert).is_some();
+    choose_swaps(shape, &usage, resident, max_swaps, tuning)
 }
 
 /// Where the source spans of the incoming experts come from: the binding, the weight cache, the CPU tier and the span
@@ -92,7 +97,7 @@ pub(super) fn queue_swaps<'ctx>(
 ) -> Result<()> {
     let moe = sources.moe;
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
-    let mut layer_swaps: Vec<Vec<&Swap>> = vec![Vec::new(); LAYERS];
+    let mut layer_swaps: Vec<Vec<&Swap>> = vec![Vec::new(); sources.binding.routed_shape().layers];
     for swap in swaps {
         layer_swaps.get_mut(swap.layer).ok_or(Error::InvalidExpert)?.push(swap);
     }
@@ -123,20 +128,30 @@ pub(super) fn restore_placement<'ctx>(
     let mut made = 0usize;
     for _round in 0..64 {
         cache.wait_swaps().map_err(|e| driver_error(&e))?;
-        let Some(swaps) = restore_round(cache, initial)? else { return Ok(made) };
+        let Some(swaps) = restore_round(sources.binding.routed_shape(), cache, initial)? else { return Ok(made) };
         made += swaps.len();
         queue_swaps(sources, cache, &swaps)?;
     }
     Err(Error::IdentityMismatch)
 }
-/// The swaps of one restore round; `None` when every slot already holds its starting expert.
-fn restore_round(cache: &OriginalExpertCache<'_>, initial: &[Option<(usize, usize)>]) -> Result<Option<Vec<Swap>>> {
-    let mut mapped = vec![false; LAYERS * EXPERTS];
+/// Which `(layer, expert)` of the model hold a cache slot right now, laid out `layer * experts + expert`.
+fn mapped_experts(shape: RoutedShape, cache: &OriginalExpertCache<'_>) -> Vec<bool> {
+    let mut mapped = vec![false; shape.table_len()];
     for slot in 0..cache.slots() {
         if let Some((layer, expert)) = cache.slot_owner(slot) {
-            mapped[layer * EXPERTS + expert] = true;
+            mapped[layer * shape.experts + expert] = true;
         }
     }
+    mapped
+}
+/// The swaps of one restore round; `None` when every slot already holds its starting expert.
+fn restore_round(
+    shape: RoutedShape,
+    cache: &OriginalExpertCache<'_>,
+    initial: &[Option<(usize, usize)>],
+) -> Result<Option<Vec<Swap>>> {
+    let experts = shape.experts;
+    let mut mapped = mapped_experts(shape, cache);
     let mut swaps = Vec::new();
     let mut stuck = None;
     for (slot, target) in initial.iter().enumerate() {
@@ -144,31 +159,32 @@ fn restore_round(cache: &OriginalExpertCache<'_>, initial: &[Option<(usize, usiz
         if have == want {
             continue;
         }
-        if mapped[layer * EXPERTS + want] {
+        if mapped[layer * experts + want] {
             stuck.get_or_insert((layer, have));
             continue;
         }
         swaps.push(Swap { gain: 0.0, layer, incoming: want, outgoing: have });
-        mapped[layer * EXPERTS + have] = false;
-        mapped[layer * EXPERTS + want] = true;
+        mapped[layer * experts + have] = false;
+        mapped[layer * experts + want] = true;
     }
     if swaps.is_empty() {
         let Some((layer, have)) = stuck else { return Ok(None) };
         // only cycles are left: move one slot to an expert nobody holds, the next round resolves the rest
-        let temporary = (0..EXPERTS).find(|&e| !mapped[layer * EXPERTS + e]).ok_or(Error::IdentityMismatch)?;
+        let temporary = (0..experts).find(|&e| !mapped[layer * experts + e]).ok_or(Error::IdentityMismatch)?;
         swaps.push(Swap { gain: 0.0, layer, incoming: temporary, outgoing: have });
     }
     Ok(Some(swaps))
 }
 
 /// The report of a planned batch (`rows`: from the counts).
-pub(super) fn summarize(counts: &[f32], swaps: &[Swap]) -> SeedReport {
-    let mut per_layer = [0usize; LAYERS];
+pub(super) fn summarize(shape: RoutedShape, counts: &[f32], swaps: &[Swap]) -> SeedReport {
+    let mut per_layer = vec![0usize; shape.layers];
     for swap in swaps {
         per_layer[swap.layer] += 1;
     }
     SeedReport {
-        rows: (counts.iter().map(|&c| f64::from(c)).sum::<f64>() / (10 * LAYERS) as f64).round() as u64,
+        rows: (counts.iter().map(|&c| f64::from(c)).sum::<f64>() / (shape.selected * shape.layers) as f64).round()
+            as u64,
         planned: swaps.len(),
         plan_ms: 0.0,
         queue_ms: 0.0,
@@ -195,10 +211,29 @@ mod tests {
             Swap { gain: 2.5, layer: 2, incoming: 3, outgoing: 4 },
             Swap { gain: 9.0, layer: 7, incoming: 5, outgoing: 6 },
         ];
-        let report = summarize(&counts, &swaps);
+        let report = summarize(flash(), &counts, &swaps);
         assert_eq!((report.rows, report.planned, report.max_layer_swaps), (3, 3, 2));
         assert_eq!(report.gain, 15.5);
-        assert_eq!(summarize(&counts, &[]).max_layer_swaps, 0);
+        assert_eq!(summarize(flash(), &counts, &[]).max_layer_swaps, 0);
+    }
+
+    #[test]
+    fn the_report_of_a_qwen4_prompt_divides_by_its_own_layers_and_experts_per_token() {
+        let shape = RoutedShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        let mut counts = vec![0f32; shape.table_len()];
+        // 5 rows routed to 8 experts in each of the 40 layers
+        for layer in 0..shape.layers {
+            for expert in 0..shape.selected {
+                counts[layer * shape.experts + expert] = 5.0;
+            }
+        }
+        let swaps = [Swap { gain: 1.0, layer: 39, incoming: 255, outgoing: 0 }];
+        let report = summarize(shape, &counts, &swaps);
+        assert_eq!((counts.len(), report.rows, report.max_layer_swaps), (40 * 256, 5, 1));
+    }
+
+    fn flash() -> RoutedShape {
+        RoutedShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims())
     }
 
     #[test]
@@ -209,7 +244,7 @@ mod tests {
             usage[3 * EXPERTS + e] = u;
         }
         let resident = |l: usize, e: usize| l == 3 && e < 2;
-        let swaps = choose_swaps(&usage, resident, DEFAULT_SEED_SWAPS, AdaptTuning::default());
+        let swaps = choose_swaps(flash(), &usage, resident, DEFAULT_SEED_SWAPS, AdaptTuning::default());
         // (20 over 0): gain 9; (21 over 1): 2 < 6 + 1.5 stops
         assert_eq!(swaps.len(), 1);
         assert_eq!((swaps[0].layer, swaps[0].incoming, swaps[0].outgoing), (3, 20, 0));

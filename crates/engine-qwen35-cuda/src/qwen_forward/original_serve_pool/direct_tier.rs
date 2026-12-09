@@ -6,7 +6,8 @@ use super::{
     ComputeSample, CpuExpertPool, CpuMissWorkspace, CrosscheckCounts, DirectCpuPool, DirectTier, EXPERTS, Error,
     LayerLayout, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, Opened, OriginalGpuStream,
     OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, PoolPath, ResidentExpertBankSpan, Result,
-    RouterLookahead, TOP_K, admit_job, binding_error, native_cpu_error, open_job, runtime_error, same_spans,
+    RouterLookahead, admit_job, binding_error, native_cpu_error, native_cpu_shape, open_job, runtime_error,
+    same_spans,
 };
 
 impl DirectTier {
@@ -318,8 +319,12 @@ impl<'a> CpuExpertPool<'a> {
         Self::with_path(binding, workers, PoolPath::from_settings(binding.settings()))
     }
     pub(in crate::qwen_forward) fn with_path(binding: &'a ModelBinding, workers: i32, path: PoolPath) -> Result<Self> {
-        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != TOP_K as u32 {
+        let shape = binding.routed_shape();
+        if binding.expert_count() as usize != shape.experts || binding.expert_used_count() as usize != shape.selected {
             return Err(Error::IdentityMismatch);
+        }
+        if !native_cpu_shape(shape) {
+            return Ok(Self::without_native_kernels(binding));
         }
         let direct = match path {
             PoolPath::Legacy => None,
@@ -335,7 +340,18 @@ impl<'a> CpuExpertPool<'a> {
             eprintln!("leleka-serve cpu expert pool: {path:?} path (LELEKA_CPU_POOL)");
         }
         let (crosscheck, last_group) = (CrosscheckCounts::default(), ComputeSample::default());
-        Ok(Self { binding, direct, legacy, crosscheck, last_group })
+        Ok(Self { binding, shape, direct, legacy, crosscheck, last_group })
+    }
+    /// The pool of a model the native CPU expert kernels do not exist for: no worker pool, no admission tables.
+    fn without_native_kernels(binding: &'a ModelBinding) -> Self {
+        let shape = binding.routed_shape();
+        eprintln!(
+            "leleka-serve cpu expert pool: no native CPU expert kernels for {} layers of {} experts at width {}/{}; \
+             the VRAM and PCIe tiers compute every routed expert",
+            shape.layers, shape.experts, shape.n, shape.ff
+        );
+        let (crosscheck, last_group) = (CrosscheckCounts::default(), ComputeSample::default());
+        Self { binding, shape, direct: None, legacy: None, crosscheck, last_group }
     }
 }
 impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {

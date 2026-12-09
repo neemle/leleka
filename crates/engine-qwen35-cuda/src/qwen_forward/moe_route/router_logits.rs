@@ -76,9 +76,7 @@ fn validate_ffn_inputs(
     if layer.get() >= binding.layer_count() {
         return Err(Error::InvalidLayer);
     }
-    if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
-        return Err(Error::InvalidDimension);
-    }
+    super::admit_fixed_router(binding.expert_count(), binding.expert_used_count())?;
     residual.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
     let identity = residual.identity();
     identity.validate(txn.token(), txn.position(), layer)?;

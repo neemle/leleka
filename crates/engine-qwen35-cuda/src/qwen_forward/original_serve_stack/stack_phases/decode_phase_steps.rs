@@ -209,7 +209,11 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
     let TierResources { moe, cache, cpu, state } = resources;
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let pcie_num = tier.pcie_num_for(bank.pageable());
-    let tail_rank = original_serve_residency::effective_tail_rank(&*cache, &binding.settings().memory);
+    let tail_rank = original_serve_residency::effective_tail_rank(
+        &*cache,
+        &binding.settings().memory,
+        binding.routed_shape(),
+    );
     let pcie_locked =
         if pcie_num > 0 && binding.settings().memory.pcie_locked_only { bank.locked_experts() } else { Vec::new() };
     Ok(GpuExpertPool {

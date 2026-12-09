@@ -2,10 +2,10 @@
 //! before the CPU starts), applies and begins the adaptive swaps, and fetches the source spans of PCIe experts.
 
 use super::{
-    CpuExpertPool, EXPERTS, Error, GpuExpertPool, GroupSplit, LAYERS, MappedExpertBank, ModelBinding, MoeWeightCache,
-    OriginalGpuStream, OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource,
-    PcieAuto, PcieLag, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, StrataPcieAuto,
-    Swap, SwapCap, SwapSources, TOP_K, TieOrder, choose_swaps_by, driver_error, split_group_pcie,
+    CpuExpertPool, Error, GpuExpertPool, GroupSplit, MappedExpertBank, ModelBinding, MoeWeightCache, OriginalGpuStream,
+    OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource, PcieAuto, PcieLag,
+    PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, StrataPcieAuto, Swap, SwapCap,
+    SwapSources, TieOrder, choose_swaps_by, driver_error, split_group_pcie,
 };
 
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
@@ -71,7 +71,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         sink: &mut OriginalVerifyCpuSink<'_, 'ctx>,
         copy: &mut OriginalGpuStream<'ctx>,
     ) -> Result<()> {
-        let layer = Self::admit_group(&rows)?;
+        let layer = self.admit_group(&rows)?;
         let mut clock = super::super::original_serve_pool::window_trace::now();
         self.note_usage(layer, &rows);
         let split = self.split_group(layer, &rows, sink, &mut clock)?;
@@ -151,19 +151,20 @@ fn note_swap_poll() {
 }
 
 impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
-    fn admit_group(rows: &OriginalVerifyCpuRows<'_>) -> Result<usize> {
-        let layer = rows.layer;
-        if layer >= LAYERS || rows.ids.is_empty() || rows.ids.len() % TOP_K != 0 {
+    fn admit_group(&self, rows: &OriginalVerifyCpuRows<'_>) -> Result<usize> {
+        let (layer, shape) = (rows.layer, self.state.shape);
+        if layer >= shape.layers || rows.ids.is_empty() || rows.ids.len() % shape.selected != 0 {
             return Err(Error::InvalidDimension);
         }
         Ok(layer)
     }
     fn note_usage(&mut self, layer: usize, rows: &OriginalVerifyCpuRows<'_>) {
         self.state.record_routing(layer, rows.ids, rows.route_weights);
+        let experts = self.state.shape.experts;
         if !self.state.usage.is_empty() {
             for &e in rows.ids {
-                if (0..EXPERTS as i32).contains(&e) {
-                    self.state.usage[layer * EXPERTS + e as usize] += 1.0;
+                if (0..experts as i32).contains(&e) {
+                    self.state.usage[layer * experts + e as usize] += 1.0;
                 }
             }
         }
@@ -178,25 +179,30 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         let profile_split = super::super::original_serve_profile::span("pool.split");
         let cache = &*self.cache;
         let locked = &self.pcie_locked;
+        let shape = self.state.shape;
         let split = split_group_pcie(
-            RoutedGroup::new(rows.ids, TOP_K, sink.plan_capacity()),
+            RoutedGroup::new(rows.ids, shape, sink.plan_capacity()),
             |e| cache.resident_slot(layer, e as usize),
             PcieSplitPolicy {
                 pcie_num: self.current_pcie_num(),
                 staging: sink.staging_capacity(),
                 tail_rank: self.tail_rank,
             },
-            |e| locked.is_empty() || locked.get(layer * EXPERTS + e as usize).copied().unwrap_or(false),
+            |e| locked.is_empty() || locked.get(layer * shape.experts + e as usize).copied().unwrap_or(false),
         )?;
-        if let Some(auto) = self.state.pcie_auto.as_mut() {
-            auto.add_misses(split.kinds.iter().filter(|&&k| k == -1 || k == 1).count());
-        }
+        self.count_misses(&split);
         super::super::original_serve_pool::window_trace::lap(
             super::super::original_serve_pool::window_trace::GPU_SPLIT,
             clock,
         );
         drop(profile_split);
         Ok(split)
+    }
+    /// The misses (CPU and PCIe entries) of a split, for the PCIe share controller.
+    fn count_misses(&mut self, split: &GroupSplit) {
+        if let Some(auto) = self.state.pcie_auto.as_mut() {
+            auto.add_misses(split.kinds.iter().filter(|&&k| k == -1 || k == 1).count());
+        }
     }
     /// The PCIe share in 256ths: Strata's `PcieAuto` (`LELEKA_ORIGINAL_SERVE_PCIE_AUTO`), else the lag controller's,
     /// else the hill climber's, else the configured one.
@@ -260,7 +266,7 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         include
     }
     fn prime_lookahead(&mut self, layer: usize) {
-        if self.cpu.lookahead_running() && layer + 1 < LAYERS {
+        if self.cpu.lookahead_running() && layer + 1 < self.state.shape.layers {
             let cache = &*self.cache;
             let next = layer + 1;
             self.cpu.set_next_resident(|e| cache.resident_slot(next, e).is_some());
@@ -287,10 +293,12 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         let p = super::super::original_serve_profile::span("adapt.choose");
         let ties = self.tie_order();
         let cap = SwapCap { max_swaps: self.adapt_swaps, ties, tuning: self.adapt_tuning };
-        let swaps = choose_swaps_by(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), cap);
+        let shape = self.state.shape;
+        let swaps = choose_swaps_by(shape, &self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), cap);
         drop(p);
         let resident = |l, e| cache.resident_slot(l, e).is_some();
         super::cross_layer_potential::record(
+            shape,
             &self.state.usage,
             resident,
             (self.adapt_tuning, self.binding.settings().diagnostics.profile_tier_cross),

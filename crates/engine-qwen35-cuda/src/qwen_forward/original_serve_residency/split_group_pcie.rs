@@ -3,9 +3,10 @@
 //! Pure planning over ids and residency; it touches no device and no source.
 
 use super::{
-    AdaptTuning, EXPERTS, Error, GroupSplit, LAYERS, MAX_WINDOW_ENTRIES, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,
-    OriginalVerifyGpuPlan, ResidencyStats, Result, Swap, SwapCap, TieOrder,
+    AdaptTuning, Error, GroupSplit, MAX_WINDOW_ENTRIES, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalVerifyGpuPlan,
+    ResidencyStats, Result, Swap, SwapCap, TieOrder,
 };
+use crate::model_binding::weight_binding::RoutedShape;
 
 /// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged,
 /// the share
@@ -22,12 +23,15 @@ pub(in crate::qwen_forward) fn split_group_pcie(
     policy: PcieSplitPolicy,
     pcie_ok: impl Fn(u32) -> bool,
 ) -> Result<GroupSplit> {
-    let RoutedGroup { ids, k, cap } = group;
+    let RoutedGroup { ids, k, cap, experts } = group;
     let PcieSplitPolicy { pcie_num, staging, tail_rank } = policy;
     let n = ids.len();
     if k == 0 || n == 0 || n % k != 0 || n > MAX_WINDOW_ENTRIES || n > cap || pcie_num > 256 {
         return Err(Error::InvalidDimension);
     }
+    // an id outside the model's experts is no expert at all: it is the CPU's (kind -1) whatever its value
+    let checked: Vec<i32> = ids.iter().map(|&e| if (0..experts as i32).contains(&e) { e } else { -1 }).collect();
+    let ids = &checked[..];
     let mut firsts = group_firsts(ids, &resident);
     let (skip, skipped_experts) = tail_skip(ids, (k, tail_rank), &mut firsts, &resident);
     let m = if pcie_num > 0 { (firsts.nmiss * pcie_num as usize) >> 8 } else { 0 };
@@ -38,18 +42,19 @@ pub(in crate::qwen_forward) fn split_group_pcie(
     Ok(GroupSplit { plan, kinds, pcie_experts, skipped_experts })
 }
 
-/// The routed ids of one expert group and the shape they are split under: `k` experts per row, `cap` the window's
-/// plan capacity (`max_t * k`).
+/// The routed ids of one expert group and the shape they are split under: `k` experts per row among `experts`, `cap`
+/// the window's plan capacity (`max_t * k`).
 #[derive(Clone, Copy)]
 pub(in crate::qwen_forward) struct RoutedGroup<'a> {
     pub(in crate::qwen_forward) ids: &'a [i32],
     pub(in crate::qwen_forward) k: usize,
     pub(in crate::qwen_forward) cap: usize,
+    pub(in crate::qwen_forward) experts: usize,
 }
 impl<'a> RoutedGroup<'a> {
-    /// A group of `ids` with `k` experts per row under plan capacity `cap`.
-    pub(in crate::qwen_forward) fn new(ids: &'a [i32], k: usize, cap: usize) -> Self {
-        Self { ids, k, cap }
+    /// A group of `ids` routed by a model of this shape (its experts per row) under plan capacity `cap`.
+    pub(in crate::qwen_forward) fn new(ids: &'a [i32], shape: RoutedShape, cap: usize) -> Self {
+        Self { ids, k: shape.selected, cap, experts: shape.experts }
     }
 }
 
@@ -69,8 +74,9 @@ struct Firsts {
     distinct: Vec<usize>,
     nmiss: usize,
 }
+/// An id the split admitted (`split_group_pcie` turns every id outside the model's experts into -1).
 fn is_valid_expert(e: i32) -> bool {
-    (0..EXPERTS as i32).contains(&e)
+    e >= 0
 }
 fn is_miss(e: i32, resident: &impl Fn(u32) -> Option<usize>) -> bool {
     is_valid_expert(e) && resident(e as u32).is_none()
@@ -200,35 +206,38 @@ fn assign_kinds(
 /// `pin_resident` locked may
 /// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
 
-/// generate.cpp `adapt`'s ranking over `usage[l * 512 + e]`: per layer the non-resident experts routed at
-/// least twice (most first) against the resident ones (least first), pairwise while
+/// generate.cpp `adapt`'s ranking over `usage[l * experts + e]` (`shape` the model's): per layer the non-resident
+/// experts routed at least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer
 /// order (`std::sort` leaves tie order unspecified).
 pub(in crate::qwen_forward) fn choose_swaps(
+    shape: RoutedShape,
     usage: &[f32],
     resident: impl Fn(usize, usize) -> bool,
     max_swaps: usize,
     tuning: AdaptTuning,
 ) -> Vec<Swap> {
-    choose_swaps_by(usage, resident, SwapCap { max_swaps, ties: TieOrder::LowLayerFirst, tuning })
+    choose_swaps_by(shape, usage, resident, SwapCap { max_swaps, ties: TieOrder::LowLayerFirst, tuning })
 }
 /// `choose_swaps` with the order in which equal-gain swaps compete for the `max_swaps` cap (`cap.ties`).
 pub(in crate::qwen_forward) fn choose_swaps_by(
+    shape: RoutedShape,
     usage: &[f32],
     resident: impl Fn(usize, usize) -> bool,
     cap: SwapCap,
 ) -> Vec<Swap> {
     let SwapCap { max_swaps, ties, tuning: AdaptTuning { min_count, margin, .. } } = cap;
+    let RoutedShape { layers, experts, .. } = shape;
     let mut swaps = Vec::new();
-    if usage.len() != LAYERS * EXPERTS {
+    if usage.len() != shape.table_len() {
         return swaps;
     }
-    let mut cand: Vec<(f32, usize)> = Vec::with_capacity(EXPERTS);
-    let mut vict: Vec<(f32, usize)> = Vec::with_capacity(EXPERTS);
-    for layer in 0..LAYERS {
+    let mut cand: Vec<(f32, usize)> = Vec::with_capacity(experts);
+    let mut vict: Vec<(f32, usize)> = Vec::with_capacity(experts);
+    for layer in 0..layers {
         cand.clear();
         vict.clear();
-        let u = &usage[layer * EXPERTS..(layer + 1) * EXPERTS];
+        let u = &usage[layer * experts..(layer + 1) * experts];
         partition_layer(u, layer, &resident, min_count, (&mut cand, &mut vict));
         if cand.is_empty() || vict.is_empty() {
             continue;
@@ -237,7 +246,7 @@ pub(in crate::qwen_forward) fn choose_swaps_by(
         trim_victims(&mut vict, cand.len());
         push_pairs(&cand, &vict, margin, layer, &mut swaps);
     }
-    ties.order(&mut swaps);
+    ties.order(&mut swaps, layers);
     swaps.truncate(max_swaps);
     swaps
 }
@@ -285,18 +294,20 @@ fn push_pairs(cand: &[(f32, usize)], vict: &[(f32, usize)], margin: f32, layer: 
 /// order.
 #[cfg(test)]
 pub(super) fn choose_swaps_reference(
+    shape: RoutedShape,
     usage: &[f32],
     resident: impl Fn(usize, usize) -> bool,
     max_swaps: usize,
     tuning: AdaptTuning,
 ) -> Vec<Swap> {
     let AdaptTuning { min_count, margin, .. } = tuning;
+    let RoutedShape { layers, experts, .. } = shape;
     let mut swaps = Vec::new();
-    if usage.len() != LAYERS * EXPERTS {
+    if usage.len() != shape.table_len() {
         return swaps;
     }
-    for layer in 0..LAYERS {
-        let u = &usage[layer * EXPERTS..(layer + 1) * EXPERTS];
+    for layer in 0..layers {
+        let u = &usage[layer * experts..(layer + 1) * experts];
         let mut cand: Vec<(f32, usize)> = Vec::new();
         let mut vict: Vec<(f32, usize)> = Vec::new();
         partition_layer(u, layer, &resident, min_count, (&mut cand, &mut vict));
