@@ -55,7 +55,7 @@ def each_namespace(text: str, repl) -> str:
 
 def without_process_number(ident: str) -> str:
     """nvcc ends some identifiers with its process number; drop it so that two builds give the same bytes."""
-    ident = re.sub(r"(_cu_[0-9a-f]{8})_\d+$", r"", ident)
+    ident = re.sub(r"(_cu_[0-9a-f]{8})_\d+$", r"\1", ident)
     return f"{len(ident)}{ident}"
 
 
