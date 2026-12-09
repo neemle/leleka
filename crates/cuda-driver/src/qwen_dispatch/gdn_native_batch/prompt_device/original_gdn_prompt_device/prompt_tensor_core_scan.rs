@@ -7,7 +7,7 @@
 
 #[cfg(test)]
 use super::GdnPromptOptions;
-use super::{Error, KernelArguments, KernelModule, OriginalGdnPromptDevice, Result, SCRATCH, combine};
+use super::{Error, KernelArguments, KernelModule, OriginalGdnPromptDevice, Result, combine};
 use crate::gdn_prefill_tc as tc;
 use crate::ple_batch_ffi::LinearLaunch;
 
@@ -47,7 +47,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             return Ok(());
         }
         let guard = self.context.enter()?;
-        let probed = combine(Self::probe_tensor_core(), guard.finish());
+        let probed = combine(Self::probe_tensor_core(self.widths().scratch_bytes()), guard.finish());
         if probed.is_err() {
             self.fail_context();
         }
@@ -75,7 +75,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     }
     /// Loads the module and reads the device (the context is current). `Err(reason)` inside is a refusal, not a
     /// failure.
-    fn probe_tensor_core() -> Result<std::result::Result<TensorCoreScan, String>> {
+    fn probe_tensor_core(scratch: usize) -> Result<std::result::Result<TensorCoreScan, String>> {
         let set = crate::arch_ptx::active_kernel_set();
         if set.absent.contains(&leleka_model_profile::SpecialisedKernel::GdnPrefillTensorCore) {
             return Ok(Err(format!("kernel set {} has no tensor-core scan", set.id)));
@@ -88,7 +88,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             Err(e) => return Ok(Err(format!("the module does not load on this device ({e:?})"))),
         };
         let geometry = module.device_geometry()?;
-        Ok(match tc::plan(true, geometry, SCRATCH) {
+        Ok(match tc::plan(true, geometry, scratch) {
             Ok(plan) => Ok(TensorCoreScan { module, plan }),
             Err(refusal) => {
                 module.close()?;

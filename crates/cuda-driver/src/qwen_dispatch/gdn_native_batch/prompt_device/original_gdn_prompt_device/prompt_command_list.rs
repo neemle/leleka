@@ -2,8 +2,8 @@
 //! run, recorded in the order of the former single function. Nothing is submitted here.
 
 use super::{
-    A, C, Context, DeviceCommand, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat, HV, Handles,
-    Kernel, KernelArguments, N, OriginalGdnPromptDevice, Result, SCRATCH, SLOTS, STATUS_BYTES, ZV, ffi, linear,
+    A, Context, DeviceCommand, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat, GdnWidths,
+    Handles, Kernel, KernelArguments, OriginalGdnPromptDevice, Result, SLOTS, STATUS_BYTES, ffi, linear,
 };
 use crate::gdn_prefill_tc as tc;
 
@@ -13,6 +13,8 @@ struct Cmds<'f, 'ctx> {
     context: &'ctx Context<'ctx>,
     hd: Handles,
     t: usize,
+    /// The widths of the model the run is for.
+    w: GdnWidths,
     /// t > 64 with fused guards: the guards of qkv, the convolution output, the normalised q/k, z, the readout, y and
     /// its FP16 image ride on the kernels that read or write those tensors (same status words).
     fused: bool,
@@ -74,7 +76,8 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
         let (hd, t) = run;
         let fused = crate::prefill_stage::fused_scans() && t > 64;
         let fast_dequant = crate::prefill_stage::fast_dequant();
-        Self { funcs, context, hd, t, fused, fast_dequant, tensor_core: None, list }
+        let w = GdnWidths::of(context.dims());
+        Self { funcs, context, hd, t, w, fused, fast_dequant, tensor_core: None, list }
     }
     fn kernel(&mut self, kernel: Kernel, geometry: ([u32; 3], [u32; 3]), args: &[ffi::KernelArg]) -> Result<()> {
         self.list.push(DeviceCommand::Kernel {
@@ -96,7 +99,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
     fn scan(&mut self, stage: GdnBatchStage, data: ffi::BufferHandle) -> Result<()> {
         let word = self.word(stage)?;
         let kernel = if stage.is_half() { Kernel::FiniteF16 } else { Kernel::FiniteF32 };
-        let count = stage.elements(self.t);
+        let count = stage.elements_of(self.t, self.w);
         let args = [ffi::KernelArg::Pointer(data), ffi::KernelArg::Pointer(word), ffi::KernelArg::U32(count as u32)];
         self.kernel(kernel, linear(count)?, &args)
     }
@@ -162,12 +165,12 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
         self.scan(GdnBatchStage::MixedH, self.hd.c.mixed)
     }
     fn projections(&mut self, formats: [GdnNativeFormat; 3]) -> Result<()> {
-        let (hd, fused) = (self.hd, self.fused);
-        self.native(NativeMatrix { format: formats[0], shape: (C, N) }, hd.c.mixed, hd.w[0], hd.c.p.qkv)?;
+        let (hd, fused, m) = (self.hd, self.fused, self.w);
+        self.native(NativeMatrix { format: formats[0], shape: (m.conv, m.n) }, hd.c.mixed, hd.w[0], hd.c.p.qkv)?;
         if !fused {
             self.scan(GdnBatchStage::Qkv, hd.c.p.qkv)?;
         }
-        self.native(NativeMatrix { format: formats[1], shape: (ZV, N) }, hd.c.mixed, hd.w[1], hd.c.p.z)?;
+        self.native(NativeMatrix { format: formats[1], shape: (m.value, m.n) }, hd.c.mixed, hd.w[1], hd.c.p.z)?;
         if !fused {
             self.scan(GdnBatchStage::Z, hd.c.p.z)?;
         }
@@ -175,8 +178,8 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
     }
     /// The alpha and beta GEMMs (high, and low when the profile has it), their gates and guards.
     fn gates(&mut self) -> Result<()> {
-        let hd = self.hd;
-        for (i, offset) in [(3, 0), (4, HV)] {
+        let (hd, heads) = (self.hd, self.w.heads);
+        for (i, offset) in [(3, 0), (4, heads)] {
             self.gemm_ab(hd.c.high, hd.w[i], offset, 0.);
             if let Some(lo) = hd.c.lower {
                 self.gemm_ab(lo, hd.w[i], offset, 1.);
@@ -191,13 +194,14 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             ffi::KernelArg::Pointer(hd.c.p.beta),
             ffi::KernelArg::I64(self.t as i64),
         ];
-        self.kernel(Kernel::Gates, linear(self.t * HV)?, &args)?;
+        self.kernel(Kernel::Gates, linear(self.t * heads)?, &args)?;
         self.scan(GdnBatchStage::Gate, hd.c.p.gate)?;
         self.scan(GdnBatchStage::Beta, hd.c.p.beta)
     }
     fn gemm_ab(&mut self, x: ffi::BufferHandle, w: ffi::BufferHandle, offset: usize, beta: f32) {
-        let (n, k, y) = (HV as i32, N as i32, self.hd.c.p.ab);
-        self.list.push(DeviceCommand::Gemm { bf16: true, x, w, y, n, k, ldy: 96, offset, beta });
+        let (n, k, y) = (self.w.heads as i32, self.w.n as i32, self.hd.c.p.ab);
+        let ldy = self.w.ab_width() as i32;
+        self.list.push(DeviceCommand::Gemm { bf16: true, x, w, y, n, k, ldy, offset, beta });
     }
     fn convolution_l2(&mut self) -> Result<()> {
         self.convolution()?;
@@ -205,7 +209,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
     }
     fn convolution(&mut self) -> Result<()> {
         let (hd, t) = (self.hd, self.t);
-        let (qkv, h, geometry) = (hd.c.p.qkv, hd.c.p.h, ([80, 1, 1], [128, 1, 1]));
+        let (qkv, h, geometry) = (hd.c.p.qkv, hd.c.p.h, ([self.w.conv_blocks() as u32, 1, 1], [128, 1, 1]));
         if t <= 64 {
             let args = [
                 ffi::KernelArg::Pointer(hd.hin),
@@ -243,7 +247,8 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
                 A::Address(self.word(GdnBatchStage::Qkv)?),
                 A::Address(self.word(GdnBatchStage::ConvH)?),
             ];
-            self.stage(crate::prefill_stage::GDN_CONV_TILED, 40 * t.div_ceil(64) as u32, 256, args);
+            let grid = (self.w.conv_tiles() * t.div_ceil(64)) as u32;
+            self.stage(crate::prefill_stage::GDN_CONV_TILED, grid, 256, args);
             return Ok(());
         }
         let args = [
@@ -253,18 +258,18 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             ffi::KernelArg::Pointer(hd.c.p.h),
             ffi::KernelArg::I64(t as i64),
         ];
-        self.kernel(Kernel::ConvTiled, ([80, t.div_ceil(64) as u32, 1], [128, 1, 1]), &args)
+        self.kernel(Kernel::ConvTiled, ([self.w.conv_blocks() as u32, t.div_ceil(64) as u32, 1], [128, 1, 1]), &args)
     }
     fn l2(&mut self) -> Result<()> {
         let (h, t) = (self.hd.c.p.h, self.t);
         if self.fused {
             let word = self.word(GdnBatchStage::Qk)?;
             let args = vec![A::Address(h), A::F32(GDN_BATCH_EPSILON), A::I64(t as i64), A::Address(word)];
-            self.stage(crate::prefill_stage::GDN_L2, (32 * t).div_ceil(2) as u32, 256, args);
+            self.stage(crate::prefill_stage::GDN_L2, (self.w.l2_heads() * t).div_ceil(2) as u32, 256, args);
             return Ok(());
         }
         let args = [ffi::KernelArg::Pointer(h), ffi::KernelArg::F32(GDN_BATCH_EPSILON)];
-        self.kernel(Kernel::L2, ([32, t as u32, 1], [128, 1, 1]), &args)?;
+        self.kernel(Kernel::L2, ([self.w.l2_heads() as u32, t as u32, 1], [128, 1, 1]), &args)?;
         self.scan(GdnBatchStage::Qk, h)
     }
     /// The state recurrence: the experimental tensor-core scan when the device admitted it and the run is long
@@ -300,7 +305,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             witness,
             scratch: hd.scratch,
         };
-        for l in tc::launches(&plan, &io, (SCRATCH, self.t))? {
+        for l in tc::launches(&plan, &io, (self.w.scratch_bytes(), self.t))? {
             let args = KernelArguments::new(l.args);
             self.list.push(DeviceCommand::TensorCore {
                 entry: l.entry,
@@ -326,7 +331,8 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             A::I64(self.t as i64),
             A::Address(witness),
         ];
-        self.stage(index, if kh { 64 } else { 192 }, 128, args);
+        let blocks = if kh { self.w.recurrence_key_blocks() } else { self.w.recurrence_blocks() };
+        self.stage(index, blocks as u32, 128, args);
     }
     fn recurrence_pipe(&mut self, witness: ffi::BufferHandle) -> Result<()> {
         let (p, sin, sout) = (self.hd.c.p, self.hd.sin, self.hd.sout);
@@ -340,7 +346,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             ffi::KernelArg::I64(self.t as i64),
             ffi::KernelArg::Pointer(witness),
         ];
-        self.kernel(Kernel::RecColsPipe, ([192, 1, 1], [32, 4, 1]), &args)
+        self.kernel(Kernel::RecColsPipe, ([self.w.recurrence_blocks() as u32, 1, 1], [32, 4, 1]), &args)
     }
     /// The output norm and the projection of the block output.
     fn output(&mut self, format: GdnNativeFormat) -> Result<()> {
@@ -350,7 +356,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
         } else {
             self.out_norm()?;
         }
-        self.native(NativeMatrix { format, shape: (N, ZV) }, hd.c.p.yh, hd.w[2], hd.c.bo)?;
+        self.native(NativeMatrix { format, shape: (self.w.n, self.w.value) }, hd.c.p.yh, hd.w[2], hd.c.bo)?;
         self.scan(GdnBatchStage::Bo, hd.c.bo)
     }
     fn out_norm_fused(&mut self) -> Result<()> {
@@ -373,7 +379,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             A::Address(self.word(GdnBatchStage::Y)?),
             A::Address(self.word(GdnBatchStage::Y16)?),
         ];
-        self.stage(index, (48 * t).div_ceil(2) as u32, 256, args);
+        self.stage(index, (self.w.heads * t).div_ceil(2) as u32, 256, args);
         Ok(())
     }
     fn out_norm(&mut self) -> Result<()> {
@@ -387,7 +393,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
             ffi::KernelArg::Pointer(p.y),
             ffi::KernelArg::Pointer(p.yh),
         ];
-        self.kernel(Kernel::OutNorm, ([t as u32, 48, 1], [128, 1, 1]), &args)?;
+        self.kernel(Kernel::OutNorm, ([t as u32, self.w.heads as u32, 1], [128, 1, 1]), &args)?;
         self.scan(GdnBatchStage::Y, p.y)?;
         self.scan(GdnBatchStage::Y16, p.yh)
     }
