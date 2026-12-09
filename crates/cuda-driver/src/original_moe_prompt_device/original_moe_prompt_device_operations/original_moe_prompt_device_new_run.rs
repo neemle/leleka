@@ -3,7 +3,7 @@
 
 use super::{
     A, BufferHandle, Command, Context, DQ_ENTRIES, DeviceBuffer, Error, KernelModule, MOE_ENTRIES,
-    NativeBatchWorkspace, OriginalMoePromptDevice, OriginalPromptRows, PrefillPhase, RESERVE, Result, S, SCRATCH,
+    MoeWidths, NativeBatchWorkspace, OriginalMoePromptDevice, OriginalPromptRows, PrefillPhase, RESERVE, Result, S,
     STATUS, ScanTarget, StatusStaging, blank, combine, kernel,
 };
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
@@ -15,7 +15,11 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         let moe = crate::qwen_dispatch::moe_prefill_batch::prefill_asset()?;
         let dq = crate::qwen_dispatch::gdn_native_batch::dequant_asset()?;
-        let wanted = SCRATCH + STATUS + RESERVE;
+        let widths = MoeWidths::of(context.dims());
+        if !widths.is_trackable() {
+            return Err(Error::InvalidQwenShape);
+        }
+        let wanted = widths.scratch_bytes() + STATUS + RESERVE;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -25,7 +29,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner =
-            Self { context, capacity, status: None, scratch: None, moe: None, dequant: None, failed: false };
+            Self { context, capacity, widths, status: None, scratch: None, moe: None, dequant: None, failed: false };
         if let Err(primary) = owner.allocate_and_load(moe, dq) {
             return combine(Err(primary), owner.close_inner());
         }
@@ -33,7 +37,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
     }
     fn allocate_and_load(&mut self, moe: &'static [u8], dq: &'static [u8]) -> Result<()> {
         self.status = Some(self.context.allocate(STATUS)?);
-        self.scratch = Some(self.context.allocate(SCRATCH)?);
+        self.scratch = Some(self.context.allocate(self.widths.scratch_bytes())?);
         let guard = self.context.enter()?;
         let load = (|| {
             self.moe = Some(KernelModule::load(moe, MOE_ENTRIES)?);

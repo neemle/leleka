@@ -1,10 +1,10 @@
 //! MoE prepare phase: validates the GR-read rows against the device, runs the router and grouping commands and builds
 //! the per-layer route plan (expert order and counts) that the layer then executes; also the explicit close.
 
-use super::prepare_phases::{MOE_NAMES, route_plan};
+use super::prepare_phases::MOE_NAMES;
 use super::{
     DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer,
-    Result, SharedExpertLayout,
+    Result, SharedExpertLayout, route_plan,
 };
 
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
@@ -28,7 +28,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let commands = self.moe_commands((&sp, &mw), formats, t)?;
         self.run(workspace, commands, &MOE_NAMES)?;
         let raw = self.read_route_ids(sp.ids, t)?;
-        let plan = route_plan(&raw, t)?;
+        let plan = route_plan(&raw, t, self.widths)?;
         Ok(OriginalMoePromptLayer::new(self, read, plan))
     }
     pub fn close(mut self) -> Result<()> {
