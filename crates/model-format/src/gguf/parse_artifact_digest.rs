@@ -6,7 +6,7 @@ use super::{
     Result, STREAM_BUFFER_BYTES, Seek, SeekFrom, Sha256, TokenizerMetadata, read_index_file,
     read_metadata_snapshot_with_architecture, stream_buffer_bytes, validate_tokenizer_metadata,
 };
-use leleka_model_profile::{KernelSet, KernelSetRefusal};
+use leleka_model_profile::KernelSet;
 
 pub(super) fn parse_artifact_digest(value: &str) -> Result<[u8; 32]> {
     let hex = value.strip_prefix("sha256:").ok_or("invalid GGUF artifact digest")?;
@@ -92,9 +92,9 @@ pub fn check_flash_next_profile(path: &Path) -> Result<()> {
     validate_flash_next_profile(&snapshot)
 }
 
-/// Why the GGUF file at `path` cannot run, when its header declares a shape that has no compiled kernels. `None` for a
-/// compiled shape and for a header that cannot be read, which the digest verification refuses on its own.
-pub fn uncompiled_kernel_refusal(path: &Path) -> Option<String> {
+/// Why the GGUF file at `path` cannot run, when its header declares a shape whose kernel set is not ready. `None` for a
+/// ready set and for a header that cannot be read, which the digest verification refuses on its own.
+pub fn kernel_set_refusal(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     read_index_file(&mut file, size, false).ok()?;
@@ -103,7 +103,7 @@ pub fn uncompiled_kernel_refusal(path: &Path) -> Option<String> {
         MetadataValue::Unsigned(value) => Some(*value),
         _ => None,
     });
-    set.compiled_for.is_empty().then(|| KernelSetRefusal::NotCompiled { id: set.id }.to_string())
+    set.refusal().map(|refusal| refusal.to_string())
 }
 
 pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result<()> {

@@ -1,5 +1,5 @@
-//! The kernel sets of this binary. The shape here is a property of compiled kernels, not a setting; a set with no
-//! generation is a declared shape whose kernels are not built, and every load of it is refused.
+//! The kernel sets of this binary. The shape here is a property of compiled kernels, not a setting. A set that is not
+//! ready (no kernels for any generation, or a named blocker) is refused by every load.
 
 use crate::geometry::{Geometry, ShapeMismatch};
 use serde::Deserialize;
@@ -25,11 +25,26 @@ impl GpuGeneration {
     }
 }
 
+/// A hand-specialised kernel that is written for particular widths, so not every set has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecialisedKernel {
+    AttnDaily,
+    GuSwiglu,
+    DownSub16,
+    GdnFused,
+    GrDownFused,
+    GdnPrefillTensorCore,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct KernelSet {
     pub id: &'static str,
     pub geometry: Geometry,
     pub compiled_for: &'static [GpuGeneration],
+    /// The specialised kernels this set lacks: their switches stay off whatever the environment says.
+    pub absent: &'static [SpecialisedKernel],
+    /// Why a set whose kernels exist still cannot serve a model.
+    pub blocker: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +56,10 @@ pub enum KernelSetRefusal {
     },
     NotCompiled {
         id: &'static str,
+    },
+    Blocked {
+        id: &'static str,
+        reason: &'static str,
     },
     Device {
         id: &'static str,
@@ -58,6 +77,7 @@ impl fmt::Display for KernelSetRefusal {
             Self::NotCompiled { id } => {
                 write!(f, "kernel set {id} has no compiled kernels in this build")
             }
+            Self::Blocked { id, reason } => write!(f, "kernel set {id} cannot serve yet: {reason}"),
             Self::Device { id, major, minor } => {
                 write!(f, "kernel set {id} has no kernels for compute capability {major}.{minor}")
             }
@@ -97,6 +117,8 @@ pub const FLASH_NEXT: KernelSet = KernelSet {
         ple_row_width: 160,
     },
     compiled_for: &[GpuGeneration::Sm86, GpuGeneration::Sm120],
+    absent: &[],
+    blocker: None,
 };
 
 pub const QWEN4_35B: KernelSet = KernelSet {
@@ -116,7 +138,16 @@ pub const QWEN4_35B: KernelSet = KernelSet {
         ple_row_width: 128,
         ..FLASH_NEXT.geometry
     },
-    compiled_for: &[],
+    compiled_for: &[GpuGeneration::Sm86, GpuGeneration::Sm120],
+    absent: &[
+        SpecialisedKernel::AttnDaily,
+        SpecialisedKernel::GuSwiglu,
+        SpecialisedKernel::DownSub16,
+        SpecialisedKernel::GdnFused,
+        SpecialisedKernel::GrDownFused,
+        SpecialisedKernel::GdnPrefillTensorCore,
+    ],
+    blocker: Some("host buffers and launch grids are still sized for Flash-Next, and not every expert codec is wired"),
 };
 
 pub const KERNEL_SETS: [&KernelSet; 2] = [&FLASH_NEXT, &QWEN4_35B];
@@ -152,9 +183,17 @@ impl KernelSet {
         }
     }
 
-    pub fn require_device(&self, major: i32, minor: i32) -> Result<GpuGeneration, KernelSetRefusal> {
+    /// Why no device can run this set, if none can.
+    pub fn refusal(&self) -> Option<KernelSetRefusal> {
         if self.compiled_for.is_empty() {
-            return Err(KernelSetRefusal::NotCompiled { id: self.id });
+            return Some(KernelSetRefusal::NotCompiled { id: self.id });
+        }
+        self.blocker.map(|reason| KernelSetRefusal::Blocked { id: self.id, reason })
+    }
+
+    pub fn require_device(&self, major: i32, minor: i32) -> Result<GpuGeneration, KernelSetRefusal> {
+        if let Some(refusal) = self.refusal() {
+            return Err(refusal);
         }
         GpuGeneration::of_compute_capability(major, minor)
             .filter(|generation| self.compiled_for.contains(generation))

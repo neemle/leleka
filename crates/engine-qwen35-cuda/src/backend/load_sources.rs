@@ -6,7 +6,7 @@ use super::{
     kar_mtp_requested, load_failure, selected_binding_failure, unsupported, unsupported_dynamic,
     verify_sources_parallel,
 };
-use leleka_model_format::gguf::uncompiled_kernel_refusal;
+use leleka_model_format::gguf::kernel_set_refusal;
 use leleka_model_format::qwen4exp::ProvisionalExpertSource;
 use leleka_model_format::verify_stamp::VerifyPolicy;
 use std::path::Path;
@@ -30,7 +30,7 @@ pub(super) fn open_sources(
     requested: &RuntimeConfig,
     flags: PolicyFlags,
 ) -> Result<Opened, BackendError> {
-    require_compiled_kernels(&env.config.shard0)?;
+    require_ready_kernel_set(&env.config.shard0)?;
     let parallel_sources = !flags.resident_owners && !flags.streamed_spill;
     let archive_wanted = kar_mtp_requested(requested);
     let mut prefetched = parallel_sources.then(|| verify_sources_parallel(env.config, archive_wanted, &env.clock));
@@ -42,9 +42,9 @@ pub(super) fn open_sources(
     Ok(Opened { shard0, shard1, capture, kar })
 }
 
-/// A model whose shape has no compiled kernels is refused before any of its files is hashed.
-fn require_compiled_kernels(shard0: &Path) -> Result<(), BackendError> {
-    match uncompiled_kernel_refusal(shard0) {
+/// A model whose kernel set is not ready is refused before any of its files is hashed.
+fn require_ready_kernel_set(shard0: &Path) -> Result<(), BackendError> {
+    match kernel_set_refusal(shard0) {
         Some(refusal) => Err(load_failure(LoadPhase::Shard0, unsupported_dynamic(refusal))),
         None => Ok(()),
     }

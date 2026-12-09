@@ -14,7 +14,9 @@ mod yaml;
 
 pub use catalog::{Catalog, MeasuredHost};
 pub use geometry::{Geometry, ShapeMismatch};
-pub use kernel_set::{FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_LAYERS, QWEN4_35B};
+pub use kernel_set::{
+    FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_LAYERS, QWEN4_35B, SpecialisedKernel,
+};
 pub use profile::{
     ExpertForm, HostSelector, ModelFiles, ModelProfile, NgramHash, NgramTableForm, ProfileError, Shard, TensorLayout,
 };

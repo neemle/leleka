@@ -26,6 +26,8 @@
 //! (`DEFAULT_ON`).
 use super::kernels::AssetSpec;
 
+mod absent_kernels;
+
 pub(crate) const E_ATTN_CHUNK_DAILY: &str = "leleka_qsa_decode_chunk_daily";
 pub(crate) const E_ATTN_MERGE_V2: &str = "leleka_qsa_decode_merge_v2";
 
