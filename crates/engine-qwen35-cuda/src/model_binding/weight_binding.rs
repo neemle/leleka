@@ -166,5 +166,7 @@ pub(crate) use native_output::NativeOutputRole;
 mod binding_identity;
 mod model_binding;
 mod validate_ple_descriptor;
+#[cfg(test)]
+mod qwen4_real_shards_tests;
 use validate_ple_descriptor::bind_layers;
 use validate_ple_descriptor::validate_ple_descriptor;
