@@ -4,6 +4,7 @@
 // block shape and the number of launches change.  Selected at record time by LELEKA_CHAIN_* switches.
 //
 // Compile flags (same as the sources they derive from): -ptx -O3 -arch=sm_120 --fmad=true --ftz=false -std=c++17
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -43,10 +44,10 @@ __device__ __forceinline__ float dot8(const uint4 w, const float* x) {
     return acc;
 }
 
-constexpr int N = 2560;
+constexpr int N = LK_N_EMBD;
 constexpr int HC = 4;
 constexpr int D = N * HC;
-constexpr int LR = 320;
+constexpr int LR = LK_HC_LR;
 constexpr int THREADS = 256;
 constexpr int WARPS = THREADS / 32;
 
@@ -178,8 +179,8 @@ extern "C" __global__ void __launch_bounds__(128) chain_gdn_ab_multi_kernel(cons
     float acc[kFusedGrMaxT];
 #pragma unroll
     for (int t = 0; t < kFusedGrMaxT; ++t) acc[t] = 0.0f;
-    constexpr int CH = 2560 / 8 / 32;  // 10 chunks per lane
-    if (n == 2560) {
+    constexpr int CH = LK_N_EMBD / 8 / 32;  // 10 chunks per lane
+    if (n == LK_N_EMBD) {
         uint4 wv[CH];
 #pragma unroll
         for (int q = 0; q < CH; ++q) wv[q] = __ldg(w4 + lane + 32 * q);
@@ -364,7 +365,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) chain_gr_up8(GrMulti m) { 
 // are bit-identical.
 // ------------------------------------------------------------------------------------------------------------------
 namespace {
-constexpr int Q_HD = 256, Q_G = 12, Q_CHUNK = 64, Q_THREADS = 256, Q_WARPS = Q_THREADS / 32, Q_GROUP = 64, kStepCount = 4, kStepWidth = 3;
+constexpr int Q_HD = 256, Q_G = LK_HEADS_PER_KV, Q_CHUNK = 64, Q_THREADS = 256, Q_WARPS = Q_THREADS / 32, Q_GROUP = 64, kStepCount = 4, kStepWidth = 3;
 __device__ __forceinline__ float warp_sum_q(float v) {
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
@@ -496,7 +497,7 @@ extern "C" __global__ void __launch_bounds__(Q_THREADS) chain_qsa_decode_chunk(
 // prologue, and NB activation tile buffers in flight instead of 2.
 // ------------------------------------------------------------------------------------------------------------------
 namespace {
-constexpr int H_TILE = 1280;
+constexpr int H_TILE = (LK_N_EMBD / 2);
 constexpr int N_HTILES = D / H_TILE;  // 8
 constexpr int HQ = H_TILE / 8 / 32;   // 5 chunks per lane per tile
 constexpr int DOWN_ROWS = LR + HC;    // 320 down rows + 4 inject rows
