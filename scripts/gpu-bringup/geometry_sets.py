@@ -12,7 +12,7 @@ Contract of a set, so the loader can swap module bytes by model profile and noth
   * file name <stem>_<suffix>.ptx, stored with the same trailing NUL as its Flash-Next counterpart;
   * the same entry names (the path-hashed C++ names are rewritten to the Flash-Next ones; a template argument that
     follows the shape keeps the Flash-Next name of the same role) and the same parameter lists - checked here;
-  * the sm_86 companion is sm86_assets.retarget() of the sm_120 text, assembled with ptxas.
+  * the sm_86 companion is sm86_assets.retarget() of the sm_120 text (stored without a NUL), assembled with ptxas.
 """
 import argparse
 import hashlib
@@ -168,13 +168,13 @@ def main() -> int:
                              + "; ".join(f"{n}: {sealed_entries[n]} -> {got[n]}" for n in differing))
         nul = b"\0" if sealed.endswith(b"\0") else b""
         data = text.encode("latin-1") + nul
+        # companions are stored without a NUL, as in ptx-sm86/ (the loader appends it)
         data86, rules = retarget(text.encode("latin-1"))
-        data86 += nul
         name = f"{stem}_{suffix}.ptx"
         (d120 / name).write_bytes(data)
         (d86 / name).write_bytes(data86)
         check = work / f"{stem}_{suffix}.sm86.ptx"
-        check.write_bytes(body(data86))
+        check.write_bytes(data86)
         run([str(ptxas), "-arch=sm_86", str(check), "-o", str(work / f"{stem}.sm86.o")], ROOT)
         run([str(ptxas), "-arch=sm_120", str(raw), "-o", str(work / f"{stem}.sm120.o")], ROOT)
         return {
