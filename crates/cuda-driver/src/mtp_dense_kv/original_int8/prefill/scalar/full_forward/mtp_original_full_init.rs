@@ -22,9 +22,10 @@ impl FullGeometry {
         (coupled, original): (bool, bool),
     ) -> Result<Self> {
         Self::check_inputs(c, weights, max_t)?;
-        let layout = TailLayout::new(weights.vocab, max_t, coupled)?;
-        let original_layout = if original { Some(physical_layout::Layout::new(max_t)?) } else { None };
-        let sizes = physical_layout::Layout::extra_sizes(weights.vocab, max_t, coupled)?;
+        let shape = c.serving().draft_shape();
+        let layout = TailLayout::new(&shape, weights.vocab, max_t, coupled)?;
+        let original_layout = if original { Some(physical_layout::Layout::new(max_t, shape)?) } else { None };
+        let sizes = physical_layout::Layout::extra_sizes(&shape, weights.vocab, max_t, coupled)?;
         let own_bytes = match &original_layout {
             Some(l) => sizes.iter().try_fold(l.bytes, |a, n| a.checked_add(*n).ok_or(Error::InvalidSize))?,
             None => layout.bytes,

@@ -2,9 +2,9 @@
 //! set with draft head and optional vocab subset (OriginalMtpRetainedFullWeights), with extent and disjointness checks.
 
 use super::{
-    BufferHandle, Context, DeviceBuffer, Error, FULL_EXTENTS, FullForwardHead, OriginalMtpNativeEmbedding,
+    BufferHandle, Context, DeviceBuffer, DraftShape, Error, FullForwardHead, OriginalMtpNativeEmbedding,
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, PrefixEmbedding, Rc,
-    Result, TAIL_FLAGS, TailLayout, aligned, checked,
+    Result, TAIL_FLAGS, TailLayout, aligned, checked, full_extents, role_extents,
 };
 
 impl<'ctx> OriginalMtpRetainedPrefix<'ctx> {
@@ -37,8 +37,9 @@ impl<'ctx> OriginalMtpRetainedPrefix<'ctx> {
         }
     }
     fn check_roles(&self, c: &Context<'_>) -> Result<()> {
+        let extents = role_extents(&c.serving().draft_shape());
         for (i, b) in self.roles.iter().enumerate() {
-            checked(c, b, PREFIX_EXTENTS[i])?;
+            checked(c, b, extents[i])?;
             let h = b.handle.ok_or(Error::ContextPoisoned)?;
             for prior in self.roles.iter().take(i) {
                 let p = prior.handle.ok_or(Error::ContextPoisoned)?;
@@ -81,11 +82,12 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
             return Err(Error::ContextMismatch);
         }
         self.prefix.validate_context(c)?;
-        for (i, b) in self.roles.iter().enumerate() {
-            checked(c, b, FULL_EXTENTS[i])?;
+        let shape = c.serving().draft_shape();
+        for (b, extent) in self.roles.iter().zip(full_extents(&shape)) {
+            checked(c, b, extent)?;
         }
-        checked(c, &self.experts, 512 * 1382400)?;
-        checked(c, &self.head, crate::native_head_row_bytes(self.head_kind, 2560)? * self.vocab)?;
+        checked(c, &self.experts, shape.expert_bank_bytes())?;
+        checked(c, &self.head, crate::native_head_row_bytes(self.head_kind, shape.n)? * self.vocab)?;
         Ok(())
     }
     pub fn metadata_bytes(&self) -> usize {
@@ -104,19 +106,6 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
         self.subset.as_ref().map(|_| self.vocab)
     }
 }
-const PREFIX_EXTENTS: [usize; 11] = [
-    10240,
-    2560 * 80 * 34,
-    40960,
-    2560 * 80 * 34,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-    512 * 80 * 34,
-    512 * 80 * 34,
-    1024,
-    4 * 10240 * 2,
-];
 /// An overlap that is not an exact alias (same address and size): shared roles are allowed, partial overlaps not.
 fn partial_overlap(h: BufferHandle, b: &DeviceBuffer<'_>, other: BufferHandle, prior: &DeviceBuffer<'_>) -> bool {
     h.overlaps(b.bytes, other, prior.bytes) && !(h.qwen_address() == other.qwen_address() && b.bytes == prior.bytes)
@@ -129,11 +118,13 @@ fn check_full_extents(
     (head_kind, vocab, id_vocab): (u32, usize, usize),
     subset: &FullSubset<'_>,
 ) -> Result<()> {
-    for (i, b) in roles.iter().enumerate() {
-        checked(c, b, FULL_EXTENTS[i])?;
+    let shape = c.serving().draft_shape();
+    for (b, extent) in roles.iter().zip(full_extents(&shape)) {
+        checked(c, b, extent)?;
     }
-    checked(c, experts, 512 * 1382400)?;
-    checked(c, head, crate::native_head_row_bytes(head_kind, 2560)?.checked_mul(vocab).ok_or(Error::InvalidSize)?)?;
+    checked(c, experts, shape.expert_bank_bytes())?;
+    let head_bytes = crate::native_head_row_bytes(head_kind, shape.n)?.checked_mul(vocab).ok_or(Error::InvalidSize)?;
+    checked(c, head, head_bytes)?;
     check_subset_extents(c, (vocab, id_vocab), subset)
 }
 /// The draft-vocab subset maps `vocab` forward and `id_vocab` inverse entries; without one the sizes must agree.
@@ -167,47 +158,54 @@ fn check_full_disjoint<'ctx>(
     }
     Ok(())
 }
-const TAIL_GU: usize = 10 * 1280 * 4;
-const TAIL_Q80: usize = (10 * 20 * 34 + 15) & !15;
-const TAIL_HS: usize = (10 * 20 * 4 + 15) & !15;
-const TAIL_XH: usize = (80 * 4 + 15) & !15;
 /// The first 28 whole-role sizes, which do not depend on the vocabulary, the window or the coupled mode.
-const TAIL_FIXED_SIZES: [usize; 28] = [
-    49152,
-    24576,
-    24576,
-    24576,
-    10240,
-    2048,
-    40,
-    40,
-    40,
-    102400,
-    40,
-    10240,
-    80,
-    44,
-    16,
-    2720,
-    320,
-    TAIL_GU + TAIL_Q80 + 2 * TAIL_HS + TAIL_XH,
-    640 * 4,
-    640 * 4,
-    16,
-    640 * 2,
-    4,
-    5120,
-    10240,
-    40960,
-    640,
-    TAIL_FLAGS * 4,
-];
+fn tail_fixed_sizes(shape: &DraftShape) -> [usize; 28] {
+    let (n, hw, used) = (shape.n, shape.hc_width(), shape.experts_used);
+    let (attention, shared) = (4 * shape.attention_width(), shape.shared_ff);
+    let hidden_blocks = used * (shape.ff / 32);
+    let align16 = |bytes: usize| (bytes + 15) & !15;
+    let gate_up = used * 2 * shape.ff * 4;
+    let hit_scratch = gate_up
+        + align16(hidden_blocks * 34)
+        + 2 * align16(hidden_blocks * 4)
+        + align16(n / 32 * 4);
+    [
+        4 * shape.query_rows(),
+        attention,
+        attention,
+        attention,
+        4 * n,
+        4 * shape.experts,
+        4 * used,
+        4 * used,
+        4 * used,
+        4 * used * n,
+        4 * used,
+        4 * n,
+        8 * used,
+        4 * (used + 1),
+        16,
+        n / 32 * 34,
+        n / 32 * 4,
+        hit_scratch,
+        shared * 4,
+        shared * 4,
+        16,
+        shared * 2,
+        4,
+        2 * n,
+        4 * n,
+        4 * hw,
+        2 * shape.hc_lr,
+        TAIL_FLAGS * 4,
+    ]
+}
 impl TailLayout {
-    pub(super) fn new(vocab: usize, max_t: usize, coupled: bool) -> Result<Self> {
+    pub(super) fn new(shape: &DraftShape, vocab: usize, max_t: usize, coupled: bool) -> Result<Self> {
         // Scratch is literal Original whole-role carve, including shared unused Q8_K
         // area and legacy final GR BF16 branches, not an external partial Buffer view.
         let mut sizes = [0; 36];
-        sizes[..28].copy_from_slice(&TAIL_FIXED_SIZES);
+        sizes[..28].copy_from_slice(&tail_fixed_sizes(shape));
         sizes[28..].copy_from_slice(&[
             if coupled { 64 } else { 0 },
             if coupled { (4096 + max_t) * 4 } else { 0 },

@@ -6,10 +6,10 @@ use super::{
     DraftKvPolicy, DraftKvSources, Error, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot, MtpOriginalInt8,
     NativeBatchWorkspace, OriginalDeviceResidual, OriginalMtpPrefill, OriginalMtpPrefillWeights, OriginalPromptRows,
     OriginalPromptSpan, PAGE_BYTES, Page, PageRuns, Pages, PrefillRows, Rc, RecordRun, Region, Result, Snapshot, Stage,
-    Staged, WEIGHT_EXTENTS, WIDTHS, zero_bytes,
+    Staged, WIDTHS, weight_extents, zero_bytes,
 };
 
-/// The weights in the order of `WEIGHT_EXTENTS`.
+/// The weights in the order of `weight_extents`.
 fn weight_refs<'a, 'c>(w: &OriginalMtpPrefillWeights<'a, 'c>) -> [&'a DeviceBuffer<'c>; 10] {
     [
         w.embedding_norm,
@@ -120,7 +120,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         if self.shape_rejected(residual, call) {
             return Err(Error::InvalidProjectionShape);
         }
-        if call.tokens.iter().any(|t| *t < 0 || *t as usize >= embedding.vocab()) {
+        if call.tokens.iter().any(|t| *t < 0 || *t as usize >= embedding.vocab()) || embedding.width() != self.shape.n {
             return Err(Error::InvalidProjectionShape);
         }
         Ok(())
@@ -148,7 +148,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let (call, r0) = first;
         let embedding = call.embedding;
         let (region, region_bytes) = rows.draft_kv_region()?;
-        let Some(r) = Region::new(region, region_bytes, call.tokens.len(), r0)? else {
+        let Some(r) = Region::new(region, region_bytes, (call.tokens.len(), r0), &self.shape)? else {
             return Ok(Stage::Done(DraftKvOutcome::Fallback(DraftKvFallback::RegionTooSmall)));
         };
         crate::bringup_trace!("DBG prefill.record: region ok b={} tokens={} r0={r0}", r.b, call.tokens.len());
@@ -157,7 +157,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         }
         let (wh, eh) = self.stage_operands(rows, workspace, call, region)?;
         let (rh, rbytes) = Self::input_span(rows, region, region_bytes)?;
-        let staged = Staged { r, r0, wh, eh, rh, rbytes, table_bytes: embedding.table.bytes };
+        let staged = Staged { shape: self.shape, r, r0, wh, eh, rh, rbytes, table_bytes: embedding.table.bytes };
         staged.check_ring(ring, region, region_bytes)?;
         crate::bringup_trace!("DBG prefill.record: overlap checks ok");
         Ok(Stage::Ready(staged))
@@ -171,8 +171,9 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     ) -> Result<([BufferHandle; 10], BufferHandle)> {
         let (refs, embedding) = (&weight_refs(call.weights), call.embedding);
         let mut wh = [region; 10];
+        let extents = weight_extents(&self.shape);
         for i in 0..10 {
-            wh[i] = self.weight(rows, workspace, refs[i], WEIGHT_EXTENTS[i]).map_err(|e| {
+            wh[i] = self.weight(rows, workspace, refs[i], extents[i]).map_err(|e| {
                 crate::bringup_trace!("DBG prefill.record: weight {i} err {e:?}");
                 e
             })?;

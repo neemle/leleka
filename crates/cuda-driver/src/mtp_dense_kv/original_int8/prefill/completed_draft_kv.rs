@@ -2,7 +2,7 @@
 //! against the ring), the native and compressed MTP embedding table layouts, and the original int8 DraftKvPolicy.
 
 use super::{
-    CompletedDraftKv, CompressedEmbedding, DeviceBuffer, DraftKvPolicy, EmbeddingKind, Error, MtpInt8OwnerId,
+    CompletedDraftKv, CompressedEmbedding, DeviceBuffer, DraftKvPolicy, DraftShape, EmbeddingKind, Error, MtpInt8OwnerId,
     MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpEmbedding, Rc, Result, Snapshot,
 };
 
@@ -78,9 +78,10 @@ fn native_block_units(kind: i32) -> Result<usize> {
     UNITS.iter().find(|(k, _)| *k == kind).map(|(_, units)| *units).ok_or(Error::UnsupportedProjection)
 }
 /// `(codes, scales, total)` bytes of a compressed embedding table.
-fn compressed_bytes(bits: i32, group: usize, vocab: usize, offsets: bool) -> Result<(usize, usize, usize)> {
-    let codes = vocab.checked_mul(2560 / (8 / bits as usize)).ok_or(Error::InvalidSize)?;
-    let scales = vocab.checked_mul(2560 / group).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?;
+fn compressed_bytes(layout: CompressedEmbedding) -> Result<(usize, usize, usize)> {
+    let CompressedEmbedding { width, bits, group, vocab, offsets, .. } = layout;
+    let codes = vocab.checked_mul(width / (8 / bits as usize)).ok_or(Error::InvalidSize)?;
+    let scales = vocab.checked_mul(width / group).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?;
     let total = codes
         .checked_add(scales.checked_mul(if offsets { 2 } else { 1 }).ok_or(Error::InvalidSize)?)
         .ok_or(Error::InvalidSize)?;
@@ -89,26 +90,39 @@ fn compressed_bytes(bits: i32, group: usize, vocab: usize, offsets: bool) -> Res
 impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
     pub fn native(table: &'a DeviceBuffer<'ctx>, kind: i32, row_bytes: usize, vocab: usize) -> Result<Self> {
         let per = native_block_units(kind)?;
-        if row_bytes != 10 * per
+        // A row is whole 256-value blocks of `per` bytes: the width of the row is what the bytes say.
+        if row_bytes == 0
+            || !row_bytes.is_multiple_of(per)
             || vocab == 0
             || vocab > 262144
             || table.bytes != row_bytes.checked_mul(vocab).ok_or(Error::InvalidSize)?
         {
             return Err(Error::InvalidProjectionShape);
         }
-        Ok(Self { table, kind: EmbeddingKind::Native { kind, row_bytes, vocab } })
+        let width = row_bytes / per * 256;
+        Ok(Self { table, kind: EmbeddingKind::Native { kind, row_bytes, vocab }, width })
     }
     pub fn compressed(table: &'a DeviceBuffer<'ctx>, layout: CompressedEmbedding) -> Result<Self> {
-        let CompressedEmbedding { bits, bias, group, vocab, offsets } = layout;
-        if !matches!(bits, 2 | 4 | 8) || group == 0 || !2560usize.is_multiple_of(group) || vocab == 0 || vocab > 262144
+        let CompressedEmbedding { width, bits, bias, group, vocab, offsets } = layout;
+        if !matches!(bits, 2 | 4 | 8)
+            || group == 0
+            || width == 0
+            || !width.is_multiple_of(group)
+            || vocab == 0
+            || vocab > 262144
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let (codes, scales, total) = compressed_bytes(bits, group, vocab, offsets)?;
+        let (codes, scales, total) = compressed_bytes(layout)?;
         if table.bytes != total {
             return Err(Error::InvalidProjectionShape);
         }
-        Ok(Self { table, kind: EmbeddingKind::Compressed { bits, bias, group, vocab, codes, scales, offsets } })
+        let kind = EmbeddingKind::Compressed { bits, bias, group, vocab, codes, scales, offsets };
+        Ok(Self { table, kind, width })
+    }
+    /// Values per row of the table.
+    pub(super) fn width(&self) -> usize {
+        self.width
     }
     pub(super) fn vocab(&self) -> usize {
         match self.kind {
@@ -143,6 +157,34 @@ pub(super) fn fastdiv(d: u32) -> [u32; 3] {
 pub(super) fn aligned(n: usize) -> Result<usize> {
     n.checked_add(255).map(|n| n & !255).ok_or(Error::InvalidSize)
 }
-pub(super) fn q8_bytes(rows: usize) -> Result<usize> {
-    rows.checked_mul(20 * 144).and_then(|n| n.checked_add(128 * 144)).ok_or(Error::InvalidSize)
+/// Byte extents of the ten weights, in the order of `weight_refs`: embedding norm and fc, hidden norm and fc, GR norm,
+/// down and up, key, value and key norm.
+pub(super) fn weight_extents(shape: &DraftShape) -> [usize; 10] {
+    let (n, hw, lr, kv) = (shape.n, shape.hc_width(), shape.hc_lr, shape.kv_width());
+    let q8_row = n / 32 * 34;
+    [
+        4 * n,
+        n * q8_row,
+        4 * hw,
+        n * q8_row,
+        4 * hw,
+        lr * hw * 2,
+        hw * lr * 2,
+        kv * q8_row,
+        kv * q8_row,
+        4 * shape.head_dim,
+    ]
+}
+
+/// Byte extent of each of the eleven retained role owners, in Original record_forward order: the ten prefill weights
+/// and the GR injection.
+pub(super) fn role_extents(shape: &DraftShape) -> [usize; 11] {
+    let w = weight_extents(shape);
+    [w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], 8 * shape.hc_width()]
+}
+
+/// Bytes of `rows` activation rows of `width` values in the Q8_1 layout of the stream-k kernels (a 144-byte block per
+/// 128 values), and the 128-block tail the vendor kernel may read past them.
+pub(super) fn q8_bytes(rows: usize, width: usize) -> Result<usize> {
+    rows.checked_mul(width / 128 * 144).and_then(|n| n.checked_add(128 * 144)).ok_or(Error::InvalidSize)
 }

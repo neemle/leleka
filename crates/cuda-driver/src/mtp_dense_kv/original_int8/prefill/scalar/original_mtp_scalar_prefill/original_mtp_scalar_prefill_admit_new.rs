@@ -2,7 +2,7 @@
 //! allocation of scratch, records, status, stream, modules and mapped memory (private or shared layout).
 
 use super::{
-    Context, ENTRIES, Error, GR_ENTRIES, KV_ENTRIES, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, Module, OriginalGraphRegistry,
+    Context, DraftShape, ENTRIES, Error, GR_ENTRIES, KV_ENTRIES, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, Module, OriginalGraphRegistry,
     OriginalLayoutSetup, OriginalMtpScalarPrefill, OriginalStreamKind, RESERVE_BYTES, Rc, RefCell, Result,
     SCALAR_FLAGS, Scratch, TAIL_ENTRIES, checked, combine, mapped_records,
 };
@@ -23,18 +23,18 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             Ok(())
         }
     }
-    pub fn planned_device_bytes(max_t: usize, prompt_cap: usize) -> Result<usize> {
+    pub fn planned_device_bytes(shape: &DraftShape, max_t: usize, prompt_cap: usize) -> Result<usize> {
         if !(1..=MAX_PROMPT).contains(&prompt_cap) {
             return Err(Error::InvalidQwenShape);
         }
-        Scratch::new(max_t)?
+        Scratch::new(max_t, shape)?
             .bytes
             .checked_add(prompt_cap.checked_mul(29 * 4).ok_or(Error::InvalidSize)?)
             .and_then(|n| n.checked_add((prompt_cap.div_ceil(max_t) + 1) * SCALAR_FLAGS * 4))
             .ok_or(Error::InvalidSize)
     }
-    pub fn planned_host_bytes(max_t: usize, prompt_cap: usize) -> Result<usize> {
-        Self::planned_device_bytes(max_t, prompt_cap)?;
+    pub fn planned_host_bytes(shape: &DraftShape, max_t: usize, prompt_cap: usize) -> Result<usize> {
+        Self::planned_device_bytes(shape, max_t, prompt_cap)?;
         let timeline = (prompt_cap.div_ceil(max_t) + 1) * SCALAR_FLAGS * 4;
         // New per-call immutable host snapshot may include absent pruned-prefix pages;
         // charge its real worst-case payload+catalog separately from the existing
@@ -111,9 +111,10 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         prompt_cap: usize,
         exact: Option<&OriginalLayoutSetup<'ctx>>,
     ) -> Result<usize> {
-        let legacy_charge = Self::planned_device_bytes(max_t, prompt_cap)?;
+        let shape = c.serving().draft_shape();
+        let legacy_charge = Self::planned_device_bytes(&shape, max_t, prompt_cap)?;
         let charge = if exact.is_some() {
-            legacy_charge.checked_sub(Scratch::new(max_t)?.bytes).ok_or(Error::InvalidSize)?
+            legacy_charge.checked_sub(Scratch::new(max_t, &shape)?.bytes).ok_or(Error::InvalidSize)?
         } else {
             legacy_charge
         };
@@ -136,15 +137,17 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         prompt_cap: usize,
         exact: Option<&OriginalLayoutSetup<'ctx>>,
     ) -> Result<Self> {
+        let shape = c.serving().draft_shape();
         Ok(Self {
             context: c,
+            shape,
             max_t,
             prompt_cap,
             modules: std::array::from_fn(|_| None),
             scratch: None,
             records: None,
             status: None,
-            layout: Self::layout_for(exact, max_t)?,
+            layout: Self::layout_for(exact, (max_t, &shape))?,
             original_layout: exact.map(|e| e.layout.clone()),
             shared_limit: 0,
             plain_tile: 0,
@@ -161,10 +164,10 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         })
     }
 
-    fn layout_for(exact: Option<&OriginalLayoutSetup<'ctx>>, max_t: usize) -> Result<Scratch> {
+    fn layout_for(exact: Option<&OriginalLayoutSetup<'ctx>>, (max_t, shape): (usize, &DraftShape)) -> Result<Scratch> {
         match exact {
             Some(e) => Ok(e.layout.scalar()),
-            None => Scratch::new(max_t),
+            None => Scratch::new(max_t, shape),
         }
     }
 

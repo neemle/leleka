@@ -60,7 +60,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     fn program_addrs(scalar: &OriginalMtpScalarPrefill<'ctx>) -> Result<ScalarAddrs> {
         Ok(ScalarAddrs {
             residual_offset: scalar.layout.offsets[1],
-            input: scalar.address(0, 40960)?,
+            input: scalar.address(0, 4 * scalar.shape.hc_width())?,
             token: scalar.address(12, 4)?,
         })
     }
@@ -71,15 +71,16 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         ring: &'a MtpOriginalInt8<'ctx>,
         step_row: usize,
     ) -> Result<ForwardPrefix<'a, 'ctx>> {
+        let shape = &scalar.shape;
         Ok(ForwardPrefix {
             scalar,
             ring,
             step: self.inner.address(31)? + (step_row * 16) as u64,
-            pos: self.inner.address(32)? + (step_row * 96) as u64,
-            q: scalar.address(15, 8 * 80 * 36)?,
-            r: scalar.address(1, 40960)?,
-            mixed: scalar.address(11, 10240)?,
-            inj: scalar.address(10, 16)?,
+            pos: self.inner.address(32)? + (step_row * 4 * shape.heads) as u64,
+            q: scalar.address(15, 8 * (shape.n / 32) * 36)?,
+            r: scalar.address(1, 4 * shape.hc_width())?,
+            mixed: scalar.address(11, 4 * shape.n)?,
+            inj: scalar.address(10, 4 * shape.hc)?,
         })
     }
 
@@ -105,7 +106,11 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
 
     fn program_tail_args(&self, window: abi::Arguments) -> Result<TailArgs> {
         Ok(TailArgs {
-            split: Box::new(full_abi::Copy2D::q_split(self.inner.address(0)?, self.inner.address(1)?)),
+            split: Box::new(full_abi::Copy2D::q_split(
+                self.inner.address(0)?,
+                self.inner.address(1)?,
+                &self.inner.shape,
+            )),
             window,
             reset: Arguments::new(vec![Arg::U64(self.inner.address(27)?), Arg::I32(TAIL_FLAGS as i32)])?,
         })

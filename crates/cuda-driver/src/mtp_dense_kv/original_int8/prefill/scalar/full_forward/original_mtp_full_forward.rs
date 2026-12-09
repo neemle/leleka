@@ -3,16 +3,16 @@
 
 use super::mtp_original_full_init::FullGeometry;
 use super::{
-    Cell, Context, Error, FM, FullOwned, OriginalMtpFullForward, OriginalMtpRetainedFullWeights, Rc, RefCell, Result,
+    Cell, Context, DraftShape, Error, FM, FullOwned, OriginalMtpFullForward, OriginalMtpRetainedFullWeights, Rc, RefCell, Result,
     TailLayout, combine, symbols,
 };
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
-    pub fn planned_device_bytes(vocab: usize, max_t: usize, coupled: bool) -> Result<usize> {
+    pub fn planned_device_bytes(shape: &DraftShape, vocab: usize, max_t: usize, coupled: bool) -> Result<usize> {
         if vocab == 0 || vocab > 262144 || !(1..=8).contains(&max_t) {
             return Err(Error::InvalidSize);
         }
-        Ok(TailLayout::new(vocab, max_t, coupled)?.bytes)
+        Ok(TailLayout::new(shape, vocab, max_t, coupled)?.bytes)
     }
     pub(super) fn new(
         c: &'ctx Context<'ctx>,
@@ -33,6 +33,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             FullGeometry::admit(c, &weights, max_t, (coupled, original))?;
         let mut o = FullOwned {
             context: c,
+            shape: c.serving().draft_shape(),
             modules: Vec::new(),
             scratch: None,
             original_layout,

@@ -2,7 +2,8 @@
 //! the Scratch layout of per-token buffer sizes and offsets, and the Context entry point original_mtp_scalar_prefill.
 
 use super::{
-    Context, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch, aligned, checked,
+    Context, DraftShape, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch,
+    aligned, checked,
 };
 
 impl crate::original_gpu_schedule::resources::Sealed for GraphResources<'_> {}
@@ -23,27 +24,28 @@ impl OriginalGraphResources for GraphResources<'_> {
     }
 }
 impl Scratch {
-    pub(super) fn new(t: usize) -> Result<Self> {
+    pub(super) fn new(t: usize, shape: &DraftShape) -> Result<Self> {
         if !(1..=8).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
+        let (n, hw) = (shape.n, shape.hc_width());
         let sizes = [
-            t * 40960,
-            t * 40960,
-            t * 10240,
-            t * 10240,
-            t * 10240,
-            t * 40960,
-            t * 40960,
-            t * 40960,
-            t * 1280,
-            t * 16,
-            t * 16,
-            t * 10240,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * n,
+            t * 4 * n,
+            t * 4 * n,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * shape.hc_lr,
+            t * 4 * shape.hc,
+            t * 4 * shape.hc,
+            t * 4 * n,
             t * 4,
-            t * 16,
-            t * 96,
-            8 * 80 * 36,
+            t * 4 * shape.hc,
+            t * 4 * shape.heads,
+            8 * (n / 32) * 36,
         ];
         let mut offsets = [0; 16];
         let mut bytes = 0usize;

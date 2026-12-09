@@ -2,7 +2,7 @@
 //! operands, GR recording, construction and close, and holds their shared imports.
 
 use super::{
-    Arg, Arguments, BufferHandle, Context, DeviceBuffer, DraftKvOutcome, ENTRIES, EmbeddingKind, Error, GR_ENTRIES,
+    Arg, Arguments, BufferHandle, Context, DeviceBuffer, DraftKvOutcome, DraftShape, ENTRIES, EmbeddingKind, Error, GR_ENTRIES,
     KV_ENTRIES, LaunchShape, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_PINNED_HOST_BYTES, Module,
     MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalDeviceResidual, OriginalGpuStream,
     OriginalGraphKey, OriginalGraphRegistry, OriginalLayoutSetup, OriginalMtpEmbedding, OriginalMtpGrVariant,

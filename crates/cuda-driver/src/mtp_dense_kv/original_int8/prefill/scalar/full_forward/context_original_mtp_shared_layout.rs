@@ -2,7 +2,7 @@
 //! full forward, with its budget charge, admission and sealed-PTX checks; _with_ring also builds the ring state.
 
 use super::{
-    Context, Error, MtpOriginalInt8, OriginalLayoutSetup, OriginalMtpFullForward, OriginalMtpRetainedFullWeights,
+    Context, DraftShape, Error, MtpOriginalInt8, OriginalLayoutSetup, OriginalMtpFullForward, OriginalMtpRetainedFullWeights,
     OriginalMtpScalarPrefill, RESERVE_BYTES, Rc, Result, Scratch, combine, physical_layout, ring_state, symbols,
 };
 
@@ -13,9 +13,9 @@ fn shared_layout_charge(
     (max_t, prompt_cap): (usize, usize),
     coupled: bool,
 ) -> Result<usize> {
-    let extras = physical_layout::Layout::extra_sizes(vocab, max_t, coupled)?;
-    let scalar = OriginalMtpScalarPrefill::planned_device_bytes(max_t, prompt_cap)?
-        .checked_sub(Scratch::new(max_t)?.bytes)
+    let extras = physical_layout::Layout::extra_sizes(&layout.shape, vocab, max_t, coupled)?;
+    let scalar = OriginalMtpScalarPrefill::planned_device_bytes(&layout.shape, max_t, prompt_cap)?
+        .checked_sub(Scratch::new(max_t, &layout.shape)?.bytes)
         .ok_or(Error::InvalidSize)?;
     extras
         .iter()
@@ -73,7 +73,7 @@ impl<'ctx> Context<'ctx> {
     ) -> Result<(OriginalMtpScalarPrefill<'ctx>, OriginalMtpFullForward<'ctx>)> {
         weights.validate_context(self)?;
         OriginalMtpScalarPrefill::assets_ready()?;
-        let layout = physical_layout::Layout::new(max_t)?;
+        let layout = physical_layout::Layout::new(max_t, self.serving().draft_shape())?;
         let charge = shared_layout_charge(&layout, weights.vocab, (max_t, prompt_cap), coupled)?;
         self.admit_layout_charge(charge)?;
         let full = OriginalMtpFullForward::new_internal(self, weights, max_t, coupled, true)?;
@@ -96,22 +96,22 @@ impl<'ctx> Context<'ctx> {
     }
     /// Unique whole device charge; do not add scalar/full getters (shared bank).
     pub fn original_mtp_shared_layout_device_bytes(
-        max_t: usize,
-        prompt_cap: usize,
+        shape: DraftShape,
+        (max_t, prompt_cap): (usize, usize),
         vocab: usize,
         coupled: bool,
     ) -> Result<usize> {
-        let l = physical_layout::Layout::new(max_t)?;
-        let extra = physical_layout::Layout::extra_sizes(vocab, max_t, coupled)?;
-        let scalar = OriginalMtpScalarPrefill::planned_device_bytes(max_t, prompt_cap)?
-            .checked_sub(Scratch::new(max_t)?.bytes)
+        let l = physical_layout::Layout::new(max_t, shape)?;
+        let extra = physical_layout::Layout::extra_sizes(&shape, vocab, max_t, coupled)?;
+        let scalar = OriginalMtpScalarPrefill::planned_device_bytes(&shape, max_t, prompt_cap)?
+            .checked_sub(Scratch::new(max_t, &shape)?.bytes)
             .ok_or(Error::InvalidSize)?;
         extra.iter().try_fold(l.bytes.checked_add(scalar).ok_or(Error::InvalidSize)?, |a, n| {
             a.checked_add(*n).ok_or(Error::InvalidSize)
         })
     }
-    pub fn original_mtp_shared_layout_pinned_bytes(max_t: usize, coupled: bool) -> Result<usize> {
-        physical_layout::Records::planned_bytes(max_t, coupled)
+    pub fn original_mtp_shared_layout_pinned_bytes(shape: &DraftShape, max_t: usize, coupled: bool) -> Result<usize> {
+        physical_layout::Records::planned_bytes(shape, max_t, coupled)
     }
 }
 

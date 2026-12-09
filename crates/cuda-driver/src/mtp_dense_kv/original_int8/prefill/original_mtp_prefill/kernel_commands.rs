@@ -12,6 +12,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let assets = Self::sealed_assets()?;
         let mut owner = Self {
             context,
+            shape: context.serving().draft_shape(),
             modules: std::array::from_fn(|_| None),
             status: None,
             tmp: None,

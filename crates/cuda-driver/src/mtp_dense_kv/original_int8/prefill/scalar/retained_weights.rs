@@ -1,8 +1,8 @@
 //! Private child of scalar producer. Genuine Rc whole-buffer retention, never a
 //! claim that caller bytes are valid model weights or source/finite authority.
 use super::{
-    Context, DeviceBuffer, EmbeddingKind, Error, OriginalMtpEmbedding, OriginalMtpPrefillWeights,
-    OriginalMtpScalarWeights, Rc, Result, checked, combine,
+    Context, DeviceBuffer, DraftShape, EmbeddingKind, Error, OriginalMtpEmbedding, OriginalMtpPrefillWeights,
+    OriginalMtpScalarWeights, Rc, Result, checked, combine, role_extents,
 };
 /// Root's binding-authenticated adapter supplies the actual eleven model owners
 /// and actual retained whole embedding owner, in Original record_forward order.
@@ -12,35 +12,28 @@ pub struct OriginalMtpRetainedScalarWeights<'ctx> {
     roles: [Rc<DeviceBuffer<'ctx>>; 11],
     embedding: Rc<DeviceBuffer<'ctx>>,
     kind: RetainedEmbedding,
+    /// The widths of the served model's draft layer, which the role extents follow.
+    shape: DraftShape,
 }
 #[derive(Clone, Copy)]
 enum RetainedEmbedding {
     Native { i: i32, row_bytes: usize, vocab: usize },
-    Compressed { bits: i32, bias: i32, group: usize, vocab: usize, offsets: bool },
+    Compressed { width: usize, bits: i32, bias: i32, group: usize, vocab: usize, offsets: bool },
 }
-/// Byte extent of each of the eleven retained role owners, in Original record_forward order.
-const ROLE_EXTENTS: [usize; 11] = [
-    10240,
-    2560 * 80 * 34,
-    40960,
-    2560 * 80 * 34,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-    512 * 80 * 34,
-    512 * 80 * 34,
-    1024,
-    4 * 10240 * 2,
-];
 impl RetainedEmbedding {
-    fn of(kind: &EmbeddingKind) -> Self {
-        match kind {
+    fn of(embedding: &OriginalMtpEmbedding<'_, '_>) -> Self {
+        match &embedding.kind {
             EmbeddingKind::Native { kind, row_bytes, vocab } => {
                 Self::Native { i: *kind, row_bytes: *row_bytes, vocab: *vocab }
             }
-            EmbeddingKind::Compressed { bits, bias, group, vocab, offsets, .. } => {
-                Self::Compressed { bits: *bits, bias: *bias, group: *group, vocab: *vocab, offsets: *offsets }
-            }
+            EmbeddingKind::Compressed { bits, bias, group, vocab, offsets, .. } => Self::Compressed {
+                width: embedding.width(),
+                bits: *bits,
+                bias: *bias,
+                group: *group,
+                vocab: *vocab,
+                offsets: *offsets,
+            },
         }
     }
 }
@@ -60,17 +53,22 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
         if !std::ptr::eq(descriptor.table, Rc::as_ref(&embedding)) {
             return Err(Error::InvalidProjectionShape);
         }
-        Self::check_roles(context, &roles, &embedding)?;
-        let kind = RetainedEmbedding::of(&descriptor.kind);
-        Ok(Self { context, roles, embedding, kind })
+        let shape = context.serving().draft_shape();
+        if descriptor.width() != shape.n {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Self::check_roles(context, &roles, &embedding, &shape)?;
+        let kind = RetainedEmbedding::of(descriptor);
+        Ok(Self { context, roles, embedding, kind, shape })
     }
     fn check_roles(
         context: &Context<'_>,
         roles: &[Rc<DeviceBuffer<'ctx>>; 11],
         embedding: &Rc<DeviceBuffer<'ctx>>,
+        shape: &DraftShape,
     ) -> Result<()> {
-        for (i, b) in roles.iter().enumerate() {
-            checked(context, b, ROLE_EXTENTS[i])?;
+        for (b, extent) in roles.iter().zip(role_extents(shape)) {
+            checked(context, b, extent)?;
         }
         checked(context, embedding, embedding.bytes)?;
         Self::reject_role_alias(roles, embedding)
@@ -99,8 +97,8 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
         if c.is_poisoned() || c.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        for (i, b) in self.roles.iter().enumerate() {
-            checked(c, b, ROLE_EXTENTS[i])?;
+        for (b, extent) in self.roles.iter().zip(role_extents(&self.shape)) {
+            checked(c, b, extent)?;
         }
         checked(c, &self.embedding, self.embedding.bytes)?;
         Ok(())
@@ -127,10 +125,12 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
             RetainedEmbedding::Native { i, row_bytes, vocab } => {
                 OriginalMtpEmbedding::native(&self.embedding, i, row_bytes, vocab)?
             }
-            RetainedEmbedding::Compressed { bits, bias, group, vocab, offsets } => OriginalMtpEmbedding::compressed(
-                &self.embedding,
-                crate::CompressedEmbedding { bits, bias, group, vocab, offsets },
-            )?,
+            RetainedEmbedding::Compressed { width, bits, bias, group, vocab, offsets } => {
+                OriginalMtpEmbedding::compressed(
+                    &self.embedding,
+                    crate::CompressedEmbedding { width, bits, bias, group, vocab, offsets },
+                )?
+            }
         };
         Ok((OriginalMtpScalarWeights { input, gr_inject: &r[10] }, embedding))
     }

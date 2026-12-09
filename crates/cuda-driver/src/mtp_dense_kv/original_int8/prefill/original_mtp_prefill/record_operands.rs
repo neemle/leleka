@@ -1,27 +1,12 @@
 //! Operands of `OriginalMtpPrefill::record` (STRA-338): the call, the admission and staging results, and the block.
 
 use super::{
-    BufferHandle, DraftKvOutcome, DraftKvPolicy, Error, MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpEmbedding,
-    OriginalMtpPrefillWeights, Region, Result,
+    BufferHandle, DraftKvOutcome, DraftKvPolicy, DraftShape, Error, MtpInt8Snapshot, MtpOriginalInt8,
+    OriginalMtpEmbedding, OriginalMtpPrefillWeights, Region, Result, weight_extents,
 };
 
 /// Host copies of the four runs of one 4-cell page.
 pub(in super::super) type PageRuns = [Vec<u8>; 4];
-
-/// Byte extents of the ten weights, in the order of `weight_refs`: embedding norm and fc, hidden norm and fc, GR norm,
-/// down and up, key, value and key norm.
-pub(in super::super) const WEIGHT_EXTENTS: [usize; 10] = [
-    10240,
-    2560 * 80 * 34,
-    40960,
-    2560 * 80 * 34,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-    512 * 80 * 34,
-    512 * 80 * 34,
-    1024,
-];
 
 /// What the caller of `record` supplies besides the buffers: the prior snapshot, the tokens, the cells, the policy,
 /// and the weights and embedding table.
@@ -94,6 +79,7 @@ pub(in super::super) enum Stage {
 
 /// The prompt region and the device operands every block reads.
 pub(in super::super) struct Staged {
+    pub(in super::super) shape: DraftShape,
     pub(in super::super) r: Region,
     pub(in super::super) r0: usize,
     pub(in super::super) wh: [BufferHandle; 10],
@@ -124,16 +110,17 @@ pub(in super::super) struct GrBufs {
 }
 
 impl GrBufs {
-    pub(in super::super) fn new(r: &Region, nb: usize) -> Result<Self> {
+    pub(in super::super) fn new(r: &Region, nb: usize, shape: &DraftShape) -> Result<Self> {
+        let (n, hw, lr) = (shape.n, shape.hc_width(), shape.hc_lr);
         Ok(Self {
-            rm: r.address(5, nb * 40960)?,
-            gated: r.address(6, nb * 40960)?,
-            xn: r.address(8, nb * 20480)?,
-            lo: r.address(9, nb * 1280)?,
-            lo16: r.address(10, nb * 640)?,
+            rm: r.address(5, nb * 4 * hw)?,
+            gated: r.address(6, nb * 4 * hw)?,
+            xn: r.address(8, nb * 2 * hw)?,
+            lo: r.address(9, nb * 4 * lr)?,
+            lo16: r.address(10, nb * 2 * lr)?,
             grs: r.address(11, nb * 16)?,
-            mixed: r.address(12, nb * 10240)?,
-            mixedh: r.address(13, nb * 5120)?,
+            mixed: r.address(12, nb * 4 * n)?,
+            mixedh: r.address(13, nb * 2 * n)?,
         })
     }
 }
@@ -153,7 +140,7 @@ impl Staged {
             let ov = |o: u64, on: usize| hv < o.saturating_add(on as u64) && o < hv.saturating_add(n as u64);
             if ov(region.qwen_address(), region_bytes)
                 || ov(self.rh.qwen_address(), self.rbytes)
-                || self.wh.iter().zip(WEIGHT_EXTENTS).any(|(w, n2)| ov(w.qwen_address(), n2))
+                || self.wh.iter().zip(weight_extents(&self.shape)).any(|(w, n2)| ov(w.qwen_address(), n2))
                 || ov(self.eh.qwen_address(), self.table_bytes)
             {
                 return Err(Error::OutputAliasesInput);

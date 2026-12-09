@@ -8,7 +8,7 @@ use super::{
     OriginalLayoutSetup, OriginalMtpEmbedding, OriginalMtpGrVariant, OriginalMtpRetainedScalarWeights,
     OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PAGE_BYTES, PrefillRows, ProjectionBuffers, RESERVE_BYTES, Rc,
     RecordRun, RefCell, Result, SCALAR_FLAGS, SCRATCH_FLOATS, ScalarCommand, ScalarDraftKvSources, Scratch, abi,
-    aligned, checked, combine, mapped_records, physical_layout, ring_state,
+    DraftShape, aligned, checked, combine, mapped_records, physical_layout, ring_state, role_extents,
 };
 #[cfg(test)]
 use super::TAIL_ENTRIES;
@@ -24,23 +24,32 @@ use crate::native_head::mtp_embedding::OriginalMtpNativeGather;
 use crate::{FullForwardHead, NativeHeadDispatch, OriginalCapture, SamplerParams};
 use std::cell::Cell;
 const TAIL_FLAGS: usize = 64;
-const FULL_EXTENTS: [usize; 15] = [
-    12288 * 80 * 34,
-    1024,
-    2560 * 192 * 34,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-    4 * 10240 * 2,
-    512 * 2560 * 2,
-    640 * 80 * 34,
-    640 * 80 * 34,
-    2560 * 20 * 34,
-    5120,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-];
+/// Byte extent of each of the fifteen retained full-layer role owners: query, query norm and output projections, the
+/// final GR norm, down, up and injection, the router, the shared expert's gate, up, down and scalar, and the
+/// attention hyper-connection's norm, down and up.
+fn full_extents(shape: &DraftShape) -> [usize; 15] {
+    let (n, hw, lr) = (shape.n, shape.hc_width(), shape.hc_lr);
+    let n_blocks = n / 32 * 34;
+    let attention_blocks = shape.attention_width() / 32 * 34;
+    let shared_blocks = shape.shared_ff / 32 * 34;
+    [
+        shape.query_rows() * n_blocks,
+        4 * shape.head_dim,
+        n * attention_blocks,
+        4 * hw,
+        lr * hw * 2,
+        hw * lr * 2,
+        8 * hw,
+        shape.experts * n * 2,
+        shape.shared_ff * n_blocks,
+        shape.shared_ff * n_blocks,
+        n * shared_blocks,
+        2 * n,
+        4 * hw,
+        lr * hw * 2,
+        hw * lr * 2,
+    ]
+}
 
 /// Retains the actual eleven prefix weights and one genuine embedding owner.
 /// Native mapped storage is never represented as a fabricated DeviceBuffer.
@@ -93,6 +102,8 @@ struct TailLayout {
 }
 struct FullOwned<'ctx> {
     context: &'ctx Context<'ctx>,
+    /// The widths of the served model's draft layer.
+    shape: DraftShape,
     modules: Vec<Rc<FM>>,
     scratch: Option<Rc<DeviceBuffer<'ctx>>>,
     original_layout: Option<physical_layout::Layout>,
@@ -213,7 +224,7 @@ mod role_map_tests {
     /// The scalar (prefix) buffers as arena spans; each must fit its physical role.
     fn scalar_spans(arena: &physical_layout::Layout, t: usize) -> Vec<Span> {
         let view = arena.scalar();
-        let sizes = Scratch::new(t).expect("scalar layout").sizes;
+        let sizes = Scratch::new(t, &arena.shape).expect("scalar layout").sizes;
         let mut scalar: Vec<Span> = Vec::new();
         for (index, size) in sizes.iter().copied().enumerate() {
             assert!(size <= arena_role_size(arena, view.offsets[index]), "scalar {index}");
@@ -288,13 +299,95 @@ mod role_map_tests {
     /// injection buffers) is a data race between the two halves of a round.
     #[test]
     fn scalar_and_tail_views_share_only_step_and_position_records() {
-        for t in 1..=8 {
-            let tail = TailLayout::new(248_320, t, true).expect("tail layout");
-            let arena = physical_layout::Layout::new(t).expect("physical layout");
-            let scalar = scalar_spans(&arena, t);
-            let tails = tail_spans(&arena, &tail);
-            assert_only_records_shared(t, &scalar, &tails);
+        for shape in SHAPES {
+            for t in 1..=8 {
+                let tail = TailLayout::new(&shape, 248_320, t, true).expect("tail layout");
+                let arena = physical_layout::Layout::new(t, shape).expect("physical layout");
+                let scalar = scalar_spans(&arena, t);
+                let tails = tail_spans(&arena, &tail);
+                assert_only_records_shared(t, &scalar, &tails);
+            }
         }
+    }
+
+    /// The draft shapes the host serves: Flash-Next (the literals it was written with) and Qwen4.
+    const SHAPES: [DraftShape; 2] = [DraftShape::FLASH_NEXT, DraftShape::QWEN4_35B];
+
+    /// The Flash-Next tail sizes are the literals of the upstream carve, byte for byte.
+    #[test]
+    fn flash_next_tail_sizes_keep_their_literals() {
+        let tail = TailLayout::new(&DraftShape::FLASH_NEXT, 248_320, 1, false).expect("tail layout");
+        let literal = [
+            49152, 24576, 24576, 24576, 10240, 2048, 40, 40, 40, 102400, 40, 10240, 80, 44, 16, 2720, 320,
+            10 * 1280 * 4 + 6800 + 2 * 800 + 320,
+            2560, 2560, 16, 1280, 4, 5120, 10240, 40960, 640, TAIL_FLAGS * 4,
+        ];
+        assert_eq!(tail.sizes[..28], literal);
+    }
+
+    /// The Qwen4 tail is planned from its own widths: every buffer fits its role of the Qwen4 arena.
+    #[test]
+    fn qwen4_tail_sizes_follow_the_profile() {
+        let shape = DraftShape::QWEN4_35B;
+        let tail = TailLayout::new(&shape, 248_320, 1, false).expect("tail layout");
+        assert_eq!(tail.sizes[0], 4 * shape.query_rows());
+        assert_eq!(tail.sizes[1], 4 * shape.attention_width());
+        assert_eq!(tail.sizes[5], 4 * 256);
+        assert_eq!(tail.sizes[6], 4 * 8);
+        assert_eq!(tail.sizes[9], 4 * 8 * 2048);
+        assert_eq!(tail.sizes[18], 4 * 512);
+        assert_eq!(tail.sizes[25], 4 * shape.hc_width());
+    }
+
+    /// The retained-weight extents of the Flash-Next shape are the literals the owners were checked against.
+    #[test]
+    fn flash_next_full_extents_keep_their_literals() {
+        let literal: [usize; 15] = [
+            12288 * 80 * 34,
+            1024,
+            2560 * 192 * 34,
+            40960,
+            320 * 10240 * 2,
+            10240 * 320 * 2,
+            4 * 10240 * 2,
+            512 * 2560 * 2,
+            640 * 80 * 34,
+            640 * 80 * 34,
+            2560 * 20 * 34,
+            5120,
+            40960,
+            320 * 10240 * 2,
+            10240 * 320 * 2,
+        ];
+        assert_eq!(full_extents(&DraftShape::FLASH_NEXT), literal);
+        let prefix: [usize; 11] = [
+            10240,
+            2560 * 80 * 34,
+            40960,
+            2560 * 80 * 34,
+            40960,
+            320 * 10240 * 2,
+            10240 * 320 * 2,
+            512 * 80 * 34,
+            512 * 80 * 34,
+            1024,
+            4 * 10240 * 2,
+        ];
+        assert_eq!(role_extents(&DraftShape::FLASH_NEXT), prefix);
+    }
+
+    /// The Qwen4 extents are what the converted pack holds: the nine Q8_0 projections and the BF16 matrices.
+    #[test]
+    fn qwen4_full_extents_match_the_pack_tensors() {
+        let shape = DraftShape::QWEN4_35B;
+        let extents = full_extents(&shape);
+        assert_eq!(extents[0], 8192 * 64 * 34);
+        assert_eq!(extents[7], 256 * 2048 * 2);
+        assert_eq!(extents[10], 2048 * 16 * 34);
+        let prefix = role_extents(&shape);
+        assert_eq!(prefix[1], 2048 * 64 * 34);
+        assert_eq!(prefix[7], 512 * 64 * 34);
+        assert_eq!(prefix[10], 8 * 8192);
     }
 
     fn arena_role_size(arena: &physical_layout::Layout, offset: usize) -> usize {
@@ -304,12 +397,14 @@ mod role_map_tests {
 
     #[test]
     fn tail_buffers_fit_their_physical_roles_without_overlap() {
-        for t in 1..=8 {
-            for coupled in [false, true] {
-                let tail = TailLayout::new(248_320, t, coupled).expect("tail layout");
-                let arena = physical_layout::Layout::new(t).expect("physical layout");
-                let spans = role_spans(&arena, &tail, t);
-                assert_roles_disjoint(t, &spans);
+        for shape in SHAPES {
+            for t in 1..=8 {
+                for coupled in [false, true] {
+                    let tail = TailLayout::new(&shape, 248_320, t, coupled).expect("tail layout");
+                    let arena = physical_layout::Layout::new(t, shape).expect("physical layout");
+                    let spans = role_spans(&arena, &tail, t);
+                    assert_roles_disjoint(t, &spans);
+                }
             }
         }
     }

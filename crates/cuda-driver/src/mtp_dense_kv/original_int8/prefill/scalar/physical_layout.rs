@@ -3,18 +3,11 @@
 //! The order below is the literal `Bump::take` order in
 //! `Strata 41cf05a0, src/core/mtp.cpp`.  Keep this independent from the smaller
 //! prefix and tail views: those views borrow spans of this one allocation.
-use super::{DeviceBuffer, Error, Result, Scratch};
+use super::{DeviceBuffer, DraftShape, Error, Result, Scratch};
 use crate::ffi::BufferHandle;
 
 const ALIGN: usize = 256;
 const MAX_T: usize = 8;
-const EMBED: usize = 2560;
-const HC: usize = 4;
-const HEADS: usize = 24;
-const HEAD_DIM: usize = 256;
-const KV_HEADS: usize = 2;
-const EXPERTS: usize = 512;
-const TOP_K: usize = 10;
 const WINDOW: usize = 32768;
 const CHUNKS: usize = 512;
 
@@ -29,16 +22,17 @@ fn product(a: usize, b: usize) -> Result<usize> {
 /// The token-count products shared by the arena roles, in the order the roles are carved.
 #[derive(Clone, Copy)]
 struct Dims {
+    shape: DraftShape,
     t: usize,
     tn: usize,
     thc: usize,
 }
 
 impl Dims {
-    fn new(t: usize) -> Result<Self> {
-        let tn = product(t, EMBED)?;
-        let thc = product(tn, HC)?;
-        Ok(Self { t, tn, thc })
+    fn new(t: usize, shape: DraftShape) -> Result<Self> {
+        let tn = product(t, shape.n)?;
+        let thc = product(tn, shape.hc)?;
+        Ok(Self { shape, t, tn, thc })
     }
 
     /// All 48 role sizes, in the literal `Bump::take` order.
@@ -56,14 +50,16 @@ impl Dims {
     /// Roles 0..=4: tok_, step_ (2*T rows, four i32s), pos_ (2*T rows), row_, ident_.
     fn head(self) -> Result<[usize; 5]> {
         let t = self.t;
-        Ok([product(t, 4)?, product(t, 32)?, product(t, HEADS * 8)?, 16, product(product(t, WINDOW)?, 4)?])
+        let heads = self.shape.heads;
+        Ok([product(t, 4)?, product(t, 32)?, product(t, heads * 8)?, 16, product(product(t, WINDOW)?, 4)?])
     }
 
     /// Roles 5..=19: Rin_, R_, emb_, en_, e2_, hn_, h2_, mixed_, inj_, inj2_, lo_, rs_, bo_, xn_, xq_.
     fn state(self) -> Result<[usize; 15]> {
         let (t, tn, thc) = (self.t, self.tn, self.thc);
-        let q8_rows = product(HEADS * HEAD_DIM / 32, MAX_T)?;
-        let q8 = product(q8_rows, 36)?; // eight 6144-wide rows
+        let (hc, lr) = (self.shape.hc, self.shape.hc_lr);
+        let q8_rows = product(self.shape.attention_width() / 32, MAX_T)?;
+        let q8 = product(q8_rows, 36)?; // eight attention-width rows
         Ok([
             thc * 4,
             thc * 4,
@@ -73,10 +69,10 @@ impl Dims {
             thc * 4,
             thc * 4,
             tn * 4,
-            product(t, HC * 4)?,
-            product(t, HC * 4)?,
-            product(t, 320 * 4)?,
-            product(t, HC * 4)?,
+            product(t, hc * 4)?,
+            product(t, hc * 4)?,
+            product(t, lr * 4)?,
+            product(t, hc * 4)?,
             tn * 4,
             thc * 4,
             q8,
@@ -86,39 +82,42 @@ impl Dims {
     /// Roles 20..=25: qfull_, qcur_, kcur_, vcur_, attn_, attn32_.
     fn attn_in(self) -> Result<[usize; 6]> {
         let t = self.t;
+        let s = &self.shape;
         Ok([
-            product(t, HEADS * 2 * HEAD_DIM * 4)?,
-            product(t, HEADS * HEAD_DIM * 4)?,
-            product(t, KV_HEADS * HEAD_DIM * 4)?,
-            product(t, KV_HEADS * HEAD_DIM * 4)?,
-            product(t, HEADS * HEAD_DIM * 4)?,
-            product(t, HEADS * HEAD_DIM * 4)?,
+            product(t, s.query_rows() * 4)?,
+            product(t, s.attention_width() * 4)?,
+            product(t, s.kv_width() * 4)?,
+            product(t, s.kv_width() * 4)?,
+            product(t, s.attention_width() * 4)?,
+            product(t, s.attention_width() * 4)?,
         ])
     }
 
     /// Roles 26..=29: attn_scratch_, logits_, w_, ids_.
     fn attn_out(self) -> Result<[usize; 4]> {
         let t = self.t;
+        let s = &self.shape;
         Ok([
-            product(product(CHUNKS, HEADS)?, 258 * 4)?,
-            product(product(t, EXPERTS)?, 4)?,
-            product(product(t, TOP_K)?, 4)?,
-            product(product(t, TOP_K)?, 4)?,
+            product(product(CHUNKS, s.heads)?, (s.head_dim + 2) * 4)?,
+            product(product(t, s.experts)?, 4)?,
+            product(product(t, s.experts_used)?, 4)?,
+            product(product(t, s.experts_used)?, 4)?,
         ])
     }
 
     /// Roles 30..=37: shared_, parts_, y_, sample_, hit_slot_, hit_dst_, hit_count_, grp_ptr_.
     fn moe(self) -> Result<[usize; 8]> {
         let (t, tn) = (self.t, self.tn);
+        let used = self.shape.experts_used;
         Ok([
             tn * 4,
-            product(product(t, TOP_K)?, tn * 4)?,
+            product(product(t, used)?, tn * 4)?,
             tn * 4,
             tn * 4,
-            product(product(t, TOP_K)?, 4)?,
-            product(product(t, TOP_K)?, 4)?,
+            product(product(t, used)?, 4)?,
+            product(product(t, used)?, 4)?,
             16,
-            product(product(t, TOP_K)?, 8)?,
+            product(product(t, used)?, 8)?,
         ])
     }
 
@@ -126,22 +125,31 @@ impl Dims {
     /// probs_, dummy_inj_.
     fn hits(self) -> Result<[usize; 10]> {
         let t = self.t;
-        // `moe_hit_grouped_scratch_bytes(10, 2560, ...)` in the upstream
-        // full-row path.  The full path is explicitly one row at a time.
-        let hit_scratch = 10 * 1280 * 4 + aligned(10 * 20 * 34)? + 2 * aligned(10 * 20 * 4)? + 80 * 4;
+        let s = &self.shape;
+        let blocks = s.n / 32;
         Ok([
-            product(t * TOP_K + 1, 4)?,
+            product(t * s.experts_used + 1, 4)?,
             16,
-            product(t, 80 * 34)?,
-            product(t, 80 * 4)?,
-            hit_scratch,
-            40960,
-            EMBED * 2,
+            product(t, blocks * 34)?,
+            product(t, blocks * 4)?,
+            hit_scratch_bytes(s)?,
+            4 * s.hc_width(),
+            s.n * 2,
             product(t + 4, 4)?,
             product(t + 4, 4)?,
-            HC * 4,
+            s.hc * 4,
         ])
     }
+}
+
+/// `moe_hit_grouped_scratch_bytes(used, n, ...)` in the upstream full-row path: gate and up rows of every hit, their
+/// Q8_0 hidden rows and sums, and the input block scales.  The full path is explicitly one row at a time.
+pub(super) fn hit_scratch_bytes(s: &DraftShape) -> Result<usize> {
+    let hidden_blocks = s.experts_used * (s.ff / 32);
+    Ok(s.experts_used * 2 * s.ff * 4
+        + aligned(hidden_blocks * 34)?
+        + 2 * aligned(hidden_blocks * 4)?
+        + (s.n / 32) * 4)
 }
 
 /// TailLayout index -> (MtpDrafter role, byte offset); `None` where the tail has no carved span.
@@ -200,6 +208,7 @@ fn place(sizes: &[usize; 48]) -> Result<([usize; 48], usize)> {
 /// One owned device arena shared by the original prefix and full MTP paths.
 #[derive(Clone)]
 pub(super) struct Layout {
+    pub(super) shape: DraftShape,
     pub(super) t: usize,
     pub(super) cap: usize,
     pub(super) sizes: [usize; 48],
@@ -208,13 +217,13 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub(super) fn new(t: usize) -> Result<Self> {
+    pub(super) fn new(t: usize, shape: DraftShape) -> Result<Self> {
         if !(1..=MAX_T).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
-        let sizes = Dims::new(t)?.sizes()?;
+        let sizes = Dims::new(t, shape)?.sizes()?;
         let (offsets, bytes) = place(&sizes)?;
-        Ok(Self { t, cap: WINDOW, sizes, offsets, bytes })
+        Ok(Self { shape, t, cap: WINDOW, sizes, offsets, bytes })
     }
 
     pub(super) fn span<'ctx>(
@@ -253,14 +262,14 @@ impl Layout {
 
     /// Separately-owned full-path buffers which the upstream carve keeps live
     /// but that legacy TailLayout cannot view as a single borrowed span.
-    pub(super) fn extra_sizes(vocab: usize, t: usize, coupled: bool) -> Result<[usize; 7]> {
+    pub(super) fn extra_sizes(shape: &DraftShape, vocab: usize, t: usize, coupled: bool) -> Result<[usize; 7]> {
         if vocab == 0 || vocab > 262144 || !(1..=MAX_T).contains(&t) {
             return Err(Error::InvalidSize);
         }
         Ok([
             64 * 4,
-            40960,
-            640,
+            4 * shape.hc_width(),
+            2 * shape.hc_lr,
             if coupled { 64 } else { 0 },
             if coupled { product(4096 + t, 4)? } else { 0 },
             if coupled { product(vocab.div_ceil(4096), 64 * 8)? } else { 0 },
@@ -297,7 +306,7 @@ impl Records {
         self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
     }
 
-    pub(super) fn planned_bytes(t: usize, coupled: bool) -> Result<usize> {
+    pub(super) fn planned_bytes(shape: &DraftShape, t: usize, coupled: bool) -> Result<usize> {
         if !(1..=MAX_T).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
@@ -306,7 +315,7 @@ impl Records {
             .and_then(|n| n.checked_add(384))
             .and_then(|n| if coupled { n.checked_add(64 + 4096 * 4) } else { Some(n) })
             .ok_or(Error::InvalidSize)?;
-        aligned(records)?.checked_add(product(t, 40960)?).ok_or(Error::InvalidSize)
+        aligned(records)?.checked_add(product(t, 4 * shape.hc_width())?).ok_or(Error::InvalidSize)
     }
 }
 
@@ -351,13 +360,50 @@ mod tests {
 
     #[test]
     fn planned_bytes_matches_the_mapped_owner_formula() {
-        for t in 1..=MAX_T {
-            for coupled in [false, true] {
-                let records = t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
-                assert_eq!(Records::planned_bytes(t, coupled), Ok(((records + 255) & !255) + t * 40960));
+        for shape in [DraftShape::FLASH_NEXT, DraftShape::QWEN4_35B] {
+            let row = 4 * shape.hc * shape.n;
+            for t in 1..=MAX_T {
+                for coupled in [false, true] {
+                    let records = t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
+                    assert_eq!(Records::planned_bytes(&shape, t, coupled), Ok(((records + 255) & !255) + t * row));
+                }
             }
+            assert!(Records::planned_bytes(&shape, 0, false).is_err());
+            assert!(Records::planned_bytes(&shape, MAX_T + 1, true).is_err());
         }
-        assert!(Records::planned_bytes(0, false).is_err());
-        assert!(Records::planned_bytes(MAX_T + 1, true).is_err());
+    }
+
+    /// The Flash-Next arena is the literal one of the upstream carve: the sizes the host had as literals.
+    #[test]
+    fn flash_next_arena_keeps_its_literal_sizes() {
+        let l = Layout::new(1, DraftShape::FLASH_NEXT).unwrap();
+        assert_eq!(l.sizes[5], 40960);
+        assert_eq!(l.sizes[20], 49152);
+        assert_eq!(l.sizes[26], 512 * 24 * 258 * 4);
+        assert_eq!(l.sizes[31], 10 * 10240);
+        assert_eq!(l.sizes[42], 10 * 1280 * 4 + 6912 + 2 * 1024 + 320);
+        assert_eq!(l.sizes[43], 40960);
+        assert_eq!(l.sizes[44], 5120);
+        assert_eq!(Layout::extra_sizes(&DraftShape::FLASH_NEXT, 248_320, 1, true).unwrap()[1..3], [40960, 640]);
+    }
+
+    /// Every Qwen4 role of the arena fits its consumers: the tail views the full forward carves out of the arena
+    /// stay inside their roles, and no role shrinks below what the scalar path writes.
+    #[test]
+    fn qwen4_arena_roles_hold_their_tail_views() {
+        let shape = DraftShape::QWEN4_35B;
+        for t in 1..=MAX_T {
+            let l = Layout::new(t, shape).unwrap();
+            assert_eq!(l.sizes[5], t * 4 * shape.hc_width());
+            assert_eq!(l.sizes[26], 512 * 16 * 258 * 4);
+            assert_eq!(l.sizes[27], t * 256 * 4);
+            assert_eq!(l.sizes[43], 4 * shape.hc_width());
+            let mut end = 0;
+            for (offset, size) in l.offsets.into_iter().zip(l.sizes) {
+                assert!(offset >= end && offset % ALIGN == 0);
+                end = offset + size;
+            }
+            assert!(end <= l.bytes);
+        }
     }
 }
