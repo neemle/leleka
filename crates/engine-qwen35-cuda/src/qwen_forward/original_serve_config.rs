@@ -325,6 +325,7 @@ pub(in crate::qwen_forward) fn prefill_layout_options(
     let model = blobs.model;
     let (rows, head_dim) = (max_cells * model.kv_heads, model.head_dim);
     PrefillLayoutOptions {
+        model,
         capacity,
         n_expert: model.experts,
         qsa_heads: model.heads,

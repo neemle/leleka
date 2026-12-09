@@ -21,6 +21,7 @@ pub(super) fn geometry(max_t: usize, max_cells: usize, max_blob: usize) -> Origi
 /// `prefill_layout_options` of the runtime (original_serve_config.rs).
 pub(super) fn layout_options(capacity: usize, max_cells: usize) -> PrefillLayoutOptions {
     PrefillLayoutOptions {
+        model: leleka_cuda_driver::FLASH_NEXT.geometry.dims(),
         capacity,
         n_expert: 512,
         qsa_heads: 24,

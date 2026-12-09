@@ -10,6 +10,7 @@ const ENABLE: &str = "LELEKA_PREFILL_STAGE_GPU";
 fn options(capacity: usize) -> PrefillLayoutOptions {
     let cells = 262_144usize;
     PrefillLayoutOptions {
+        model: crate::FLASH_NEXT.geometry.dims(),
         capacity,
         n_expert: 512,
         qsa_heads: 24,

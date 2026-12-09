@@ -7,6 +7,7 @@ use crate::original_prefill_schedule::{RingPolicy, STAGE, ring_slots};
 
 fn options(capacity: usize, pinned_share: f64, ring_override: Option<usize>) -> PrefillLayoutOptions {
     PrefillLayoutOptions {
+        model: crate::FLASH_NEXT.geometry.dims(),
         capacity,
         n_expert: 512,
         qsa_heads: 24,

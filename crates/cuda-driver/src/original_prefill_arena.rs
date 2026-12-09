@@ -7,7 +7,7 @@ use crate::original_prefill_layout::{OriginalPrefillLayout, PrefillLayoutOptions
 use crate::{Context, DeviceBuffer, Error, Result, ffi};
 
 mod ple_extent;
-use ple_extent::ple_extent;
+use ple_extent::{ple_extent, ple_row_bytes};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OriginalPromptSpan {
@@ -310,7 +310,7 @@ impl<'arena, 'loan, 'ctx> OriginalPromptRows<'arena, 'loan, 'ctx> {
     }
     pub(crate) fn ple_subbatch_capacity(&self) -> Result<usize> {
         // Literal prefill.cpp PLE SB = min(T, region_bytes/per_token).
-        let per_token = (3 * 10240 + 2560 + 4) * 4 + 2560 * if self.arena.bf16x2 { 4 } else { 2 } + 4096;
+        let per_token = ple_row_bytes(self.arena.layout.model, self.arena.bf16x2);
         let capacity = self.rows.min(self.arena.layout.shared_region_bytes / per_token);
         if capacity == 0 {
             return Err(Error::BudgetExceeded);
@@ -319,7 +319,7 @@ impl<'arena, 'loan, 'ctx> OriginalPromptRows<'arena, 'loan, 'ctx> {
     }
     pub(crate) fn ple_span(&self, role: OriginalPleSpan, rows: usize) -> Result<(ffi::BufferHandle, usize)> {
         self.check_ple_request(role, rows)?;
-        let (offset, bytes) = ple_extent(role, rows, self.arena.layout.shared_region_offset)?;
+        let (offset, bytes) = ple_extent(self.arena.layout.model, role, rows, self.arena.layout.shared_region_offset)?;
         self.ple_handle(offset, bytes)
     }
     fn check_ple_request(&self, role: OriginalPleSpan, rows: usize) -> Result<()> {

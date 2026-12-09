@@ -11,6 +11,7 @@ const ENABLE: &str = "LELEKA_MTP_SCALAR_SHORT_GPU";
 fn options(capacity: usize) -> PrefillLayoutOptions {
     let cells = 262_144usize;
     PrefillLayoutOptions {
+        model: crate::FLASH_NEXT.geometry.dims(),
         capacity,
         n_expert: 512,
         qsa_heads: 24,
