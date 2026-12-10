@@ -42,6 +42,13 @@ pub(super) fn prepare(binding: &ModelBinding, config: &StackConfig) -> std::resu
     Ok(Prepared { max_cells, policies, rope, blobs, formats, layout })
 }
 
+/// `LELEKA_DECODE_GRAPH_REUSE` when set; unset, the decode graphs are kept across requests when the expert cache holds
+/// every routed expert (Qwen4 on the 5090), and recorded per request otherwise (a subset placement: Flash-Next).
+fn keeps_decode_graphs(binding: &ModelBinding, cache: &Option<leleka_cuda_driver::OriginalExpertCache<'_>>) -> bool {
+    let complete = || cache.as_ref().is_some_and(leleka_cuda_driver::OriginalExpertCache::admits_every_expert);
+    binding.settings().serve.decode_graph_reuse.unwrap_or_else(complete)
+}
+
 /// The policy group of the stack: the MTP policies are derived from the RoPE constants before they move in.
 fn serve_policy(prepared: Prepared, serve: &crate::settings::ServeSettings) -> ServePolicy {
     let Prepared { max_cells, policies, rope, blobs, formats, .. } = prepared;
@@ -76,7 +83,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             conversation: tier.conversation,
             prefix: tier.prefix,
             state: RequestState::default(),
-            held: GraphReuse::new(binding.settings().serve.decode_graph_reuse),
+            held: GraphReuse::new(keeps_decode_graphs(binding, &tier.expert_cache)),
             history: buffers.history,
             ple_history: buffers.ple_history,
             ple_scratch: buffers.ple_scratch,

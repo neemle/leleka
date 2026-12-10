@@ -38,10 +38,10 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_PREFIX_PARK_ASYNC` is `1` or `on`: the checkpoint at the end of a decode (`--prefix-cache-tail reply`)
     /// is taken after the response was published, not before (row B3).
     pub(crate) prefix_park_async: bool,
-    /// `LELEKA_DECODE_GRAPH_REUSE` is `1` or `on`: keep the assembled decode graphs for the next request when nothing
-    /// they bake in changed (OFF by default). The stack refuses the reuse
-    /// (and records every request, as without the switch) until the verify bank has its re-arm API.
-    pub(crate) decode_graph_reuse: bool,
+    /// `LELEKA_DECODE_GRAPH_REUSE`: `1` / `on` keeps the assembled decode graphs for the next request when nothing they
+    /// bake in changed, `0` / `off` records every request. Unset (`None`): the stack keeps them when the expert cache
+    /// holds every routed expert (the computed complete placement) and records every request otherwise.
+    pub(crate) decode_graph_reuse: Option<bool>,
     /// `LELEKA_DRAFT_CHECK_MERGE` is `1` or `on`: the adjacent finite and Q8_1 scale guards of the MTP draft step are
     /// launched as one batched guard (the same checks of the same buffers, fewer launches; the ledger row O8).
     pub(crate) draft_check_merge: bool,
@@ -75,11 +75,20 @@ impl ServeSettings {
             draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
             prefix_park_fast: one_of(env, "LELEKA_PREFIX_PARK_FAST", &["1", "on"]),
             prefix_park_async: one_of(env, "LELEKA_PREFIX_PARK_ASYNC", &["1", "on"]),
-            decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
+            decode_graph_reuse: on_off(env, "LELEKA_DECODE_GRAPH_REUSE"),
             draft_check_merge: one_of(env, "LELEKA_DRAFT_CHECK_MERGE", &["1", "on"]),
             prefill_gdn_tc: one_of(env, "LELEKA_PREFILL_GDN_TC", &["1", "on"]),
             prefill_ring_prefetch: ring_prefetch(env),
         }
+    }
+}
+
+/// `1` / `on` is `Some(true)`, `0` / `off` is `Some(false)`; unset or anything else leaves the choice to the stack.
+fn on_off(env: &impl EnvSource, name: &str) -> Option<bool> {
+    match env.get(name)?.as_str() {
+        "1" | "on" => Some(true),
+        "0" | "off" => Some(false),
+        _ => None,
     }
 }
 
