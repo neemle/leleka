@@ -2,8 +2,8 @@
 //! scale scan, and the draft vocabulary selection. Each mirrors the Original mtp.cpp read semantics and size limits.
 
 use super::{
-    DENSE_LIMIT, DRAFT_VOCAB_MAX_IDS, DenseIndex, DraftVocab, EXPERT_SCALE_OFFSET, INDEX_LIMIT, Path, PathBuf, Read,
-    RtError, RtResult, StreamError, dv, open_regular, zeroed,
+    DENSE_LIMIT, DRAFT_VOCAB_MAX_IDS, DenseIndex, DraftVocab, INDEX_LIMIT, Path, PathBuf, Read, RtError, RtResult,
+    StreamError, dv, open_regular, zeroed,
 };
 
 pub(crate) fn read_index(directory: &Path) -> RtResult<DenseIndex> {
@@ -43,15 +43,17 @@ pub(crate) fn expert_bank_bytes(n_expert: u64, blob: u64) -> RtResult<u64> {
 /// The absolute scale-half ranges of experts.bin inside `[offset, offset+len)`
 /// must not hold an Inf/NaN f16. Offsets and lengths must be even.
 pub(crate) fn expert_scales_finite(offset: u64, chunk: &[u8], blob: u64) -> bool {
-    if blob <= EXPERT_SCALE_OFFSET || offset % 2 != 0 || chunk.len() % 2 != 0 || blob % 2 != 0 {
+    // A blob holds 16 code bytes and 2 scale bytes per Q2_0 block, every code plane before every scale plane.
+    let scales_at = blob / 18 * 16;
+    if blob == 0 || blob % 18 != 0 || offset % 2 != 0 || chunk.len() % 2 != 0 {
         return false;
     }
     let end = offset + chunk.len() as u64;
     let mut at = offset;
     while at < end {
         let within = at % blob;
-        if within < EXPERT_SCALE_OFFSET {
-            at += EXPERT_SCALE_OFFSET - within;
+        if within < scales_at {
+            at += scales_at - within;
             continue;
         }
         let stop = (at - within + blob).min(end);

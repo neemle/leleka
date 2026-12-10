@@ -17,8 +17,8 @@ use super::{
 };
 use crate::original_mtp_actor::DraftSettings;
 
+/// Position words of one cell record: the record layout is shared by every served model, so it is not a head count.
 const PUBLIC_HEADS: usize = 24;
-const PUBLIC_RESIDUAL_BYTES: usize = 4 * 2560 * 4;
 const PUBLIC_RECORD_WORDS: usize = 1 + 4 + PUBLIC_HEADS;
 
 /// The Original static environment-presence decision is supplied explicitly by
@@ -63,6 +63,8 @@ pub(crate) struct OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx> {
     cell0: usize,
     first_needed: i64,
     max_t: usize,
+    /// Bytes of one residual row of the served model (its hyper-connection streams in f32).
+    row_bytes: usize,
     sync: OriginalMtpPrefillSync,
 }
 

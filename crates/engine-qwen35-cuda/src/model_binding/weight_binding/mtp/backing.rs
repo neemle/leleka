@@ -2,9 +2,11 @@
 //! (`OwnedCopy`) that the verifier reads, so a writer of the source can no longer change what was verified.
 
 use super::pack_pins::decode_pin;
-#[cfg(test)]
-use super::{EXPERT_BLOB, MtpExpertMatrix, MtpKind, read_exact_range, read_expert_rows};
 use super::{File, InputBindingError, InputResult, Path};
+#[cfg(test)]
+use super::{MtpExpertMatrix, MtpExpertRef, MtpKind, MtpRows, read_exact_range, read_expert_rows};
+#[cfg(test)]
+use leleka_cuda_driver::DraftShape;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -308,10 +310,17 @@ mod tests {
         (MtpExpertMatrix::Down, 2559, 1_228_640, 1_382_380, 10, 55),
     ];
 
+    const FLASH: DraftShape = DraftShape::FLASH_NEXT;
+    const FLASH_BLOB: u64 = FLASH.expert_blob_bytes() as u64;
+
+    fn rows_of(file: &File, expert: u32, matrix: MtpExpertMatrix, row: usize) -> InputResult<MtpRows> {
+        read_expert_rows(file, &FLASH, MtpExpertRef { expert, matrix }, row, 1)
+    }
+
     fn write_planes(file: &File) {
         use std::os::unix::fs::FileExt;
         for expert in 0..2u32 {
-            let base = u64::from(expert) * EXPERT_BLOB;
+            let base = u64::from(expert) * FLASH_BLOB;
             for &(_, _, code, scale, blocks, value) in &PLANE_CASES {
                 file.write_all_at(&vec![value + expert as u8; blocks * 16], base + code).unwrap();
                 file.write_all_at(&[0, 0x3c].repeat(blocks), base + scale).unwrap();
@@ -322,7 +331,7 @@ mod tests {
     fn assert_plane_rows_selected(file: &File) {
         for expert in 0..2 {
             for &(matrix, row, _, _, blocks, value) in &PLANE_CASES {
-                let result = read_expert_rows(file, expert, matrix, row, 1).unwrap();
+                let result = rows_of(file, expert, matrix, row).unwrap();
                 let mut one = vec![0, 0x3c];
                 one.extend(vec![value + expert as u8; 16]);
                 assert_eq!(result.bytes(), one.repeat(blocks));
@@ -338,11 +347,11 @@ mod tests {
         // becomes MtpWeights or a serving capability.
         let f = Fixture::new();
         let file = OpenOptions::new().read(true).write(true).create_new(true).open(f.0.join("planes")).unwrap();
-        file.set_len(2 * EXPERT_BLOB).unwrap();
+        file.set_len(2 * FLASH_BLOB).unwrap();
         write_planes(&file);
         assert_plane_rows_selected(&file);
-        assert!(read_expert_rows(&file, 512, MtpExpertMatrix::Gate, 0, 1).is_err());
-        assert!(read_expert_rows(&file, 0, MtpExpertMatrix::Gate, 640, 1).is_err());
-        assert!(read_expert_rows(&file, 0, MtpExpertMatrix::Down, 2560, 1).is_err());
+        assert!(rows_of(&file, 512, MtpExpertMatrix::Gate, 0).is_err());
+        assert!(rows_of(&file, 0, MtpExpertMatrix::Gate, 640).is_err());
+        assert!(rows_of(&file, 0, MtpExpertMatrix::Down, 2560).is_err());
     }
 }

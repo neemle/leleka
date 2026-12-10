@@ -56,12 +56,13 @@ mod mapped_enabled {
         shared: Option<Rc<RefCell<Records>>>,
     }
     impl MappedOwner {
-        pub(crate) fn new(max_t: usize, coupled: bool) -> Result<Self> {
+        /// `row_bytes` is one verifier residual row, which the window after the records holds `max_t` times.
+        pub(crate) fn new(max_t: usize, coupled: bool, row_bytes: usize) -> Result<Self> {
             if !(1..=8).contains(&max_t) {
                 return Err(Error::InvalidQwenShape);
             }
             let records = max_t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
-            let bytes = ((records + 255) & !255) + max_t * 40960;
+            let bytes = ((records + 255) & !255) + max_t * row_bytes;
             // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop)
             // and null-checked next.
             let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
@@ -97,8 +98,8 @@ mod mapped_enabled {
             } // initialized final whole owner; never resized.
             Ok(())
         }
-        pub(crate) fn original(max_t: usize, coupled: bool) -> Result<Self> {
-            let mut owner = Self::new(max_t, coupled)?;
+        pub(crate) fn original(max_t: usize, coupled: bool, row_bytes: usize) -> Result<Self> {
+            let mut owner = Self::new(max_t, coupled, row_bytes)?;
             let host = owner.host.ok_or(Error::ContextPoisoned)?;
             owner.shared = Some(Rc::new(RefCell::new(Records::borrowed(host, owner.alias, owner.bytes)?)));
             Ok(owner)

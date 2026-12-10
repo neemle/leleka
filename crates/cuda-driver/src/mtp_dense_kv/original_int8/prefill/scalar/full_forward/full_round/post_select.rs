@@ -8,14 +8,16 @@ use super::{
 
 pub(super) fn post_select(p: &OriginalMtpForwardProgram<'_>, j: usize) -> Result<Vec<FullCommand>> {
     let mut v = Vec::new();
+    let row_values = p.tail.shape.hc_width();
     let source = SelectionSource {
         residual_rows: p
             .owners
             .scratch
             .handle
             .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(p.owners.scratch.bytes, p.addrs.residual_offset, 40960)?
+            .checked_subspan(p.owners.scratch.bytes, p.addrs.residual_offset, row_values * 4)?
             .qwen_address(),
+        row_values,
         token_ids: p.tail.address(34)?,
         row_index: p.tail.address(33)? + 4,
     };

@@ -25,9 +25,8 @@ impl FullOwned<'_> {
     }
     fn validate_original(&self, c: &Context<'_>, l: &physical_layout::Layout) -> Result<()> {
         checked(c, self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, l.bytes)?;
-        for (b, n) in
-            self.extras.iter().zip(physical_layout::Layout::extra_sizes(self.weights.vocab, self.max_t, self.coupled)?)
-        {
+        let extra = physical_layout::Layout::extra_sizes(&l.shape, self.weights.vocab, self.max_t, self.coupled)?;
+        for (b, n) in self.extras.iter().zip(extra) {
             if n != 0 {
                 checked(c, b.as_ref().ok_or(Error::ContextPoisoned)?, n)?;
             }
@@ -61,7 +60,10 @@ impl FullOwned<'_> {
     }
     pub(super) fn combined(&self) -> Result<u64> {
         match &self.original_layout {
-            Some(l) => Ok(l.span(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, 32, 0, 10240)?.qwen_address()),
+            Some(l) => {
+                let scratch = self.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
+                Ok(l.span(scratch, 32, 0, self.shape.n * 4)?.qwen_address())
+            }
             None => self.address(24),
         }
     }

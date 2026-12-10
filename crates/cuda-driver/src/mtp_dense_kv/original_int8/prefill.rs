@@ -9,6 +9,7 @@ use super::{
 };
 use crate::ffi::BufferHandle;
 use crate::original_prefill_arena::OriginalPromptSpan;
+use leleka_cuda_model::DraftShape;
 use crate::{OriginalDeviceResidual, OriginalPromptRows};
 #[allow(unsafe_code)]
 mod prefill_abi;
@@ -105,10 +106,14 @@ pub struct RecordRun<'a, 'ctx, C> {
 pub struct OriginalMtpEmbedding<'a, 'ctx> {
     table: &'a DeviceBuffer<'ctx>,
     kind: EmbeddingKind,
+    /// Values per row.
+    width: usize,
 }
-/// The layout of a compressed embedding table: code width, bias, group size, vocabulary and whether offsets follow.
+/// The layout of a compressed embedding table: values per row, code width, bias, group size, vocabulary and whether
+/// offsets follow.
 #[derive(Clone, Copy)]
 pub struct CompressedEmbedding {
+    pub width: usize,
     pub bits: i32,
     pub bias: i32,
     pub group: usize,
@@ -150,6 +155,8 @@ struct Region {
 }
 pub struct OriginalMtpPrefill<'ctx> {
     context: &'ctx Context<'ctx>,
+    /// The widths of the served model's draft layer.
+    shape: DraftShape,
     modules: [Option<Mod>; 5],
     status: Option<DeviceBuffer<'ctx>>,
     tmp: Option<DeviceBuffer<'ctx>>,
@@ -171,6 +178,8 @@ mod completed_draft_kv;
 use completed_draft_kv::aligned;
 use completed_draft_kv::fastdiv;
 use completed_draft_kv::q8_bytes;
+use completed_draft_kv::role_extents;
+use completed_draft_kv::weight_extents;
 mod original_mtp_prefill;
 mod original_mtp_prefill_drop;
 mod region;

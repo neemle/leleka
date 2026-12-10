@@ -8,6 +8,7 @@
 
 pub mod catalog;
 pub mod dims;
+pub mod draft_pack;
 pub mod geometry;
 pub mod kernel_set;
 pub mod profile;
@@ -15,6 +16,7 @@ mod yaml;
 
 pub use catalog::{Catalog, MeasuredHost};
 pub use dims::Dims;
+pub use draft_pack::{DRAFT_DENSE_TENSORS, DraftKind, DraftShape, DraftTensor};
 pub use geometry::{Geometry, ShapeMismatch};
 pub use kernel_set::{
     FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED,

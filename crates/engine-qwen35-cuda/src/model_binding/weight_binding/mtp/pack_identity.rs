@@ -1,28 +1,46 @@
-//! Identity and index of the MTP pack: the digests that name it, the descriptor lookup, the RT-directory contract
-//! (consumed roles, names, kinds, shapes) and the strict parser that turns `dense.txt` into a validated `MtpIndex`.
+//! Names and index of an MTP pack: the descriptor lookup, the place of a role in a model's pack, the RT-directory
+//! contract (consumed roles, names, kinds, shapes) and the strict parser that turns `dense.txt` into a validated
+//! `MtpIndex`.
 
 use super::{
-    DENSE_BYTES, DESCRIPTORS, Dense, Descriptor, FILE_PINS, INDEX_LIMIT, InputBindingError, InputResult, MtpIndex,
-    MtpKind, MtpRole, MtpRows,
+    DESCRIPTORS, Dense, Descriptor, INDEX_LIMIT, InputBindingError, InputResult, MtpIndex, MtpKind, MtpPack, MtpRole,
+    MtpRows,
 };
-
-pub(in super::super) fn pack_identity() -> [&'static str; 3] {
-    FILE_PINS.map(|(_, _, digest)| digest)
-}
+use leleka_cuda_driver::{DraftKind, DraftShape, DraftTensor};
 
 pub(super) fn descriptor(role: MtpRole) -> &'static Descriptor {
     DESCRIPTORS.iter().find(|d| d.role == role).expect("closed MTP role")
 }
 
+fn kind_of(kind: DraftKind) -> MtpKind {
+    match kind {
+        DraftKind::Q8_0 => MtpKind::Q8_0,
+        DraftKind::Bf16 => MtpKind::Bf16,
+        DraftKind::F32 => MtpKind::F32,
+    }
+}
+
+fn dense_record(tensor: &DraftTensor) -> Dense {
+    Dense {
+        kind: kind_of(tensor.kind),
+        rows: tensor.rows,
+        columns: tensor.columns,
+        offset: tensor.offset as u64,
+        bytes: tensor.bytes() as u64,
+    }
+}
+
+/// Where `role` sits in the `dense.bin` of `pack`; `None` for the expert roles and for tensors the pack leaves out.
+pub(super) fn dense_of(pack: &MtpPack, role: MtpRole) -> Option<Dense> {
+    let name = descriptor(role).name;
+    pack.shape.dense_tensors(pack.indexer).iter().find(|tensor| tensor.name == name).map(dense_record)
+}
+
 /// RT-directory contract for a directory read by the Original-literal loader
 /// (`original_mtp_rt`): the normalized tensor names of tools/mtp_rt.py, with the
-/// kind and shape the retained MTP owners require. The pinned loader above
-/// additionally fixes offsets and digests; the Original does not, so only
-/// (kind, rows, columns) are part of this contract.
-/// `dense.bin` length of the pinned pack (the shipped RT profile).
-pub(crate) fn pinned_dense_bytes() -> u64 {
-    DENSE_BYTES
-}
+/// kind and shape the retained MTP owners require. The pinned loader additionally
+/// fixes offsets and digests; the Original does not, so only (kind, rows,
+/// columns) are part of this contract.
 pub(crate) fn rt_dense_roles() -> Vec<MtpRole> {
     DESCRIPTORS
         .iter()
@@ -36,9 +54,12 @@ pub(crate) fn rt_dense_roles() -> Vec<MtpRole> {
 pub(crate) fn rt_dense_name(role: MtpRole) -> Option<&'static str> {
     DESCRIPTORS.iter().find(|d| d.role == role && d.dense.is_some()).map(|d| d.name)
 }
-pub(crate) fn rt_dense_shape(role: MtpRole) -> Option<(MtpKind, usize, usize)> {
-    DESCRIPTORS.iter().find(|d| d.role == role).and_then(|d| d.dense).map(|d| (d.kind, d.rows, d.columns))
+pub(crate) fn rt_dense_shape(shape: DraftShape, role: MtpRole) -> Option<(MtpKind, usize, usize)> {
+    let name = rt_dense_name(role)?;
+    let tensors = shape.dense_tensors(true);
+    tensors.iter().find(|tensor| tensor.name == name).map(|t| (kind_of(t.kind), t.rows, t.columns))
 }
+
 struct IndexLine<'a> {
     name: &'a str,
     kind: &'a str,
@@ -70,70 +91,38 @@ fn parse_index_line(line: &str) -> InputResult<IndexLine<'_>> {
     Ok(IndexLine { name, kind, rows, columns, offset, bytes })
 }
 
-fn index_kind_name(kind: MtpKind) -> InputResult<&'static str> {
-    match kind {
-        MtpKind::Q8_0 => Ok("q8_0"),
-        MtpKind::Bf16 => Ok("bf16"),
-        MtpKind::F32 => Ok("f32"),
-        MtpKind::Q2_0 => Err(InputBindingError::Metadata),
-    }
+fn dense_line_matches(line: &IndexLine<'_>, tensor: &DraftTensor) -> bool {
+    line.kind == tensor.kind.name()
+        && line.rows == tensor.rows as u64
+        && line.columns == tensor.columns as u64
+        && line.offset == tensor.offset as u64
+        && line.bytes == tensor.bytes() as u64
 }
 
-fn dense_line_matches(line: &IndexLine<'_>, dense: &Dense, expected_kind: &str) -> bool {
-    line.kind == expected_kind
-        && line.rows == dense.rows as u64
-        && line.columns == dense.columns as u64
-        && line.offset == dense.offset
-        && line.bytes == dense.bytes
-}
-
-struct IndexScan {
-    seen: [bool; 31],
-    spans: [(u64, u64); 29],
-    count: usize,
-}
-
-impl IndexScan {
-    fn accept(&mut self, line: &IndexLine<'_>) -> InputResult<()> {
-        let index = DESCRIPTORS.iter().position(|d| d.name == line.name).ok_or(InputBindingError::Metadata)?;
-        let dense = DESCRIPTORS[index].dense.ok_or(InputBindingError::Metadata)?;
-        let expected_kind = index_kind_name(dense.kind)?;
-        let end = line.offset.checked_add(line.bytes).ok_or(InputBindingError::Range)?;
-        if self.seen[index] || !dense_line_matches(line, &dense, expected_kind) || !self.fits(line.offset, end) {
-            return Err(InputBindingError::Metadata);
-        }
-        self.spans[self.count] = (line.offset, end);
-        self.count += 1;
-        self.seen[index] = true;
-        Ok(())
+/// Marks the tensor one index line names as found; it must be a tensor of the pack, new, and at its place.
+fn mark_line(tensors: &[DraftTensor], seen: &mut [bool], line: &str) -> InputResult<()> {
+    let line = parse_index_line(line)?;
+    let at = tensors.iter().position(|t| t.name == line.name).ok_or(InputBindingError::Metadata)?;
+    if seen[at] || !dense_line_matches(&line, &tensors[at]) {
+        return Err(InputBindingError::Metadata);
     }
-    fn fits(&self, offset: u64, end: u64) -> bool {
-        offset % 256 == 0
-            && end <= DENSE_BYTES
-            && self.count != self.spans.len()
-            && !self.spans[..self.count].iter().any(|&(a, b)| offset < b && a < end)
-    }
-}
-
-impl IndexScan {
-    fn complete(&self) -> bool {
-        self.count == 29
-            && DESCRIPTORS.iter().enumerate().all(|(i, d)| d.dense.is_some() == self.seen[i])
-            && self.spans.iter().map(|s| s.1).max() == Some(DENSE_BYTES)
-    }
+    seen[at] = true;
+    Ok(())
 }
 
 impl MtpIndex {
-    pub(super) fn inspect(bytes: &[u8]) -> InputResult<Self> {
+    /// Accepts exactly the index of `pack`: every tensor once, at its place, and nothing else.
+    pub(super) fn inspect(pack: &MtpPack, bytes: &[u8]) -> InputResult<Self> {
         if bytes.is_empty() || bytes.len() > INDEX_LIMIT || !bytes.is_ascii() {
             return Err(InputBindingError::Metadata);
         }
         let text = std::str::from_utf8(bytes).map_err(|_| InputBindingError::Metadata)?;
-        let mut scan = IndexScan { seen: [false; 31], spans: [(0u64, 0u64); 29], count: 0 };
+        let tensors = pack.shape.dense_tensors(pack.indexer);
+        let mut seen = vec![false; tensors.len()];
         for line in text.lines() {
-            scan.accept(&parse_index_line(line)?)?;
+            mark_line(&tensors, &mut seen, line)?;
         }
-        if !scan.complete() {
+        if !seen.iter().all(|&found| found) {
             return Err(InputBindingError::Metadata);
         }
         Ok(Self)

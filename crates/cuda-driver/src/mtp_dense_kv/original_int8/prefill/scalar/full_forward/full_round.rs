@@ -36,6 +36,8 @@ pub struct OriginalMtpDraftProgram<'ctx> {
 /// The tables the MTP selection kernel reads: the window residual rows, their token ids and the selected-row index.
 struct SelectionSource {
     residual_rows: u64,
+    /// Values in one residual row (the hyper-connection streams of the model width).
+    row_values: usize,
     token_ids: u64,
     row_index: u64,
 }
@@ -63,17 +65,31 @@ pub(super) struct DirectVerifierRows<'ctx> {
     pub(super) first_repeat: bool,
 }
 
-/// Bytes of one verifier residual row (10240 f32).
-const RESIDUAL_ROW_BYTES: usize = 40960;
-
 #[cfg(test)]
 mod stage_fence_tests {
     use super::*;
     #[test]
+    fn a_residual_row_is_the_four_streams_of_the_model_width() {
+        use leleka_cuda_model::DraftShape;
+        assert_eq!(DraftShape::FLASH_NEXT.hc_width() * 4, 40960);
+        assert_eq!(DraftShape::QWEN4_35B.hc_width() * 4, 32768);
+    }
+    /// The pinned window is the cell records, rounded up to 256, then `max_t` residual rows of the model.
+    #[test]
+    fn the_pinned_host_window_holds_max_t_residual_rows_of_the_model() {
+        use leleka_cuda_model::DraftShape;
+        let records = 8 * 236 + 384;
+        let rounded = (records + 255) & !255;
+        let flash = OriginalMtpFullForward::planned_pinned_host_bytes(&DraftShape::FLASH_NEXT, 8, false).unwrap();
+        let qwen4 = OriginalMtpFullForward::planned_pinned_host_bytes(&DraftShape::QWEN4_35B, 8, false).unwrap();
+        assert_eq!((flash, qwen4), (rounded + 8 * 40960, rounded + 8 * 32768));
+        assert!(OriginalMtpFullForward::planned_pinned_host_bytes(&DraftShape::QWEN4_35B, 9, false).is_err());
+    }
+    #[test]
     fn the_fence_comes_after_the_last_copy_and_only_once() {
         let log = std::cell::RefCell::new(Vec::<String>::new());
         copy_rows_then_fence(
-            3,
+            (3, 40960),
             0x1000,
             0x2000,
             &mut |d, s, n| {
@@ -95,7 +111,7 @@ mod stage_fence_tests {
     fn a_failed_copy_skips_the_fence_and_a_failed_fence_is_an_error() {
         let fenced = std::cell::Cell::new(0);
         let r = copy_rows_then_fence(
-            4,
+            (4, 40960),
             1,
             2,
             &mut |d, _, _| if d > 1 + 40960 { Err(Error::InvalidSize) } else { Ok(()) },
@@ -105,9 +121,10 @@ mod stage_fence_tests {
             },
         );
         assert!(r.is_err() && fenced.get() == 0, "no fence after a failed copy");
-        let r = copy_rows_then_fence(1, 1, 2, &mut |_, _, _| Ok(()), &mut || Err(Error::InvalidProjectionShape));
+        let r =
+            copy_rows_then_fence((1, 40960), 1, 2, &mut |_, _, _| Ok(()), &mut || Err(Error::InvalidProjectionShape));
         assert!(matches!(r, Err(Error::InvalidProjectionShape)), "a failed fence must not read as success");
-        let r = copy_rows_then_fence(0, 1, 2, &mut |_, _, _| panic!("no rows, no copies"), &mut || Ok(()));
+        let r = copy_rows_then_fence((0, 40960), 1, 2, &mut |_, _, _| panic!("no rows, no copies"), &mut || Ok(()));
         assert!(r.is_ok());
     }
 }

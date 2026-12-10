@@ -3,9 +3,40 @@
 //! refused, and an identity that cannot be recreated from metadata.
 
 use super::{
-    BindingIdentity, DESCRIPTORS, INDEX_LIMIT, InputBindingError, MtpIndex, MtpKind, MtpRole, interleave_q2, row_range,
-    rt_dense_name, rt_dense_roles, rt_dense_shape, validate_identity, validate_numeric,
+    BindingIdentity, DESCRIPTORS, FLASH_NEXT_PACK, INDEX_LIMIT, InputBindingError, MtpIndex, MtpKind, MtpRole,
+    QWEN4_35B_PACK, dense_of, interleave_q2, row_range, rt_dense_name, rt_dense_roles, rt_dense_shape,
+    validate_identity, validate_numeric,
 };
+use leleka_cuda_driver::DraftShape;
+
+#[test]
+fn flash_next_layout_is_the_pinned_descriptor_table() {
+    for d in DESCRIPTORS {
+        assert_eq!(dense_of(&FLASH_NEXT_PACK, d.role), d.dense, "{}", d.name);
+    }
+    let end = DESCRIPTORS.iter().filter_map(|d| d.dense).map(|d| d.offset + d.bytes).max();
+    assert_eq!(end, Some(FLASH_NEXT_PACK.dense_bytes()));
+}
+
+#[test]
+fn qwen4_pack_sizes_are_those_of_its_shape_and_it_has_no_indexer() {
+    let (pack, shape) = (&QWEN4_35B_PACK, QWEN4_35B_PACK.shape);
+    assert_eq!(pack.dense_bytes(), shape.dense_bytes(pack.indexer) as u64);
+    assert_eq!(pack.expert_bytes(), shape.expert_bank_bytes() as u64);
+    assert_eq!(dense_of(pack, MtpRole::IndexKeyNorm), None);
+    let text: String = shape
+        .dense_tensors(pack.indexer)
+        .iter()
+        .map(|t| format!("{} {} {} {} {} {}\n", t.name, t.kind.name(), t.rows, t.columns, t.offset, t.bytes()))
+        .collect();
+    assert_eq!(text.len() as u64, pack.index_bytes());
+    assert!(MtpIndex::inspect(pack, text.as_bytes()).is_ok());
+    assert!(MtpIndex::inspect(&FLASH_NEXT_PACK, text.as_bytes()).is_err());
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(digest, pack.files[0].2);
+}
+
 fn index() -> String {
     DESCRIPTORS
         .iter()
@@ -40,7 +71,7 @@ fn exact_closed_receipts_and_runtime_index() {
     }
     let text = index();
     assert_eq!(text.len(), 1851);
-    assert!(MtpIndex::inspect(text.as_bytes()).is_ok());
+    assert!(MtpIndex::inspect(&FLASH_NEXT_PACK, text.as_bytes()).is_ok());
     use sha2::{Digest, Sha256};
     assert_eq!(
         <[u8; 32]>::from(Sha256::digest(text.as_bytes())),
@@ -64,11 +95,14 @@ fn rt_contract_lists_the_consumed_dense_roles_by_name() {
     assert_rt_dense_shapes();
     assert_loader_names_are_q8_0_roles();
 }
+fn flash_shape_of(role: MtpRole) -> Option<(MtpKind, usize, usize)> {
+    rt_dense_shape(DraftShape::FLASH_NEXT, role)
+}
 fn assert_rt_dense_shapes() {
-    assert_eq!(rt_dense_shape(MtpRole::QueryProjection), Some((MtpKind::Q8_0, 12288, 2560)));
-    assert_eq!(rt_dense_shape(MtpRole::Router), Some((MtpKind::Bf16, 512, 2560)));
-    assert_eq!(rt_dense_shape(MtpRole::KeyNorm), Some((MtpKind::F32, 1, 256)));
-    assert_eq!(rt_dense_shape(MtpRole::ExpertGateUp), None);
+    assert_eq!(flash_shape_of(MtpRole::QueryProjection), Some((MtpKind::Q8_0, 12288, 2560)));
+    assert_eq!(flash_shape_of(MtpRole::Router), Some((MtpKind::Bf16, 512, 2560)));
+    assert_eq!(flash_shape_of(MtpRole::KeyNorm), Some((MtpKind::F32, 1, 256)));
+    assert_eq!(flash_shape_of(MtpRole::ExpertGateUp), None);
     assert_eq!(rt_dense_name(MtpRole::ExpertDown), None);
 }
 /// every nine-name requirement of the Original loader is a q8_0 role here
@@ -85,7 +119,7 @@ fn assert_loader_names_are_q8_0_roles() {
         "mlp.shared_expert.down_proj.weight",
     ] {
         let role = DESCRIPTORS.iter().find(|d| d.name == name).unwrap().role;
-        assert_eq!(rt_dense_shape(role).unwrap().0, MtpKind::Q8_0, "{name}");
+        assert_eq!(flash_shape_of(role).unwrap().0, MtpKind::Q8_0, "{name}");
     }
 }
 #[test]
@@ -103,7 +137,7 @@ fn malformed_descriptor_input_never_becomes_index() {
         "x".repeat(INDEX_LIMIT + 1),
         "\u{00e9}".to_owned(),
     ] {
-        assert!(MtpIndex::inspect(bad.as_bytes()).is_err());
+        assert!(MtpIndex::inspect(&FLASH_NEXT_PACK, bad.as_bytes()).is_err());
     }
 }
 #[test]

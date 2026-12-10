@@ -4,7 +4,7 @@
 use super::{
     BufferHandle, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpEmbedding,
     OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalPromptRows, Page, Rc,
-    Result, ScalarCommand,
+    Result, ScalarCommand, physical_layout::POS_ROW_BYTES,
 };
 
 /// What the caller of `record_impl` supplies besides the buffers.
@@ -111,23 +111,25 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         Ok(out)
     }
     pub(in super::super) fn group_io(&self, t: usize) -> Result<GroupIo> {
+        let (n4, hw4) = (4 * self.shape.n, 4 * self.shape.hc_width());
         let [rin, emb, en, e2, hn, h2, r, mixed, tok, step, pos] = self.addresses([
-            (0, t * 40960),
-            (2, t * 10240),
-            (3, t * 10240),
-            (4, t * 10240),
-            (5, t * 40960),
-            (6, t * 40960),
-            (1, t * 40960),
-            (11, t * 10240),
+            (0, t * hw4),
+            (2, t * n4),
+            (3, t * n4),
+            (4, t * n4),
+            (5, t * hw4),
+            (6, t * hw4),
+            (1, t * hw4),
+            (11, t * n4),
             (12, t * 4),
             (13, t * 16),
-            (14, t * 96),
+            (14, t * POS_ROW_BYTES),
         ])?;
         Ok(GroupIo { rin, emb, en, e2, hn, h2, r, mixed, tok, step, pos })
     }
     /// The four copies that stage the token, step and position records and the residual into the group's scratch.
     pub(in super::super) fn group_copies(
+        &self,
         io: &GroupIo,
         rec_h: BufferHandle,
         residual: (BufferHandle, usize),
@@ -135,12 +137,14 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     ) -> Result<[ScalarCommand; 4]> {
         let (n, c, t) = at;
         let rec = rec_h.qwen_address();
-        let rin = residual.0.checked_subspan(residual.1, c * 40960, t * 40960)?.qwen_address();
+        let row = 4 * self.shape.hc_width();
+        let rin = residual.0.checked_subspan(residual.1, c * row, t * row)?.qwen_address();
+        let pos_words = POS_ROW_BYTES / 4;
         Ok([
             (io.tok, rec + (c * 4) as u64, t * 4),
             (io.step, rec + ((n + c * 4) * 4) as u64, t * 16),
-            (io.pos, rec + ((n * 5 + c * 24) * 4) as u64, t * 96),
-            (io.rin, rin, t * 40960),
+            (io.pos, rec + ((n * 5 + c * pos_words) * 4) as u64, t * POS_ROW_BYTES),
+            (io.rin, rin, t * row),
         ]
         .map(|(dst, src, bytes)| ScalarCommand::Copy { dst, src, bytes }))
     }

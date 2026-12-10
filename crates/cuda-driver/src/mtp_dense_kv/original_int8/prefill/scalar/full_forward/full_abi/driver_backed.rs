@@ -191,21 +191,21 @@ impl Module {
         }
         Ok(())
     }
-    // Literal down_chunk geometry: sm75 uses1280, others2560; preVolta
+    // Literal down_chunk geometry: sm75 uses half the hidden width, others the whole of it; preVolta
     // uses actual per-block shared capacity rather than opt-in promise.
-    pub(crate) fn configure_gr(&self) -> Result<(usize, usize)> {
+    pub(crate) fn configure_gr(&self, n: usize) -> Result<(usize, usize)> {
         let [optin, major, minor, per_block] = self.probe_gr()?;
-        let tile = if major * 10 + minor == 75 { 1280 } else { 2560 };
+        let tile = if major * 10 + minor == 75 { n / 2 } else { n };
         let usable = if major >= 7 && optin > 0 { optin } else { per_block };
         if usable <= 0 {
             return Err(Error::InvalidDriverValue("Original GR shared geometry"));
         }
-        self.set_gr_attributes(tile, optin)?;
+        self.set_gr_attributes(n, tile, optin)?;
         Ok((usable as usize, tile))
     }
     /// Original sets both down-kernel attributes once, before launches.
-    fn set_gr_attributes(&self, tile: usize, optin: i32) -> Result<()> {
-        for (index, want) in [(if tile == 1280 { 4 } else { 5 }, 8 * tile * 4), (2, 2 * 8 * 1280 * 4)] {
+    fn set_gr_attributes(&self, n: usize, tile: usize, optin: i32) -> Result<()> {
+        for (index, want) in [(if tile == n / 2 { 4 } else { 5 }, 8 * tile * 4), (2, 2 * 8 * (n / 2) * 4)] {
             let want = if optin > 0 { want.min(optin as usize) } else { want };
             let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             // SAFETY: the function handle belongs to this live module and the context is current (caller holds

@@ -88,7 +88,7 @@ impl<'loan, 'buffers> MtpOriginalMixed<'loan, 'buffers> {
         rows: usize,
     ) -> Result<Self> {
         rows_range(first, rows, 8)?;
-        checked(c, mixed, rows * 2560 * 4)?;
+        checked(c, mixed, rows * c.serving().draft_shape().n * 4)?;
         Ok(Self { mixed, first, rows })
     }
     pub fn rows(&self) -> usize {
@@ -100,7 +100,7 @@ impl<'loan, 'buffers> MtpOriginalMixed<'loan, 'buffers> {
 }
 impl<'loan, 'buffers> MtpOriginalQuery<'loan, 'buffers> {
     pub(crate) fn from_completed_native(c: &Context<'_>, query: &'loan DeviceBuffer<'buffers>) -> Result<Self> {
-        checked(c, query, 6144 * 4)?;
+        checked(c, query, c.serving().draft_shape().attention_width() * 4)?;
         Ok(Self { query })
     }
 }
@@ -135,9 +135,10 @@ impl CompletedMtpAttention<'_, '_, '_> {
     }
     pub fn into_values(self) -> Result<Box<[f32]>> {
         self.owner.validate()?;
-        let bytes = self.owner.buffer(11)?.copy_to_owned(6144 * 4)?;
+        let width = self.owner.context.serving().draft_shape().attention_width();
+        let bytes = self.owner.buffer(11)?.copy_to_owned(width * 4)?;
         let mut out = Vec::new();
-        out.try_reserve_exact(6144).map_err(|_| Error::HostAllocation)?;
+        out.try_reserve_exact(width).map_err(|_| Error::HostAllocation)?;
         for x in bytes.chunks_exact(4) {
             out.push(f32::from_le_bytes(x.try_into().map_err(|_| Error::InvalidSize)?));
         }

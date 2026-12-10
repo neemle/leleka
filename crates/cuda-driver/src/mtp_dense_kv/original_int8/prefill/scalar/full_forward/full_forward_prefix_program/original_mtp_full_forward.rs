@@ -9,6 +9,8 @@ use super::{
     validate_scalar_prefix,
 };
 
+use super::super::{DraftShape, POS_ROW_BYTES, role_extents};
+
 mod prefix_parts;
 mod prefix_rows;
 

@@ -4,7 +4,7 @@
 use super::{
     Error, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8, OriginalDeviceResidual, OriginalMtpPrefillAction,
     OriginalMtpPrefillActions, OriginalMtpPrefillPlan, OriginalMtpPrefillSync, OriginalMtpResumePlan, PUBLIC_HEADS,
-    PUBLIC_RECORD_WORDS, PUBLIC_RESIDUAL_BYTES, Result,
+    PUBLIC_RECORD_WORDS, Result,
 };
 
 impl<'source, 'arena, 'loan, 'ctx> OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx> {
@@ -99,7 +99,7 @@ impl OriginalMtpPrefillActions<'_, '_, '_, '_, '_> {
             1 => A::CopyTokens { source_word: row, words: t },
             2 => A::CopySteps { source_word: n + 4 * row, words: 4 * t },
             3 => A::CopyPositions { source_word: 5 * n + PUBLIC_HEADS * row, words: PUBLIC_HEADS * t },
-            4 => A::CopyResidual { source_byte: row * PUBLIC_RESIDUAL_BYTES, bytes: t * PUBLIC_RESIDUAL_BYTES },
+            4 => self.residual_copy(row, t),
             _ => A::Launch { rows: t, device_inputs: true },
         }
     }
@@ -108,10 +108,14 @@ impl OriginalMtpPrefillActions<'_, '_, '_, '_, '_> {
         match self.stage {
             0 => A::Capture { rows: t, device_inputs: false },
             1 => A::WriteMappedRecords { row, rows: t },
-            2 => A::CopyResidual { source_byte: row * PUBLIC_RESIDUAL_BYTES, bytes: t * PUBLIC_RESIDUAL_BYTES },
+            2 => self.residual_copy(row, t),
             3 => A::Launch { rows: t, device_inputs: false },
             _ => A::Synchronize,
         }
+    }
+    fn residual_copy(&self, row: usize, t: usize) -> OriginalMtpPrefillAction {
+        let row_bytes = self.plan.row_bytes;
+        OriginalMtpPrefillAction::CopyResidual { source_byte: row * row_bytes, bytes: t * row_bytes }
     }
 }
 

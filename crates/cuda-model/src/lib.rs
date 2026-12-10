@@ -37,5 +37,6 @@ mod shapes;
 
 pub use bringup_trace::{bringup_trace_enabled, driver_errors_traced};
 pub use error::{Error, Result};
+pub use leleka_model_profile::{DraftKind, DraftShape, DraftTensor};
 pub use projection::{DenseFormat, ProjectionKind, ProjectionSpec, RoutedFormat};
 pub use shapes::{Bf16ProjectionShape, Q5KProjectionShape, Q6KProjectionShape};

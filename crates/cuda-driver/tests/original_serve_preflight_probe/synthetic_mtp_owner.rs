@@ -212,6 +212,7 @@ fn retain_full_weights<'ctx>(
 fn load_plan(context: &Context<'_>, shape: &MtpShape) -> Option<(OriginalMtpLoadPlan, bool)> {
     let capture = OriginalMtpCapture {
         device: context.device_ordinal(),
+        shape: leleka_cuda_driver::DraftShape::FLASH_NEXT,
         n_expert: 512,
         top_k: 10,
         max_cells: env_usize("PROBE_CELLS", 262_144) as u64,

@@ -4,7 +4,7 @@
 
 use super::{
     Cell, Context, Dense, Error, ModelBinding, MoeWeightCache, MtpDenseShare, MtpKind, MtpRole, Rc, Result,
-    RetainedDense, RetainedOriginalMtpWeights, WeightSource, binding_error, driver_error, pinned_dense_bytes,
+    RetainedDense, RetainedOriginalMtpWeights, WeightSource, binding_error, driver_error,
 };
 
 /// Two copies of a dense role may be merged only when kind, shape, length and every byte agree.
@@ -109,7 +109,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         let dense = self.retain_dense_roles(binding, context, roles)?;
         let experts = Rc::clone(self.bank.as_ref().ok_or(Error::IdentityMismatch)?);
-        if experts.len() != 707_788_800 {
+        if experts.len() as u64 != pack.expert_file_bytes() {
             return Err(Error::InvalidDimension);
         }
         Ok(RetainedOriginalMtpWeights {
@@ -118,7 +118,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             dense,
             experts,
             source: WeightSource::Pinned,
-            dense_file_bytes: pinned_dense_bytes(),
+            dense_file_bytes: pack.dense_file_bytes(),
             loaded_bytes: 0,
             extras: Vec::new(),
         })

@@ -1,12 +1,12 @@
 //! Small command builders of the draft step tail: finiteness and Q8 flag checks, input quantization, the
 //! quantized and float matrix-vector launches, and the fused MLP GR kernel launch with its 114 by-value words.
 
-use crate::native_head_dispatch::head_dispatch;
 use super::{
     Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape, NativeHeadDispatch,
-    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, Result, TAIL_FLAGS, fixed_entry,
-    mmvf_block, push,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, Result, TAIL_FLAGS, fixed_entry, mmvf_block,
+    push,
 };
+use crate::native_head_dispatch::head_dispatch;
 
 impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn finite_tail(&self, v: &mut Vec<FullCommand>, x: u64, n: usize, slot: usize) -> Result<()> {
@@ -80,7 +80,8 @@ impl OriginalMtpFullForward<'_> {
     fn mlp_gr_words(&self, p: &ForwardPrefix<'_, '_>, bo: u64) -> Result<Box<[u64; 114]>> {
         let wa = |i: usize| self.gr_weight(i);
         let s = p.scalar;
-        let xn = s.address(7, s.max_t * 40960)?;
+        let shape = self.shape();
+        let xn = s.address(7, s.max_t * 4 * shape.hc_width())?;
         let mut words = Box::new([0u64; 114]);
         let a = &mut words[..14];
         a[0] = p.r;
@@ -93,8 +94,8 @@ impl OriginalMtpFullForward<'_> {
         a[7] = wa(5)?;
         a[8] = wa(6)?;
         a[9] = u64::from(1e-6f32.to_bits());
-        a[10] = s.address(8, s.max_t * 1280)?;
-        a[11] = s.address(9, s.max_t * 16)?;
+        a[10] = s.address(8, s.max_t * 4 * shape.hc_lr)?;
+        a[11] = s.address(9, s.max_t * 4 * shape.hc)?;
         a[12] = self.inner.address(20)?;
         a[13] = p.mixed;
         words[112] = xn;
@@ -112,30 +113,32 @@ impl OriginalMtpFullForward<'_> {
         let args = self.mlp_gr_words(p, bo)?;
         // Actual same GR module as prefix, stable by-value arguments. ForwardProgram
         // carries this separate scalar-module command (no reloaded module/math).
-
         let make = || F::GrMulti(args.clone());
         let is_plain = policy.gr == OriginalMtpGrVariant::Plain;
-        let first_shape = LaunchShape::new([1, if is_plain { 1 } else { 4 }, 1], [256, 1, 1], 0);
+        let first_shape = LaunchShape::new([1, if is_plain { 1 } else { self.shape().hc as u32 }, 1], [256, 1, 1], 0);
         push(v, 17, if is_plain { 0 } else { 1 }, first_shape, vec![make()])?;
-        let bytes = if policy.gr == OriginalMtpGrVariant::Staged { 10240 } else { s.plain_tile * 4 };
-        if s.shared_limit < bytes {
+        let bytes = self.mlp_gr_shared_bytes(policy.gr, (s.plain_tile, s.shared_limit))?;
+        let x = self.extents();
+        let entry = second_mlp_entry(policy.gr, (s.plain_tile, self.shape().n / 2));
+        let down = LaunchShape::new([x.mlp_gr_down_blocks as u32, 1, 1], [256, 1, 1], bytes as u32);
+        push(v, 17, entry, down, vec![make()])?;
+        push(v, 17, 3, LaunchShape::new([x.mlp_gr_up_blocks as u32, 1, 1], [256, 1, 1], 0), vec![make()])
+    }
+    /// Dynamic shared bytes of the second MLP GR kernel, which must fit the device limit.
+    fn mlp_gr_shared_bytes(&self, gr: OriginalMtpGrVariant, (plain_tile, limit): (usize, usize)) -> Result<usize> {
+        let bytes =
+            if gr == OriginalMtpGrVariant::Staged { self.extents().mlp_gr_staged_shared_bytes } else { plain_tile * 4 };
+        if limit < bytes {
             return Err(Error::InvalidProjectionShape);
         }
-        push(
-            v,
-            17,
-            second_mlp_entry(policy.gr, s.plain_tile),
-            LaunchShape::new([41, 1, 1], [256, 1, 1], bytes as u32),
-            vec![make()],
-        )?;
-        push(v, 17, 3, LaunchShape::new([160, 1, 1], [256, 1, 1], 0), vec![make()])
+        Ok(bytes)
     }
 }
-/// The second fused MLP GR entry: the staged tile, else the 1280- or 2560-wide plain tile.
-fn second_mlp_entry(gr: OriginalMtpGrVariant, plain_tile: usize) -> usize {
+/// The second fused MLP GR entry: the staged tile, else the half- or whole-width plain tile.
+fn second_mlp_entry(gr: OriginalMtpGrVariant, (plain_tile, half): (usize, usize)) -> usize {
     if gr == OriginalMtpGrVariant::Staged {
         2
-    } else if plain_tile == 1280 {
+    } else if plain_tile == half {
         4
     } else {
         5

@@ -1,41 +1,54 @@
 //! The reads of the MTP weights: dense rows, expert rows and the binding identity check.
 
 use super::{
-    BindingIdentity, DENSE_BYTES, DESCRIPTORS, EXPERT_BLOB, EXPERT_BYTES, FILE_PINS, INDEX_BYTES, InputBindingError,
-    InputResult, MAX_ROWS, ModelBinding, MtpExpertRef, MtpIndex, MtpKind, MtpRole, MtpRows, MtpWeights, Path, backing,
-    descriptor, read_exact_range, read_expert_rows, row_range, validate_numeric,
+    BindingIdentity, InputBindingError, InputResult, MAX_ROWS, ModelBinding, MtpExpertRef, MtpIndex, MtpKind, MtpRole,
+    MtpRows, MtpWeights, Path, backing, dense_of, pack_of, read_exact_range, read_expert_rows, row_range,
+    rt_dense_roles, validate_numeric,
 };
 
 impl MtpWeights {
-    /// Operator-only fixed profile. The copy owns an unnamed read-only inode for
-    /// its full lifetime. This trusted-owner contract is not an OS/root seal.
+    /// Operator-only fixed profile: the pinned pack of the model the binding serves. The copy owns an unnamed
+    /// read-only inode for its full lifetime. This trusted-owner contract is not an OS/root seal.
     pub(crate) fn load_pinned(binding: &ModelBinding, source: &Path, owner_root: &Path) -> InputResult<Self> {
+        let pack = pack_of(binding.serving().draft_shape())?;
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
-            let mut index = backing::freeze_file(source, owner_root, FILE_PINS[0])?;
-            let text = read_exact_range(&index, 0, INDEX_BYTES as usize)?;
-            MtpIndex::inspect(&text)?;
+            let mut index = backing::freeze_file(source, owner_root, pack.files[0])?;
+            let text = read_exact_range(&index, 0, pack.index_bytes() as usize)?;
+            MtpIndex::inspect(pack, &text)?;
             // Do not publish any owner until every consumed file verifies.
-            let dense = backing::freeze_file(source, owner_root, FILE_PINS[1])?;
-            let experts = backing::freeze_file(source, owner_root, FILE_PINS[2])?;
+            let dense = backing::freeze_file(source, owner_root, pack.files[1])?;
+            let experts = backing::freeze_file(source, owner_root, pack.files[2])?;
             // Keep the exact verified index FD, not a reopened path.
             use std::io::{Seek, SeekFrom};
             index.seek(SeekFrom::Start(0)).map_err(|_| InputBindingError::Read)?;
-            Ok(Self { identity: binding.identity(), _index: index, dense, experts })
+            Ok(Self { identity: binding.identity(), pack, _index: index, dense, experts })
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            let _ = (binding, source, owner_root);
+            let _ = (binding, source, owner_root, pack);
             Err(InputBindingError::UnsupportedKind)
         }
+    }
+    /// The SHA-256 digests that name this pack.
+    pub(crate) fn pack_digests(&self) -> [&'static str; 3] {
+        self.pack.files.map(|(_, _, digest)| digest)
+    }
+    /// `dense.bin` length of the pinned pack.
+    pub(crate) fn dense_file_bytes(&self) -> u64 {
+        self.pack.dense_bytes()
+    }
+    /// `experts.bin` length of the pinned pack.
+    pub(crate) fn expert_file_bytes(&self) -> u64 {
+        self.pack.expert_bytes()
     }
     pub(crate) fn validate_binding(&self, binding: &ModelBinding) -> InputResult<()> {
         validate_identity(&self.identity, &binding.identity())
     }
     pub(crate) fn validate_sources(&self, binding: &ModelBinding) -> InputResult<()> {
         self.validate_binding(binding)?;
-        if self.dense.metadata().map_err(|_| InputBindingError::Read)?.len() != DENSE_BYTES
-            || self.experts.metadata().map_err(|_| InputBindingError::Read)?.len() != EXPERT_BYTES
+        if self.dense.metadata().map_err(|_| InputBindingError::Read)?.len() != self.pack.dense_bytes()
+            || self.experts.metadata().map_err(|_| InputBindingError::Read)?.len() != self.pack.expert_bytes()
         {
             return Err(InputBindingError::Read);
         }
@@ -43,20 +56,11 @@ impl MtpWeights {
     }
     pub(crate) fn dense_roles(&self, binding: &ModelBinding) -> InputResult<Vec<MtpRole>> {
         self.validate_sources(binding)?;
-        let mut roles = Vec::new();
-        roles.try_reserve_exact(29).map_err(|_| InputBindingError::Allocation)?;
-        for d in DESCRIPTORS {
-            if d.dense.is_some()
-                && !matches!(d.role, MtpRole::IndexProjection | MtpRole::IndexKeyNorm | MtpRole::IndexQueryNorm)
-            {
-                roles.push(d.role);
-            }
-        }
-        Ok(roles)
+        Ok(rt_dense_roles())
     }
     pub(crate) fn dense_complete(&self, binding: &ModelBinding, role: MtpRole) -> InputResult<MtpRows> {
         self.validate_sources(binding)?;
-        let d = descriptor(role).dense.ok_or(InputBindingError::UnsupportedKind)?;
+        let d = dense_of(self.pack, role).ok_or(InputBindingError::UnsupportedKind)?;
         let size = usize::try_from(d.bytes).map_err(|_| InputBindingError::Range)?;
         let mut data = Vec::new();
         data.try_reserve_exact(size).map_err(|_| InputBindingError::Allocation)?;
@@ -76,12 +80,12 @@ impl MtpWeights {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn expert_bank(&self, binding: &ModelBinding) -> InputResult<Vec<u8>> {
         self.validate_sources(binding)?;
-        let size = usize::try_from(EXPERT_BYTES).map_err(|_| InputBindingError::Range)?;
+        let size = usize::try_from(self.pack.expert_bytes()).map_err(|_| InputBindingError::Range)?;
         let mut data = Vec::new();
         data.try_reserve_exact(size).map_err(|_| InputBindingError::Allocation)?;
         data.resize(size, 0);
         self.read_expert_chunks(&mut data)?;
-        check_expert_scales(&data)?;
+        check_expert_scales(&data, self.pack.shape.expert_blob_bytes(), self.pack.shape.expert_scales_at())?;
         self.validate_sources(binding)?;
         Ok(data)
     }
@@ -111,7 +115,7 @@ impl MtpWeights {
     }
     pub(crate) fn dense_shape(&self, binding: &ModelBinding, role: MtpRole) -> InputResult<(MtpKind, usize, usize)> {
         self.validate_binding(binding)?;
-        let d = descriptor(role).dense.ok_or(InputBindingError::UnsupportedKind)?;
+        let d = dense_of(self.pack, role).ok_or(InputBindingError::UnsupportedKind)?;
         Ok((d.kind, d.rows, d.columns))
     }
     pub(crate) fn dense_rows(
@@ -122,7 +126,7 @@ impl MtpWeights {
         count: usize,
     ) -> InputResult<MtpRows> {
         self.validate_binding(binding)?;
-        let d = descriptor(role).dense.ok_or(InputBindingError::UnsupportedKind)?;
+        let d = dense_of(self.pack, role).ok_or(InputBindingError::UnsupportedKind)?;
         let row = dense_row_bytes(d.kind, d.columns)?;
         let (relative, bytes) = row_range(d.rows, row, first, count)?;
         let offset = d.offset.checked_add(relative).ok_or(InputBindingError::Range)?;
@@ -138,18 +142,19 @@ impl MtpWeights {
         count: usize,
     ) -> InputResult<MtpRows> {
         self.validate_binding(binding)?;
-        read_expert_rows(&self.experts, which.expert, which.matrix, first, count)
+        read_expert_rows(&self.experts, &self.pack.shape, which, first, count)
     }
 }
 pub(super) fn validate_identity(expected: &BindingIdentity, actual: &BindingIdentity) -> InputResult<()> {
     if expected.matches(actual) { Ok(()) } else { Err(InputBindingError::Metadata) }
 }
+/// Every blob's scale plane, from `scales_at` to its end, must hold finite halves.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn check_expert_scales(data: &[u8]) -> InputResult<()> {
-    for blob in data.as_chunks::<{ EXPERT_BLOB as usize }>().0 {
+fn check_expert_scales(data: &[u8], blob_bytes: usize, scales_at: usize) -> InputResult<()> {
+    for blob in data.chunks_exact(blob_bytes) {
         // These are all original used weight scales; the Q8 activation
         // half header (which may legitimately overflow) is not this bank.
-        if blob[1_228_800..].as_chunks::<2>().0.iter().any(|v| u16::from_le_bytes(*v) & 0x7c00 == 0x7c00) {
+        if blob[scales_at..].as_chunks::<2>().0.iter().any(|v| u16::from_le_bytes(*v) & 0x7c00 == 0x7c00) {
             return Err(InputBindingError::NonFinite);
         }
     }

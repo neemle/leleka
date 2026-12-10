@@ -4,7 +4,7 @@
 use super::{
     BindingError, BindingIdentity, BoundLayer, GlobalRole, InputBindingError, InputConstants, InputResult,
     ModelBinding, MtpWeights, Qwen4ExpArtifact, RefCell, ServedArtifact, ServingContext, TensorRole, VOCABULARY,
-    bind_layers, decode, mtp, validate_ple_descriptor,
+    bind_layers, decode, validate_ple_descriptor,
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 
@@ -146,8 +146,7 @@ impl ModelBinding {
     }
 
     pub(crate) fn mtp_pack_identity(&self) -> InputResult<[&'static str; 3]> {
-        self.mtp_weights()?;
-        Ok(mtp::pack_identity())
+        Ok(self.mtp_weights()?.pack_digests())
     }
 
     /// Both providers are fully admitted before publishing this fresh binding.

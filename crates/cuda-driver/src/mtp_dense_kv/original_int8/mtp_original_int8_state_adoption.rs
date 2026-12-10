@@ -2,7 +2,7 @@
 //! the extra pools, and exposes host addresses and encoded pages; Drop of MtpOriginalInt8 lives here too.
 
 use super::{
-    ATTN_ENTRIES, Context, DeviceBuffer, Error, HOST_OFFSETS, HOST_RUNS, KV_ENTRIES, MappedOwner, Module,
+    ATTN_ENTRIES, Context, DeviceBuffer, DraftShape, Error, HOST_OFFSETS, HOST_RUNS, KV_ENTRIES, MappedOwner, Module,
     MtpOriginalInt8, PAGE_BYTES, RESERVE, Rc, Result, TAIL_ENTRIES, combine, layout, ring_state,
 };
 
@@ -33,7 +33,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         spans: [(usize, usize); 7],
         prepared: ring_state::PreparedState<'ctx>,
     ) -> Result<Self> {
-        let (slots, sizes) = layout(max_t)?;
+        let (slots, sizes) = layout(max_t, &c.serving().draft_shape())?;
         if c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -164,8 +164,12 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         Ok(())
     }
     /// State+retained diagnostic owners only; main bank is counted by paired layout.
-    pub fn planned_original_state_device_bytes(max_t: usize, fully_resident: bool) -> Result<usize> {
-        let (_, sizes) = layout(max_t)?;
+    pub fn planned_original_state_device_bytes(
+        max_t: usize,
+        fully_resident: bool,
+        shape: &DraftShape,
+    ) -> Result<usize> {
+        let (_, sizes) = layout(max_t, shape)?;
         sizes
             .into_iter()
             .enumerate()

@@ -4,8 +4,8 @@
 use super::{
     Arg, BufferHandle, DeviceBuffer, DraftKvPolicy, Error, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,
     MtpOriginalInt8, OriginalMtpEmbedding, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpNativeGather,
-    OriginalMtpRetainedPrefix, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PrefixEmbedding, ProjectionBuffers,
-    Rc, Result, ScalarCommand, checked, validate_scalar_prefix,
+    OriginalMtpRetainedPrefix, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, POS_ROW_BYTES, PrefixEmbedding,
+    ProjectionBuffers, Rc, Result, ScalarCommand, checked, role_extents, validate_scalar_prefix,
 };
 
 /// Device addresses of the scratch regions and step records that one prefix build touches.
@@ -22,20 +22,6 @@ pub(super) struct PrefixAddrs {
     pub(super) step: u64,
     pub(super) pos: u64,
 }
-
-const PREFIX_WEIGHT_EXTENTS: [usize; 11] = [
-    10240,
-    2560 * 80 * 34,
-    40960,
-    2560 * 80 * 34,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-    512 * 80 * 34,
-    512 * 80 * 34,
-    1024,
-    4 * 10240 * 2,
-];
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
     pub(super) fn prefix_preflight(
@@ -66,8 +52,9 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         ring.validate_original_main(scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?)?;
         let eh = scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         let mut wh = [eh; 11];
+        let extents = role_extents(&scalar.shape);
         for i in 0..11 {
-            checked(scalar.context, wr[i], PREFIX_WEIGHT_EXTENTS[i])?;
+            checked(scalar.context, wr[i], extents[i])?;
             wh[i] = wr[i].handle.ok_or(Error::ContextPoisoned)?;
         }
         Ok(wh)
@@ -195,21 +182,22 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     ) -> Result<PrefixAddrs> {
         let [rin, emb, en, e2, hn, h2, r, mixed, tok] = Self::prefix_scalar_addresses(scalar, t)?;
         let step = self.inner.address(31)? + (step_row * 16) as u64;
-        let pos = self.inner.address(32)? + (step_row * 96) as u64;
+        let pos = self.inner.address(32)? + (step_row * POS_ROW_BYTES) as u64;
         Ok(PrefixAddrs { rin, emb, en, e2, hn, h2, r, mixed, tok, step, pos })
     }
 
     /// `[rin, emb, en, e2, hn, h2, r, mixed, tok]` scratch addresses of the scalar owner.
     fn prefix_scalar_addresses(scalar: &OriginalMtpScalarPrefill<'ctx>, t: usize) -> Result<[u64; 9]> {
+        let (n4, hw4) = (4 * scalar.shape.n, 4 * scalar.shape.hc_width());
         Ok([
-            scalar.address(0, t * 40960)?,
-            scalar.address(2, t * 10240)?,
-            scalar.address(3, t * 10240)?,
-            scalar.address(4, t * 10240)?,
-            scalar.address(5, t * 40960)?,
-            scalar.address(6, t * 40960)?,
-            scalar.address(1, t * 40960)?,
-            scalar.address(11, t * 10240)?,
+            scalar.address(0, t * hw4)?,
+            scalar.address(2, t * n4)?,
+            scalar.address(3, t * n4)?,
+            scalar.address(4, t * n4)?,
+            scalar.address(5, t * hw4)?,
+            scalar.address(6, t * hw4)?,
+            scalar.address(1, t * hw4)?,
+            scalar.address(11, t * n4)?,
             scalar.address(12, t * 4)?,
         ])
     }
@@ -252,7 +240,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             native_embedding = Some(e.gather_plan(
                 scalar.context,
                 h.checked_subspan(scratch.bytes, scalar.layout.offsets[12], t * 4)?,
-                h.checked_subspan(scratch.bytes, scalar.layout.offsets[2], t * 10240)?,
+                h.checked_subspan(scratch.bytes, scalar.layout.offsets[2], t * 4 * scalar.shape.n)?,
                 t,
             )?);
         }
@@ -283,19 +271,16 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         wh: &[BufferHandle; 11],
         t: usize,
     ) -> Result<u64> {
-        scalar.finite(cmds, a.emb, t * 2560, 0)?;
-        Self::prefix_rms_norm(cmds, t, (a.emb, wh[0].qwen_address(), a.en), 2560)?;
-        scalar.finite(cmds, a.en, t * 2560, 1)?;
-        let q = scalar.address(15, 8 * 80 * 36)?;
-        OriginalMtpScalarPrefill::quant(cmds, a.en, q, t)?;
+        let n = scalar.shape.n;
+        scalar.finite(cmds, a.emb, t * n, 0)?;
+        Self::prefix_rms_norm(cmds, t, (a.emb, wh[0].qwen_address(), a.en), n as i32)?;
+        scalar.finite(cmds, a.en, t * n, 1)?;
+        let q = scalar.address(15, 8 * (n / 32) * 36)?;
+        OriginalMtpScalarPrefill::quant(cmds, a.en, q, (t, n))?;
         scalar.q8_guard(cmds, q, t, 2)?;
-        OriginalMtpScalarPrefill::project(
-            cmds,
-            ProjectionBuffers { weight: wh[1].qwen_address(), quantised: q, output: a.e2 },
-            t,
-            2560,
-        )?;
-        scalar.finite(cmds, a.e2, t * 2560, 2)?;
+        let weights = ProjectionBuffers { weight: wh[1].qwen_address(), quantised: q, output: a.e2 };
+        OriginalMtpScalarPrefill::project(cmds, weights, &scalar.shape, (t, n))?;
+        scalar.finite(cmds, a.e2, t * n, 2)?;
         Ok(q)
     }
 
@@ -307,20 +292,18 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         wh: &[BufferHandle; 11],
         (q, t): (u64, usize),
     ) -> Result<()> {
-        Self::prefix_rms_norm(cmds, t, (a.rin, wh[2].qwen_address(), a.hn), 10240)?;
-        scalar.finite(cmds, a.hn, t * 10240, 3)?;
-        for hc in (0..t * 4).step_by(8) {
-            let cols = 8.min(t * 4 - hc);
-            OriginalMtpScalarPrefill::quant(cmds, a.hn + (hc * 10240) as u64, q, cols)?;
+        let (n, hw, hc_count) = (scalar.shape.n, scalar.shape.hc_width(), scalar.shape.hc);
+        Self::prefix_rms_norm(cmds, t, (a.rin, wh[2].qwen_address(), a.hn), hw as i32)?;
+        scalar.finite(cmds, a.hn, t * hw, 3)?;
+        for hc in (0..t * hc_count).step_by(8) {
+            let cols = 8.min(t * hc_count - hc);
+            OriginalMtpScalarPrefill::quant(cmds, a.hn + (hc * n * 4) as u64, q, (cols, n))?;
             scalar.q8_guard(cmds, q, cols, 4)?;
-            OriginalMtpScalarPrefill::project(
-                cmds,
-                ProjectionBuffers { weight: wh[3].qwen_address(), quantised: q, output: a.h2 + (hc * 10240) as u64 },
-                cols,
-                2560,
-            )?;
+            let output = a.h2 + (hc * n * 4) as u64;
+            let weights = ProjectionBuffers { weight: wh[3].qwen_address(), quantised: q, output };
+            OriginalMtpScalarPrefill::project(cmds, weights, &scalar.shape, (cols, n))?;
         }
-        scalar.finite(cmds, a.h2, t * 10240, 4)?;
+        scalar.finite(cmds, a.h2, t * hw, 4)?;
         Ok(())
     }
 
@@ -332,14 +315,15 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         wh: &[BufferHandle; 11],
         (t, policy): (usize, &OriginalMtpScalarPolicy),
     ) -> Result<()> {
+        let (n, hw, hc) = (scalar.shape.n, scalar.shape.hc_width(), scalar.shape.hc);
         OriginalMtpScalarPrefill::kernel(
             cmds,
             0,
             4,
-            LaunchShape::new([40, t as u32, 1], [256, 1, 1], 0),
-            vec![Arg::U64(a.h2), Arg::U64(a.e2), Arg::U64(a.r), Arg::I64(2560), Arg::I32(4)],
+            LaunchShape::new([(hw / 256) as u32, t as u32, 1], [256, 1, 1], 0),
+            vec![Arg::U64(a.h2), Arg::U64(a.e2), Arg::U64(a.r), Arg::I64(n as i64), Arg::I32(hc as i32)],
         )?;
-        scalar.finite(cmds, a.r, t * 10240, 5)?;
+        scalar.finite(cmds, a.r, t * hw, 5)?;
         scalar.gr(cmds, t, wh, policy)?;
         Self::prefix_gr_guards(scalar, cmds, a.mixed, t)
     }
@@ -351,11 +335,12 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         mixed: u64,
         t: usize,
     ) -> Result<()> {
-        scalar.finite(cmds, scalar.address(9, t * 16)?, t * 4, 6)?;
-        scalar.finite(cmds, scalar.address(7, t * 40960)?, t * 10240, 6)?;
-        scalar.finite(cmds, scalar.address(8, t * 1280)?, t * 320, 7)?;
-        scalar.finite(cmds, scalar.address(10, t * 16)?, t * 4, 7)?;
-        scalar.finite(cmds, mixed, t * 2560, 8)
+        let (n, hw, lr, hc) = (scalar.shape.n, scalar.shape.hc_width(), scalar.shape.hc_lr, scalar.shape.hc);
+        scalar.finite(cmds, scalar.address(9, t * 4 * hc)?, t * hc, 6)?;
+        scalar.finite(cmds, scalar.address(7, t * 4 * hw)?, t * hw, 6)?;
+        scalar.finite(cmds, scalar.address(8, t * 4 * lr)?, t * lr, 7)?;
+        scalar.finite(cmds, scalar.address(10, t * 4 * hc)?, t * hc, 7)?;
+        scalar.finite(cmds, mixed, t * n, 8)
     }
 
     /// K and V projections of the mixed state into the current KV cells; returns `(k, v)` addresses.
@@ -366,23 +351,16 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         a: &PrefixAddrs,
         (wh, q, t): (&[BufferHandle; 11], u64, usize),
     ) -> Result<(u64, u64)> {
-        OriginalMtpScalarPrefill::quant(cmds, a.mixed, q, t)?;
+        let (n, kv) = (scalar.shape.n, scalar.shape.kv_width());
+        OriginalMtpScalarPrefill::quant(cmds, a.mixed, q, (t, n))?;
         scalar.q8_guard(cmds, q, t, 9)?;
         let (kc, vc) = scalar.current_kv(ring)?;
-        OriginalMtpScalarPrefill::project(
-            cmds,
-            ProjectionBuffers { weight: wh[7].qwen_address(), quantised: q, output: kc },
-            t,
-            512,
-        )?;
-        scalar.finite(cmds, kc, t * 512, 10)?;
-        OriginalMtpScalarPrefill::project(
-            cmds,
-            ProjectionBuffers { weight: wh[8].qwen_address(), quantised: q, output: vc },
-            t,
-            512,
-        )?;
-        scalar.finite(cmds, vc, t * 512, 11)?;
+        let key = ProjectionBuffers { weight: wh[7].qwen_address(), quantised: q, output: kc };
+        OriginalMtpScalarPrefill::project(cmds, key, &scalar.shape, (t, kv))?;
+        scalar.finite(cmds, kc, t * kv, 10)?;
+        let value = ProjectionBuffers { weight: wh[8].qwen_address(), quantised: q, output: vc };
+        OriginalMtpScalarPrefill::project(cmds, value, &scalar.shape, (t, kv))?;
+        scalar.finite(cmds, vc, t * kv, 11)?;
         Ok((kc, vc))
     }
 }

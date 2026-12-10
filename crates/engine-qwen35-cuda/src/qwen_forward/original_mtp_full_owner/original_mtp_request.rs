@@ -66,6 +66,7 @@ pub(super) fn capture_of(
     OriginalMtpCapture {
         // `cudaGetDevice` at load, `g.n_expert`, `ss.k`, `max_cells` of the primary QSA state.
         device: context.device_ordinal(),
+        shape: binding.serving().draft_shape(),
         n_expert: u64::from(binding.expert_count()),
         top_k: u64::from(binding.expert_used_count()),
         max_cells: u64::from(binding.input_constants().context_length()),

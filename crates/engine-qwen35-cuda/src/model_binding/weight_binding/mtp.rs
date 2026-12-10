@@ -22,9 +22,7 @@ mod backing;
 mod tests;
 
 mod pack_identity;
-use pack_identity::descriptor;
-pub(super) use pack_identity::pack_identity;
-pub(crate) use pack_identity::pinned_dense_bytes;
+use pack_identity::dense_of;
 pub(crate) use pack_identity::rt_dense_name;
 pub(crate) use pack_identity::rt_dense_roles;
 pub(crate) use pack_identity::rt_dense_shape;
@@ -49,14 +47,15 @@ pub(crate) use pack_vocabulary::MtpRole;
 mod tensor_table;
 use tensor_table::DESCRIPTORS;
 mod pack_pins;
-use pack_pins::DENSE_BYTES;
-use pack_pins::EXPERT_BLOB;
-use pack_pins::EXPERT_BYTES;
-use pack_pins::FILE_PINS;
-use pack_pins::INDEX_BYTES;
+#[cfg(test)]
+use pack_pins::FLASH_NEXT_PACK;
 use pack_pins::INDEX_LIMIT;
 use pack_pins::MAX_READ;
 use pack_pins::MAX_ROWS;
 use pack_pins::MtpIndex;
+use pack_pins::MtpPack;
 pub(crate) use pack_pins::MtpRows;
 pub(crate) use pack_pins::MtpWeights;
+#[cfg(test)]
+use pack_pins::QWEN4_35B_PACK;
+use pack_pins::pack_of;

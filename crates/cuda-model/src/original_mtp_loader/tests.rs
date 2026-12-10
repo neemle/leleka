@@ -17,6 +17,7 @@ fn kv() -> OriginalMtpKvStartup {
 fn capture() -> OriginalMtpCapture {
     OriginalMtpCapture {
         device: 0,
+        shape: DraftShape::FLASH_NEXT,
         n_expert: 512,
         top_k: 10,
         max_cells: 262_144,
@@ -108,7 +109,8 @@ fn captures_outside_the_closed_profile_are_refused_with_a_reason() {
 
 #[test]
 fn bank_plan_counts_expert_chunks_like_the_original_loop() {
-    let plan = WeightBankPlan::new(116_099_072, 512).unwrap();
+    let flash = DraftShape::FLASH_NEXT;
+    let plan = WeightBankPlan::new(116_099_072, 512, &flash).unwrap();
     assert_eq!(plan.expert_device_bytes, 707_788_800);
     assert_eq!(plan.device_bytes, 823_887_872);
     assert_eq!(plan.expert_host_peak, 64 << 20);
@@ -118,9 +120,18 @@ fn bank_plan_counts_expert_chunks_like_the_original_loop() {
     assert_eq!(reads[10].bytes, 707_788_800 - 10 * (64 << 20));
     assert_eq!(reads.iter().map(|r| r.bytes).sum::<u64>(), 707_788_800);
     assert!(reads.windows(2).all(|w| w[0].offset + w[0].bytes == w[1].offset));
-    assert_eq!(WeightBankPlan::new(1, 0).unwrap().expert_reads().count(), 0);
-    assert_eq!(WeightBankPlan::new(u64::MAX, 1).unwrap_err(), LoaderError::Overflow);
-    assert_eq!(WeightBankPlan::new(0, u64::MAX).unwrap_err(), LoaderError::Overflow);
+    assert_eq!(WeightBankPlan::new(1, 0, &flash).unwrap().expert_reads().count(), 0);
+    assert_eq!(WeightBankPlan::new(u64::MAX, 1, &flash).unwrap_err(), LoaderError::Overflow);
+    assert_eq!(WeightBankPlan::new(0, u64::MAX, &flash).unwrap_err(), LoaderError::Overflow);
+}
+
+#[test]
+fn the_qwen4_draft_shape_plans_its_own_bank_and_staging() {
+    let shape = DraftShape::QWEN4_35B;
+    let capture = OriginalMtpCapture { shape, n_expert: 256, top_k: 8, ..capture() };
+    let plan = OriginalMtpLoadPlan::new(capture, 67_713_024).unwrap();
+    assert_eq!(plan.weight_bank().expert_device_bytes, 226_492_416);
+    assert_eq!(plan.staging()[2], 4 * 16 * 8 + 64);
 }
 
 #[test]

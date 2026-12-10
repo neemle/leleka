@@ -3,11 +3,11 @@
 
 use super::{
     A, Args, BufferHandle, Cmd, CompletedDraftKv, Context, DeviceBuffer, DraftKvFallback, DraftKvOutcome,
-    DraftKvPolicy, DraftKvSources, ENTRIES, EmbeddingKind, Error, FLAG_WORDS, HOST_OFFSETS, HOST_RUNS,
+    DraftKvPolicy, DraftKvSources, DraftShape, ENTRIES, EmbeddingKind, Error, FLAG_WORDS, HOST_OFFSETS, HOST_RUNS,
     MTP_ORIGINAL_MAX_CELLS, Mod, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalDeviceResidual,
     OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, OriginalPromptRows, OriginalPromptSpan,
     PAGE_BYTES, Page, Pages, PrefillGeometry, PrefillRows, RESERVE_BYTES, Rc, RecordRun, Region, Result, Snapshot,
-    WIDTHS, combine, fastdiv, q8_bytes, symbols, zero_bytes,
+    WIDTHS, combine, fastdiv, q8_bytes, symbols, weight_extents, zero_bytes,
 };
 
 mod block_commands;
@@ -19,5 +19,5 @@ mod record_walk;
 mod command_list_execution;
 use record_operands::{
     Admit, AppendBlock, Block, Call, GrBufs, KernelAt, KernelShape, PageRuns, ProjectionAddresses, ProjectionDims,
-    Stage, Staged, WEIGHT_EXTENTS,
+    Stage, Staged,
 };

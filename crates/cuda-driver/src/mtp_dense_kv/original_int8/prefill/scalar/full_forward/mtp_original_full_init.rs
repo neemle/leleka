@@ -22,9 +22,10 @@ impl FullGeometry {
         (coupled, original): (bool, bool),
     ) -> Result<Self> {
         Self::check_inputs(c, weights, max_t)?;
-        let layout = TailLayout::new(weights.vocab, max_t, coupled)?;
-        let original_layout = if original { Some(physical_layout::Layout::new(max_t)?) } else { None };
-        let sizes = physical_layout::Layout::extra_sizes(weights.vocab, max_t, coupled)?;
+        let shape = c.serving().draft_shape();
+        let layout = TailLayout::new(&shape, weights.vocab, max_t, coupled)?;
+        let original_layout = if original { Some(physical_layout::Layout::new(max_t, shape)?) } else { None };
+        let sizes = physical_layout::Layout::extra_sizes(&shape, weights.vocab, max_t, coupled)?;
         let own_bytes = match &original_layout {
             Some(l) => sizes.iter().try_fold(l.bytes, |a, n| a.checked_add(*n).ok_or(Error::InvalidSize))?,
             None => layout.bytes,
@@ -113,7 +114,7 @@ impl<'ctx> FullOwned<'ctx> {
             c.poison();
             c.retain_driver();
         })?;
-        let config = self.modules[17].configure_gr();
+        let config = self.modules[17].configure_gr(self.shape.n);
         let pop = g.finish();
         if pop.is_err() {
             c.poison();
@@ -123,16 +124,25 @@ impl<'ctx> FullOwned<'ctx> {
         Ok(())
     }
 
+    /// The pinned window: cell records, then `max_t` residual rows of the served model.
+    fn new_mapped(
+        c: &Context<'_>,
+        (original, max_t, coupled): (bool, usize, bool),
+    ) -> Result<full_mapped::MappedOwner> {
+        let row_bytes = c.serving().draft_shape().hc_width() * 4;
+        if original {
+            full_mapped::MappedOwner::original(max_t, coupled, row_bytes)
+        } else {
+            full_mapped::MappedOwner::new(max_t, coupled, row_bytes)
+        }
+    }
+
     fn init_mapped(&mut self, c: &'ctx Context<'ctx>, (original, max_t, coupled): (bool, usize, bool)) -> Result<()> {
         let g = c.enter().inspect_err(|_| {
             c.poison();
             c.retain_driver();
         })?;
-        let mapped = if original {
-            full_mapped::MappedOwner::original(max_t, coupled)
-        } else {
-            full_mapped::MappedOwner::new(max_t, coupled)
-        };
+        let mapped = Self::new_mapped(c, (original, max_t, coupled));
         let pop = g.finish();
         if pop.is_err() {
             c.poison();

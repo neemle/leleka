@@ -2,7 +2,7 @@
 //! pool initialisation, and the retained physical resources and status queries of an open ring.
 
 use super::{
-    ATTN_ENTRIES, Cell, Context, DeviceBuffer, Error, KV_ENTRIES, MTP_ORIGINAL_PINNED_HOST_BYTES,
+    ATTN_ENTRIES, Cell, Context, DeviceBuffer, DraftShape, Error, KV_ENTRIES, MTP_ORIGINAL_PINNED_HOST_BYTES,
     MTP_ORIGINAL_SNAPSHOT_PAYLOAD_BYTES, MappedOwner, Module, MtpOriginalInt8, MtpOriginalRingResources, Origin, Page,
     PhysicalRing, RESERVE, Rc, Ref, RefCell, RefMut, Result, Snapshot, TAIL_ENTRIES, checked, combine, layout,
     zero_bytes,
@@ -21,8 +21,8 @@ fn kv_assets_sealed() -> Result<()> {
     Ok(())
 }
 impl<'ctx> MtpOriginalInt8<'ctx> {
-    pub fn planned_device_bytes(max_t: usize) -> Result<usize> {
-        Ok(layout(max_t)?.1.into_iter().sum())
+    pub fn planned_device_bytes(max_t: usize, shape: &DraftShape) -> Result<usize> {
+        Ok(layout(max_t, shape)?.1.into_iter().sum())
     }
     pub fn pinned_host_bytes() -> usize {
         MTP_ORIGINAL_PINNED_HOST_BYTES
@@ -37,7 +37,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             + 65536 * (std::mem::size_of::<Rc<Page>>() + std::mem::size_of::<Page>() + 2 * std::mem::size_of::<usize>())
     }
     pub(in super::super) fn new(c: &'ctx Context<'ctx>, max_t: usize) -> Result<Self> {
-        let (slots, sizes) = layout(max_t)?;
+        let (slots, sizes) = layout(max_t, &c.serving().draft_shape())?;
         if c.is_poisoned() || c.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
