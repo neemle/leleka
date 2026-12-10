@@ -13,7 +13,10 @@ pub(super) fn budget() -> usize {
 
 /// The mode17 verifier geometry exactly as `verify_geometry` in the runtime builds it.
 pub(super) fn geometry(max_t: usize, max_cells: usize, max_blob: usize) -> OriginalVerifyGeometry {
-    let extent = leleka_cuda_driver::OriginalVerifyExtent { max_t, max_cells, max_expert_blob: max_blob };
+    let staging_blobs =
+        leleka_cuda_driver::OriginalVerifyExtent::staging_blobs_of(&leleka_cuda_driver::FLASH_NEXT, max_t);
+    let extent =
+        leleka_cuda_driver::OriginalVerifyExtent { max_t, max_cells, max_expert_blob: max_blob, staging_blobs };
     let model = OriginalVerifyGeometry::of_model(leleka_cuda_driver::FLASH_NEXT.geometry.dims(), extent);
     OriginalVerifyGeometry { vocabulary: env_usize("PROBE_VOCAB", 248_320), ..model }
 }

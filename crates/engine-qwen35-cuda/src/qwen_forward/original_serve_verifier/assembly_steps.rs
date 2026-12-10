@@ -4,9 +4,8 @@
 use super::{
     AssembleFailure, AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput,
     OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyQsaJournal,
-    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources,
-    QSA_CLUSTER_DEFAULT, QsaOwners, Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry,
-    window_cap_after,
+    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, QSA_CLUSTER_DEFAULT, QsaOwners,
+    Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry, window_cap_after,
 };
 use leleka_cuda_driver::{
     DeviceRef, OriginalHcShape, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry,
@@ -16,8 +15,7 @@ type Window<'ctx> = OriginalVerifyWindowResources<'ctx>;
 type Qsa<'ctx> = Rc<OriginalVerifyQsaJournal<'ctx>>;
 
 /// The physical QSA owners split into their slots, resident indices and mapped journals (one per QSA layer).
-pub(super) type QsaParts<'ctx> =
-    (Vec<usize>, Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>);
+pub(super) type QsaParts<'ctx> = (Vec<usize>, Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>);
 
 /// What the assembly checks before it consumes the owners: the geometry, the canonical GDN image and the QSA gamma.
 pub(super) type Prepared<'ctx> = (OriginalVerifyGeometry, OriginalVerifyCanonicalGdn<'ctx>, Vec<DeviceRef<'ctx>>);
@@ -27,7 +25,8 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     pub(super) fn prepare_assembly(&self, max_t: usize) -> std::result::Result<Prepared<'ctx>, ServeFailure> {
         let (binding, dense, context) = (self.binding, self.weights.dense, self.context);
         let (base, ple_history, blobs) = (self.base, self.ple_history, self.blobs);
-        let geometry = verify_geometry(max_t, self.max_cells, blobs)?;
+        let staging = leleka_cuda_driver::OriginalVerifyExtent::staging_blobs_of(binding.serving().kernel_set, max_t);
+        let geometry = verify_geometry((max_t, self.max_cells), blobs, staging)?;
         blobs.layout()?;
         let priors = gdn_layer_priors(binding, base)?;
         let states: Vec<&[f32]> = priors.iter().map(|p| p.values()).collect();

@@ -71,7 +71,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         pcie: PcieSource<'_, 'ctx>,
         ids: &[i32],
     ) -> Result<usize> {
-        let per = staging_blobs_per_group(self.groups);
+        let per = staging_blobs_per_group(self.groups, self.bank.geometry().staging_blobs);
         let mut stride = 0usize;
         let spans = pcie_spans(pcie);
         if spans.len() != plan.pcie.len() || plan.pcie.len() > per.min(MAX_PCIE_FETCHES) {
@@ -116,7 +116,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         if plan.pcie.is_empty() {
             return Ok(0);
         }
-        let per = staging_blobs_per_group(self.groups);
+        let per = staging_blobs_per_group(self.groups, self.bank.geometry().staging_blobs);
         let max_blob = self.bank.geometry().max_expert_blob;
         self.bank.physical.span("staging", self.group * per * max_blob, per * max_blob)
     }

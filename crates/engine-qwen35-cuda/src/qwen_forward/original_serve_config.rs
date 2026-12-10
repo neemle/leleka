@@ -301,13 +301,14 @@ pub(in crate::qwen_forward) fn greedy_params(seed: u64) -> SamplerParams {
 }
 
 /// Verifier bank geometry (`Verifier::init`): the model's widths from its profile,
-/// the window width, the serving cell count and the staging blob bound of the expert layout.
+/// the window width, the serving cell count, the staging blob bound of the expert layout and the experts a window
+/// layer may stage (`OriginalVerifyExtent::staging_blobs_of`).
 pub(in crate::qwen_forward) fn verify_geometry(
-    max_t: usize,
-    max_cells: usize,
+    (max_t, max_cells): (usize, usize),
     blobs: &ExpertBlobSizes,
+    staging_blobs: usize,
 ) -> Result<OriginalVerifyGeometry> {
-    let extent = OriginalVerifyExtent { max_t, max_cells, max_expert_blob: blobs.max_blob() };
+    let extent = OriginalVerifyExtent { max_t, max_cells, max_expert_blob: blobs.max_blob(), staging_blobs };
     let geometry = OriginalVerifyGeometry::of_model(blobs.model, extent);
     geometry.validate().map_err(|_| Error::InvalidDimension)?;
     Ok(geometry)

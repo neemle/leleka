@@ -21,7 +21,8 @@ mod tests {
     use leleka_model_profile::{FLASH_NEXT, KERNEL_SETS, QWEN4_35B};
 
     fn geometry_of(set: &leleka_model_profile::KernelSet) -> OriginalVerifyGeometry {
-        let extent = OriginalVerifyExtent { max_t: 8, max_cells: 4096, max_expert_blob: 1 << 21 };
+        let staging_blobs = OriginalVerifyExtent::staging_blobs_of(set, 8);
+        let extent = OriginalVerifyExtent { max_t: 8, max_cells: 4096, max_expert_blob: 1 << 21, staging_blobs };
         OriginalVerifyGeometry::of_model(set.geometry.dims(), extent)
     }
 
