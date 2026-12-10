@@ -6,8 +6,8 @@ use super::super::{
     normalize_qk, out_norm, recur, release, upload,
 };
 use super::{
-    BindingIdentity, CHANNELS, Cell, Chain, Context, DeviceBuffer, Error, GdnMatrixKind, HISTORY_ELEMENTS, Product, Rc,
-    Role, TokenLayer, VALUES, allocate, download,
+    BindingIdentity, Cell, Chain, Context, DeviceBuffer, Error, GdnMatrixKind, Product, Rc, Role, TokenLayer, allocate,
+    download,
 };
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
@@ -50,9 +50,10 @@ fn pair_projection<'ctx>(
     seed: usize,
 ) -> (Product, Box<[f32]>) {
     let ctx = chain.context;
-    let bytes = matrix(role.count(), 2560, seed);
+    let shape = crate::qwen_forward::gdn::GdnShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
+    let bytes = matrix(role.count(shape), 2560, seed);
     let weights = upload_bytes(ctx, &bytes);
-    let expected = original_projection(ctx, &weights, input, role.count());
+    let expected = original_projection(ctx, &weights, input, role.count(shape));
     let product = chain.project(&weights, GdnMatrixKind::Bf16, source, role).unwrap();
     exact(product.values(), &expected);
     let mut after = vec![0; bytes.len()];
@@ -99,7 +100,7 @@ struct Params<'c> {
 }
 impl<'c> Params<'c> {
     fn new(ctx: &'c Context<'c>) -> Self {
-        let conv: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
+        let conv: Vec<f32> = (0..4 * 10_240).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
         let conv_buffer = upload(ctx, &conv).unwrap();
         let (dt, a, gamma) = ([-2.; 48], [1.; 48], [1.; 128]);
         let dt_buffer = upload(ctx, &dt).unwrap();
@@ -133,7 +134,7 @@ impl<'c> Case<'c> {
         let chain = Chain::new(ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
         let input = zero_or_ramp(2560, zero, |i| ((i % 17) as f32 - 8.) / 128.);
         let source = upload(ctx, &input).unwrap();
-        let history = zero_or_ramp(HISTORY_ELEMENTS, zero, |i| ((i % 13) as f32 - 6.) / 256.);
+        let history = zero_or_ramp(30_720, zero, |i| ((i % 13) as f32 - 6.) / 256.);
         let params = Params::new(ctx);
         Self {
             ctx,
@@ -192,7 +193,7 @@ impl<'c> Case<'c> {
         assert_eq!(self.chain.validate(ctx, binding, identity(0, 1)), Err(Error::IdentityMismatch));
         let charge = ctx.allocated_bytes();
         let mut bad_conv = self.params.conv.clone();
-        bad_conv[4 * CHANNELS - 1] = f32::from_bits(0x7fc00001);
+        bad_conv[4 * 10_240 - 1] = f32::from_bits(0x7fc00001);
         let bad = upload_bytes(ctx, &bad_conv.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
         assert_eq!(self.chain.convolve(&fw.history_product, &fw.qkv, &bad).err(), Some(Error::NonFinite));
         bad.release().unwrap();
@@ -258,7 +259,7 @@ impl<'c> Case<'c> {
     // The Out projection leaves its weights untouched and refuses a poisoned weight without a leak.
     fn out_projection(&mut self, normalized: &Product, expected_normalized: &[f32]) {
         let ctx = self.ctx;
-        let out_bytes = matrix(2560, VALUES, 4);
+        let out_bytes = matrix(2560, 6_144, 4);
         let mut weights = upload_bytes(ctx, &out_bytes);
         let expected_out = original_projection(ctx, &weights, expected_normalized, 2560);
         let actual_out = self.chain.project_out(&weights, GdnMatrixKind::Bf16, normalized).unwrap();
@@ -348,7 +349,7 @@ fn sticky_failure_guards(
 ) {
     let mut chain = Chain::new(ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
     assert_eq!(Chain::new(ctx, binding.clone(), identity(3, 0), failed.clone()).err(), Some(Error::InvalidLayer));
-    assert_eq!(chain.upload(Role::Readout, &vec![0.; VALUES]).err(), Some(Error::IdentityMismatch));
+    assert_eq!(chain.upload(Role::Readout, &vec![0.; 6_144]).err(), Some(Error::IdentityMismatch));
     assert_eq!(chain.upload(Role::Input, &[0.; 2559]).err(), Some(Error::InvalidDimension));
     let mut bad = vec![0.; 2560];
     bad[2559] = f32::NAN;

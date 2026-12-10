@@ -3,13 +3,16 @@
 use super::super::session::chunk::GdnChunkMicro;
 use super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 use super::{
-    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GdnPrior, HISTORY_ELEMENTS, ModelBinding, Result,
-    STATE_ELEMENTS, TokenLayer, VALUES, allocate, download, download_unchecked, driver_error, pool_enabled,
-    preflight_budget, upload, validate_values,
+    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GdnPrior, ModelBinding, Result, TokenLayer,
+    allocate, download, download_unchecked, driver_error, pool_enabled, preflight_budget, upload, validate_values,
+    GdnShape,
 };
 use leleka_cuda_driver::{GdnRowQueue, GdnStateFiniteGuard};
 use std::{cell::Cell, rc::Rc};
-pub(in crate::qwen_forward) const CHUNK_DEVICE_CHARGE: usize = 2 * STATE_ELEMENTS * 4 + 4;
+/// Bytes the two state owners and the finite status of one chunk device charge.
+pub(in crate::qwen_forward) const fn chunk_device_charge(shape: GdnShape) -> usize {
+    2 * shape.state * 4 + 4
+}
 
 pub(in crate::qwen_forward) struct ChunkEdge {
     row: GdnChunkRow,

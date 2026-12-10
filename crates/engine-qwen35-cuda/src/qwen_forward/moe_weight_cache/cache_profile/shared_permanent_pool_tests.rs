@@ -4,6 +4,9 @@ use super::{
     SharedPermanentPool, remaining_shared_main,
 };
 
+/// The Flash-Next dims the Flash-Next quartets of these tests belong to.
+const FLASH_DIMS: leleka_cuda_driver::Dims = leleka_cuda_driver::FLASH_NEXT.geometry.dims();
+
 /// Shape, quantisation kind and byte size of one shared-expert weight role, independent of the layer.
 struct SharedRoleShape {
     role: u8,
@@ -184,7 +187,7 @@ impl SharedLedger {
     }
     /// Exact whole descriptor identity, never just layer/role/count matches.
     fn exact_descriptor_identity(&self) -> SharedPermanentPool {
-        let mut pool = SharedPermanentPool::new(self.shared_keys.clone()).unwrap();
+        let mut pool = SharedPermanentPool::new(self.shared_keys.clone(), FLASH_DIMS).unwrap();
         assert_eq!(pool.descriptor_count(), 192);
         assert_eq!(pool.bytes, self.shared_total);
         assert!(pool.metadata_bytes().unwrap() < HOST_CAP);
@@ -208,16 +211,16 @@ impl SharedLedger {
     fn malformed_quartets_refuse(&self) {
         let mut malformed = self.shared_keys.clone();
         malformed[47].iter_mut().for_each(|key| key.layer = 0);
-        assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::IdentityMismatch)));
+        assert!(matches!(SharedPermanentPool::new(malformed, FLASH_DIMS), Err(Error::IdentityMismatch)));
         let mut malformed = self.shared_keys.clone();
         malformed[47][3].layer = 0;
-        assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::InvalidDimension)));
+        assert!(matches!(SharedPermanentPool::new(malformed, FLASH_DIMS), Err(Error::InvalidDimension)));
         let mut malformed = self.shared_keys.clone();
         malformed[0][0].bytes -= 1;
-        assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::InvalidDimension)));
+        assert!(matches!(SharedPermanentPool::new(malformed, FLASH_DIMS), Err(Error::InvalidDimension)));
         let mut malformed = self.shared_keys.clone();
         malformed.pop();
-        assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::InvalidDimension)));
+        assert!(matches!(SharedPermanentPool::new(malformed, FLASH_DIMS), Err(Error::InvalidDimension)));
     }
     fn drive_pool_traffic(&self, pool: &mut SharedPermanentPool) {
         pool.finish_preload();

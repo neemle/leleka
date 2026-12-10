@@ -3,10 +3,12 @@
 use super::super::super::contract::{Dimension, LayerId};
 use super::super::super::session::chunk::TestGdnComponentRows;
 use super::super::{RecurrenceOperands, convolve, recur};
+/// The Flash-Next charge of the two state owners and the status word.
+const CHUNK_DEVICE_CHARGE: usize = 6_291_460;
 use super::{
-    BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkDevice,
-    GdnChunkRow, GdnChunkSeal, GdnChunkStart, GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, Rc, Result,
-    STATE_ELEMENTS, allocate, download, driver_error, preflight_budget, upload, validate_values,
+    BindingIdentity, Cell, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, GdnChunkSeal,
+    GdnChunkStart, GdnPrior, GdnStateFiniteGuard, Rc, Result, allocate, download, driver_error, preflight_budget,
+    upload, validate_values,
 };
 use leleka_cuda_driver::Driver;
 

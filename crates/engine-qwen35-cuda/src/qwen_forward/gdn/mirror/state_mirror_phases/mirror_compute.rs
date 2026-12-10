@@ -3,9 +3,9 @@
 //! Nothing here changes the mirror's identity; only `publish` does.
 
 use super::{
-    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPrior, GdnStateMirror, MIRROR_BYTES, MirrorNext,
-    MirrorReadout, Rc, RecurrenceOperands, Result, STATE_ELEMENTS, StepBuffers, TokenLayer, VALUES, allocate, download,
-    driver_error, preflight_budget, upload_checked, validate_values,
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPrior, GdnStateMirror, MirrorNext, MirrorReadout, Rc,
+    RecurrenceOperands, Result, StepBuffers, TokenLayer, allocate, download, driver_error, preflight_budget,
+    upload_checked, validate_values, GdnShape, shape_of,
 };
 
 impl<'ctx> GdnStateMirror<'ctx> {
@@ -18,7 +18,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        if layer >= 48 {
+        if layer as usize >= shape_of(context).layers {
             return Err(Error::InvalidLayer);
         }
         let buffer = Self::allocate_mirror(context)?;
@@ -41,9 +41,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
     fn allocate_mirror(context: &'ctx Context<'ctx>) -> Result<DeviceBuffer<'ctx>> {
         preflight_budget(
             context.budget_bytes(),
-            context.allocated_bytes().checked_add(MIRROR_BYTES).ok_or(Error::Overflow)?,
+            context.allocated_bytes().checked_add(shape_of(context).state_bytes()).ok_or(Error::Overflow)?,
         )?;
-        context.allocate(MIRROR_BYTES).map_err(driver_error)
+        context.allocate(shape_of(context).state_bytes()).map_err(driver_error)
     }
 
     pub(in super::super::super) fn compute(
@@ -85,9 +85,16 @@ impl<'ctx> GdnStateMirror<'ctx> {
     ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
         let RecurrenceOperands { q, k, v, gate, beta } = operands;
         self.admit_prior(prior)?;
-        for (values, count) in
-            [(prior.values(), STATE_ELEMENTS), (q, 2048), (k, 2048), (v, VALUES), (gate, 48), (beta, 48)]
-        {
+        let shape = shape_of(self.context);
+        let operands = [
+            (prior.values(), shape.state),
+            (q, shape.qk),
+            (k, shape.qk),
+            (v, shape.values),
+            (gate, shape.heads),
+            (beta, shape.heads),
+        ];
+        for (values, count) in operands {
             validate_values(values, count)?;
         }
         let hit = self.admit_resident(prior)?;
@@ -108,7 +115,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
     // The resident buffer's shape and the budget; whether `prior` is exactly the state the mirror holds.
     pub(in super::super) fn admit_resident(&mut self, prior: &GdnPrior) -> Result<bool> {
         let resident = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
-        if resident.len() != MIRROR_BYTES {
+        if resident.len() != shape_of(self.context).state_bytes() {
             return Err(Error::InvalidDimension);
         }
         preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
@@ -161,8 +168,8 @@ impl<'ctx> GdnStateMirror<'ctx> {
     ) -> Result<super::super::super::CandidatePair> {
         let StepBuffers { temporary, next, output } = buffers;
         let first = self.upload_step_inputs(prior, hit, inputs, temporary)?;
-        *next = Some(allocate(self.context, STATE_ELEMENTS)?);
-        *output = Some(allocate(self.context, VALUES)?);
+        *next = Some(allocate(self.context, shape_of(self.context).state)?);
+        *output = Some(allocate(self.context, shape_of(self.context).values)?);
         let state = if hit { self.resident_buffer()? } else { &temporary[0] };
         self.context
             .gdn_step_f32(
@@ -175,15 +182,16 @@ impl<'ctx> GdnStateMirror<'ctx> {
                 },
             )
             .map_err(driver_error)?;
-        Self::read_step(next, output)
+        Self::read_step(next, output, shape_of(self.context))
     }
     pub(in super::super) fn read_step(
         next: &Option<DeviceBuffer<'ctx>>,
         output: &Option<DeviceBuffer<'ctx>>,
+        shape: GdnShape,
     ) -> Result<super::super::super::CandidatePair> {
         Ok((
-            download(next.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?,
-            download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?,
+            download(next.as_ref().ok_or(Error::IdentityMismatch)?, shape.state)?,
+            download(output.as_ref().ok_or(Error::IdentityMismatch)?, shape.values)?,
         ))
     }
     // Release the transient uploads, then mint the candidate pair or free what the refused step still holds.

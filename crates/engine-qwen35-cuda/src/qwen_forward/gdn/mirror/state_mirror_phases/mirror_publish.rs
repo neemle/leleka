@@ -2,9 +2,9 @@
 //! a chunk, adopt a sealed chunk's state, and close. A hit key is never published before replacement cleanup is done.
 
 use super::{
-    Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror, MIRROR_BYTES, MirrorAuthority,
-    MirrorNext, MirrorReadout, PendingContents, Result, STATE_ELEMENTS, StepBuffers, TokenLayer, VALUES, allocate,
-    driver_error, validate_values,
+    Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror, MirrorAuthority, MirrorNext,
+    MirrorReadout, PendingContents, Result, StepBuffers, TokenLayer, allocate, driver_error, validate_values, GdnShape,
+    shape_of,
 };
 
 impl<'ctx> GdnStateMirror<'ctx> {
@@ -18,7 +18,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         let authority = MirrorAuthority { context: self.context, binding: &self.binding, failed: &self.failed };
         let (scope, products) = inputs.into_parts(authority, prior, identity, txn)?;
         self.admit_prior(prior)?;
-        validate_values(prior.values(), STATE_ELEMENTS)?;
+        validate_values(prior.values(), shape_of(self.context).state)?;
         let hit = self.admit_resident(prior)?;
         let mut buffers = StepBuffers::with_capacity(1)?;
         let operation = self.step_products(prior, hit, products, &mut buffers);
@@ -34,8 +34,8 @@ impl<'ctx> GdnStateMirror<'ctx> {
     ) -> Result<super::super::super::CandidatePair> {
         let StepBuffers { temporary, next, output } = buffers;
         self.upload_prior_on_miss(prior, hit, temporary)?;
-        *next = Some(allocate(self.context, STATE_ELEMENTS)?);
-        *output = Some(allocate(self.context, VALUES)?);
+        *next = Some(allocate(self.context, shape_of(self.context).state)?);
+        *output = Some(allocate(self.context, shape_of(self.context).values)?);
         let state = if hit { self.resident_buffer()? } else { &temporary[0] };
         self.context
             .gdn_step_from_products_f32(
@@ -48,7 +48,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
                 },
             )
             .map_err(driver_error)?;
-        Self::read_step(next, output)
+        Self::read_step(next, output, shape_of(self.context))
     }
 
     pub(in super::super::super) fn publish(
@@ -83,7 +83,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
             return Err(Error::CudaExecution);
         }
         if !std::ptr::eq(self.context, context)
-            || buffer.len() != MIRROR_BYTES
+            || buffer.len() != shape_of(self.context).state_bytes()
             || !source.mirror_admits(&self.binding, self.layer)
         {
             return Err(Error::IdentityMismatch);
@@ -127,11 +127,11 @@ impl<'ctx> GdnStateMirror<'ctx> {
         if self.failed.get()
             || !prior.mirror_admits(&self.binding, self.layer)
             || !self.key.as_ref().is_some_and(|key| key.matches(prior))
-            || self.buffer.as_ref().is_none_or(|b| b.len() != MIRROR_BYTES)
+            || self.buffer.as_ref().is_none_or(|b| b.len() != shape_of(self.context).state_bytes())
         {
             return Ok(None);
         }
-        let spare = cache.take_gdn_scratch(self.context, MIRROR_BYTES)?;
+        let spare = cache.take_gdn_scratch(self.context, shape_of(self.context).state_bytes())?;
         self.key = None;
         Ok(self.buffer.replace(spare))
     }
@@ -146,7 +146,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
     ) -> Result<()> {
         if self.failed.get()
             || !std::ptr::eq(self.context, context)
-            || buffer.len() != MIRROR_BYTES
+            || buffer.len() != shape_of(self.context).state_bytes()
             || !prior.mirror_admits(&self.binding, self.layer)
         {
             let _ = self.release_buffer(buffer);

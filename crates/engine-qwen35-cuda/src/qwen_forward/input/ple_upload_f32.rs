@@ -3,7 +3,7 @@
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, DriverError, Error, GrRole, InputReady, InputStage, ModelBinding,
-    PLE_HISTORY, PlePrior, PleState, QwenStepTxn, Rc, Result, Stage, ple_upload, ple_values,
+    PlePrior, PleState, QwenStepTxn, Rc, Result, Stage, ple_upload, ple_values,
 };
 
 pub(super) fn ple_upload_f32<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'ctx>> {
@@ -69,7 +69,7 @@ impl InputStage {
         if !std::ptr::eq(context, txn.context()?) {
             return Err(Error::IdentityMismatch);
         }
-        ple_values(&prior.0.history, PLE_HISTORY)?;
+        ple_values(&prior.0.history, binding.dims().ple_history())?;
         let device = context.original_ple_history(&prior.0.history).map_err(ple_driver_error)?;
         cache.validate(binding)?;
         Ok(super::super::prompt_device_rows::PromptPleHistory::from_prior(binding.identity(), prior, device))
@@ -104,7 +104,7 @@ impl InputStage {
         if !std::ptr::eq(context, txn.cuda_context()?) {
             return Err(Error::IdentityMismatch);
         }
-        ple_values(&prior.0.history, PLE_HISTORY)?;
+        ple_values(&prior.0.history, binding.dims().ple_history())?;
         let device = context.original_ple_history(&prior.0.history).map_err(ple_driver_error)?;
         cache.validate(binding)?;
         Ok(super::super::prompt_device_rows::PromptPleHistory::from_prior(binding.identity(), prior.clone(), device))
@@ -118,7 +118,7 @@ impl InputStage {
         if count == 0 || count > 8192 || !actual_prior.same_state(prior) {
             return Err(Error::IdentityMismatch);
         }
-        ple_values(&history, PLE_HISTORY)?;
+        ple_values(&history, binding.dims().ple_history())?;
         Ok(PlePrior(Rc::new(PleState {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),

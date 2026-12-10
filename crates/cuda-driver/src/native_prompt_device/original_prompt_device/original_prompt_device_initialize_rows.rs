@@ -78,23 +78,25 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         guards: PhaseGuards<'_>,
     ) -> Result<()> {
         let PhaseGuards { rows: t, stride, order, labels } = guards;
-        let status = self.status()?;
-        let mut buffers = RunBuffers::new(commands, t * stride * 4)?;
-        let blas = workspace.blas()?;
-        let guard = self.enter_for_run(lease)?;
+        let status = super::super::traced("run status", self.status())?;
+        let mut buffers = super::super::traced("run buffers", RunBuffers::new(commands, t * stride * 4))?;
+        let blas = super::super::traced("run blas", workspace.blas())?;
+        let guard = super::super::traced("run enter", self.enter_for_run(lease))?;
         // LELEKA_PREFILL_DEFER_GUARDS (experimental, deferred_status.rs): the status words are zeroed and read back on
         // the stream and looked at later (ring full, or before results leave the device); PLE (stride 10) and the
         // profiling mode stay immediate.
         let defer = crate::deferred_status::enabled() && stride != 10 && !crate::command_profile::enabled();
         let spec = (status, t * stride * 4, stride);
         let op = self.begin_status(blas, spec, defer, &buffers.zero);
-        let op = self.launch_commands(blas, &mut buffers.commands, op)?;
+        let launched = self.launch_commands(blas, &mut buffers.commands, op);
+        let op = super::super::traced("run launch", launched)?;
         let parts = ((lease, workspace), (guard, op, buffers), (spec, order, labels));
-        if defer {
+        let finished = if defer {
             self.finish_deferred(parts.0, parts.1, parts.2)
         } else {
             self.finish_immediate(parts.0, parts.1, parts.2)
-        }
+        };
+        super::super::traced("run finish", finished)
     }
 }
 

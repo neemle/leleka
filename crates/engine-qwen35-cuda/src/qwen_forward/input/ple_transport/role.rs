@@ -3,29 +3,34 @@
 //! Any CUDA failure latches the invocation as failed, so nothing it produced can be published.
 
 use super::{
-    Cell, Context, DeviceBuffer, Error, Finite, PLE_HC, PLE_HISTORY, PleCandidate, PleRows, Rc, Result, Role,
+    Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role,
     Transport, compose_inner, ple_budget, ple_download, ple_driver_error, ple_values,
 };
 use leleka_cuda_driver::PleClosedWeights;
 
 impl Role {
-    pub(super) fn count(self) -> usize {
+    pub(super) fn count(self, dims: leleka_cuda_driver::Dims) -> usize {
         match self {
-            Self::Value => 2560,
+            Self::Value => dims.n,
             Self::Gate => 4,
-            Self::History => PLE_HISTORY,
-            _ => PLE_HC,
+            Self::History => dims.ple_history(),
+            _ => dims.hc_width(),
         }
     }
 }
 impl<'ctx> Transport<'ctx> {
-    pub(super) fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
+    pub(super) fn new(
+        context: &'ctx Context<'ctx>,
+        dims: leleka_cuda_driver::Dims,
+        failed: Rc<Cell<bool>>,
+    ) -> Result<Self> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        ple_budget(context)?;
+        ple_budget(context, dims)?;
         Ok(Self {
             context,
+            dims,
             buffers: Vec::new(),
             invocation: Rc::new(()),
             failed,
@@ -73,10 +78,10 @@ impl<'ctx> Transport<'ctx> {
     }
     pub(super) fn certify(&mut self, index: usize, role: Role) -> Result<Finite> {
         let output = self.buffer(index)?;
-        if output.len() != role.count() * 4 {
+        if output.len() != role.count(self.dims) * 4 {
             return Err(Error::InvalidDimension);
         }
-        let result = ple_download(output, role.count());
+        let result = ple_download(output, role.count(self.dims));
         self.note(&result);
         let values = result?;
         #[cfg(test)]
@@ -88,7 +93,7 @@ impl<'ctx> Transport<'ctx> {
         role: Role,
         operation: impl FnOnce(&[Option<DeviceBuffer<'ctx>>], &mut DeviceBuffer<'ctx>) -> Result<()>,
     ) -> Result<Finite> {
-        let index = self.allocate(role.count() * 4)?;
+        let index = self.allocate(role.count(self.dims) * 4)?;
         let (inputs, output) = self.buffers.split_at_mut(index);
         let result = operation(inputs, output[0].as_mut().ok_or(Error::IdentityMismatch)?);
         self.note(&result);
@@ -99,8 +104,8 @@ impl<'ctx> Transport<'ctx> {
         if !Rc::ptr_eq(&self.invocation, &value.invocation) || value.role != role {
             return Err(Error::IdentityMismatch);
         }
-        ple_values(&value.values, role.count())?;
-        if self.buffer(value.index)?.len() != role.count() * 4 {
+        ple_values(&value.values, role.count(self.dims))?;
+        if self.buffer(value.index)?.len() != role.count(self.dims) * 4 {
             return Err(Error::InvalidDimension);
         }
         Ok(value.index)
@@ -157,20 +162,21 @@ pub(in super::super) fn compose(
     failed: Rc<Cell<bool>>,
 ) -> Result<PleCandidate> {
     admit(&weights, rows)?;
-    let mut transport = Transport::new(context, failed)?;
+    let mut transport = Transport::new(context, rows.dims, failed)?;
     let result = compose_inner(&mut transport, weights, rows);
     transport.finish(result)
 }
 pub(super) fn admit(weights: &PleClosedWeights<'_, '_>, rows: PleRows<'_>) -> Result<()> {
-    let PleRows { embedding, streams, history } = rows;
+    let PleRows { dims, embedding, streams, history } = rows;
     let (key, value, aux) = (weights.key, weights.value, &weights.aux);
-    ple_values(embedding, 2560)?;
-    ple_values(streams, PLE_HC)?;
-    ple_values(history, PLE_HISTORY)?;
-    if key.len() != 52_428_800
-        || value.len() != 13_107_200
-        || aux.iter().take(3).any(|buffer| buffer.len() != PLE_HC * 4)
-        || aux[3].len() != 4 * PLE_HC * 2
+    ple_values(embedding, dims.n)?;
+    ple_values(streams, dims.hc_width())?;
+    ple_values(history, dims.ple_history())?;
+    // The key matrix is hc_width x n and the value matrix n x n, both BF16.
+    if key.len() != dims.hc_width() * dims.n * 2
+        || value.len() != dims.n * dims.n * 2
+        || aux.iter().take(3).any(|buffer| buffer.len() != dims.hc_width() * 4)
+        || aux[3].len() != 4 * dims.hc_width() * 2
     {
         return Err(Error::InvalidDimension);
     }

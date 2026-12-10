@@ -4,7 +4,7 @@
 #[cfg(test)]
 use super::ObservedOutput;
 use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PLE_HC, PLE_HISTORY, PleCandidate, PleRows, Rc,
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc,
     Result, Role, Transport, admit, at, ple_driver_error, ple_values,
 };
 use leleka_cuda_driver::PleClosedWeights;
@@ -15,7 +15,7 @@ pub(super) fn compose_inner(
     rows: PleRows<'_>,
 ) -> Result<PleCandidate> {
     let PleClosedWeights { key: key_matrix, value: value_matrix, aux } = weights;
-    let PleRows { embedding, streams, history } = rows;
+    let PleRows { dims: _, embedding, streams, history } = rows;
     let (raw_key, value_index) = project_key_value(transport, key_matrix, value_matrix, embedding)?;
     let residual = transport.upload(streams)?;
     let prior = transport.upload(history)?;
@@ -54,15 +54,21 @@ fn project_key_value(
     embedding: &[f32],
 ) -> Result<(Finite, usize)> {
     let context = transport.context;
+    let dims = transport.dims;
     let emb = transport.upload(embedding)?;
     let raw_key = transport.produce(Role::Key, |inputs, output| {
         context
-            .bf16_f32(key_matrix, at(inputs, emb)?, output, Bf16ProjectionShape { rows: PLE_HC, columns: 2560 })
+            .bf16_f32(
+                key_matrix,
+                at(inputs, emb)?,
+                output,
+                Bf16ProjectionShape { rows: dims.hc_width(), columns: dims.n },
+            )
             .map_err(ple_driver_error)
     })?;
     let value = transport.produce(Role::Value, |inputs, output| {
         context
-            .bf16_f32(value_matrix, at(inputs, emb)?, output, Bf16ProjectionShape { rows: 2560, columns: 2560 })
+            .bf16_f32(value_matrix, at(inputs, emb)?, output, Bf16ProjectionShape { rows: dims.n, columns: dims.n })
             .map_err(ple_driver_error)
     })?;
     let value_index = transport.validate(&value, Role::Value)?;
@@ -133,8 +139,9 @@ fn conv_history(
     normalized_index: usize,
 ) -> Result<(usize, Finite)> {
     let context = transport.context;
-    let conv = transport.allocate(PLE_HC * 4)?;
-    let next = transport.allocate(PLE_HISTORY * 4)?;
+    let dims = transport.dims;
+    let conv = transport.allocate(dims.hc_width() * 4)?;
+    let next = transport.allocate(dims.ple_history() * 4)?;
     let operands = conv_operands(&mut transport.buffers, conv, prior, normalized_index)?;
     let result = context
         .ple_conv_history_f32(
@@ -184,7 +191,7 @@ pub(super) fn compose_observed(
     failed: Rc<Cell<bool>>,
 ) -> Result<ObservedOutput> {
     admit(&weights, rows)?;
-    let mut transport = Transport::new(context, failed)?;
+    let mut transport = Transport::new(context, rows.dims, failed)?;
     transport.observations = Some(Vec::new());
     let result = compose_inner(&mut transport, weights, rows);
     let observations = transport.observations.take().ok_or(Error::IdentityMismatch)?;
@@ -221,7 +228,7 @@ fn compose_on_queue(
     queue.validate_context(context).map_err(ple_driver_error)?;
     let completion = queue.compose(weights, rows.embedding, rows.streams, rows.history).map_err(ple_driver_error)?;
     let (streams, history) = completion.into_parts().map_err(|_| Error::NonFinite)?;
-    ple_values(&streams, PLE_HC)?;
-    ple_values(&history, PLE_HISTORY)?;
+    ple_values(&streams, rows.dims.hc_width())?;
+    ple_values(&history, rows.dims.ple_history())?;
     Ok(PleCandidate { streams, history })
 }

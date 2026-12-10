@@ -186,9 +186,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> Result<StagedRows<'arena, 'loan, 'ctx>> {
         let binding = chunk.weights.binding;
         let (staged_input, staged_ple, first_predecessors) =
-            Self::stage_prompt_inputs(binding, &mut *chunk.txn, chunk.window, kar)?;
+            Self::stage_prompt_inputs(binding, &mut *chunk.txn, chunk.window, kar)
+                .map_err(|error| trace_error("stage_prompt_inputs", error))?;
         let staged = StagedChunkInput { input: staged_input.as_ref(), ple: staged_ple };
-        let rows = self.initialize_prompt_rows(chunk, kar, arena, staged)?;
+        let rows = self
+            .initialize_prompt_rows(chunk, kar, arena, staged)
+            .map_err(|error| trace_error("initialize_prompt_rows", error))?;
         Ok((rows, first_predecessors, staged_input))
     }
 

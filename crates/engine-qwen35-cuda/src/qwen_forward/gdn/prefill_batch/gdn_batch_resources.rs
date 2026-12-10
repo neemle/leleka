@@ -1,11 +1,12 @@
 //! The persistent owner of the batched GDN prefill program: closed driver program, dequantization scratch and the
 //! per-call buffers, charged once per context before the routed prefix plan is admitted.
 //! Buffers grow to a prompt's token count; closing releases scratch, program and buffers (also on Drop).
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    ALPHA_BETA, BATCH_RESERVE, BATCH_SCRATCH_BYTES, Bf16Profile, Buffers, CHANNELS, Context, DeviceBuffer,
-    EAGER_TOKENS, Error, GDN_BATCH_MAX_TOKENS, GdnBatchResources, GdnMatrixKind, GdnNativeFormat, GdnPrefillBatch,
-    HISTORY_ELEMENTS, MIXED, Result, Stage, VALUE_HEADS, VALUES, driver_error,
+    BATCH_RESERVE, Bf16Profile, Buffers, Context, DeviceBuffer, EAGER_TOKENS, Error, GDN_BATCH_MAX_TOKENS,
+    GdnBatchResources, GdnMatrixKind, GdnNativeFormat, GdnPrefillBatch, Result, Stage, alpha_beta, batch_scratch_bytes,
+    driver_error, GdnShape,
 };
 
 impl<'ctx> GdnBatchResources<'ctx> {
@@ -54,9 +55,9 @@ impl<'ctx> GdnBatchResources<'ctx> {
     fn admit_capacity(context: &'ctx Context<'ctx>, profile: Bf16Profile, eager: usize) -> Result<()> {
         admit_batch_bytes(
             context,
-            BATCH_SCRATCH_BYTES
+            batch_scratch_bytes(shape_of(context))
                 .checked_add(15 * 4)
-                .and_then(|n| n.checked_add(batch_device_bytes(eager, profile).ok()?))
+                .and_then(|n| n.checked_add(batch_device_bytes(shape_of(context), eager, profile).ok()?))
                 .ok_or(Error::Overflow)?,
         )
     }
@@ -65,7 +66,7 @@ impl<'ctx> GdnBatchResources<'ctx> {
         capacity: usize,
     ) -> Result<(GdnPrefillBatch<'ctx>, DeviceBuffer<'ctx>)> {
         let batch = Self::open_batch(context, capacity)?;
-        match context.allocate(BATCH_SCRATCH_BYTES) {
+        match context.allocate(batch_scratch_bytes(shape_of(context))) {
             Ok(scratch) => Ok((batch, scratch)),
             Err(error) => {
                 let _ = batch.close();
@@ -86,12 +87,12 @@ impl<'ctx> GdnBatchResources<'ctx> {
         }
         Ok(batch)
     }
-    pub(in crate::qwen_forward) fn prompt_device_bytes(capacity: usize) -> Result<usize> {
+    pub(in crate::qwen_forward) fn prompt_device_bytes(shape: GdnShape, capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidDimension);
         }
-        batch_device_bytes(capacity, Bf16Profile::HighOnly)?
-            .checked_add(BATCH_SCRATCH_BYTES + 60)
+        batch_device_bytes(shape, capacity, Bf16Profile::HighOnly)?
+            .checked_add(batch_scratch_bytes(shape) + 60)
             .ok_or(Error::Overflow)
     }
     pub(in crate::qwen_forward) fn allocated_bytes(&self) -> usize {
@@ -115,7 +116,7 @@ impl<'ctx> GdnBatchResources<'ctx> {
         if let Some(buffers) = self.buffers.take() {
             buffers.release()?;
         }
-        admit_batch_bytes(self.context, batch_device_bytes(tokens, self.profile)?)?;
+        admit_batch_bytes(self.context, batch_device_bytes(shape_of(self.context), tokens, self.profile)?)?;
         self.buffers = Some(Buffers::new(self.context, tokens, self.profile)?);
         self.buffer_tokens = tokens;
         Ok(())
@@ -175,25 +176,30 @@ pub(super) fn native_format(kind: GdnMatrixKind) -> Result<GdnNativeFormat> {
 
 /// Device bytes one batched step allocates for `tokens` rows (without the
 /// persistent scratch and status words).
-pub(in crate::qwen_forward) fn batch_device_bytes(tokens: usize, profile: Bf16Profile) -> Result<usize> {
-    let images = tokens * MIXED * 2;
+pub(in crate::qwen_forward) fn batch_device_bytes(
+    shape: GdnShape,
+    tokens: usize,
+    profile: Bf16Profile,
+) -> Result<usize> {
+    let GdnShape { mixed, channels, values, heads, history, .. } = shape;
+    let images = tokens * mixed * 2;
     let lo = if profile == Bf16Profile::HighPlusLow { images } else { 0 };
     [
-        tokens * MIXED * 4,       // mixed (f32 upload)
+        tokens * mixed * 4,       // mixed (f32 upload)
         images,                   // mixed_h
         images,                   // mixed_bf
         lo,                       // mixed_bf_lo
-        tokens * CHANNELS * 4,    // qkv
-        tokens * VALUES * 4,      // z
-        tokens * ALPHA_BETA * 4,  // ab
-        tokens * VALUE_HEADS * 4, // gate
-        tokens * VALUE_HEADS * 4, // beta
-        HISTORY_ELEMENTS * 4,     // history
-        HISTORY_ELEMENTS * 4,     // next_history
-        tokens * CHANNELS * 4,    // h
-        tokens * VALUES * 4,      // y
-        tokens * VALUES * 2,      // y16
-        tokens * MIXED * 4,       // bo
+        tokens * channels * 4,    // qkv
+        tokens * values * 4,      // z
+        tokens * alpha_beta(shape) * 4, // ab
+        tokens * heads * 4,       // gate
+        tokens * heads * 4,       // beta
+        history * 4,              // history
+        history * 4,              // next_history
+        tokens * channels * 4,    // h
+        tokens * values * 4,      // y
+        tokens * values * 2,      // y16
+        tokens * mixed * 4,       // bo
     ]
     .into_iter()
     .try_fold(0usize, |sum, bytes| sum.checked_add(bytes))

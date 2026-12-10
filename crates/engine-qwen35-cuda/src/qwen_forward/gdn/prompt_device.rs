@@ -65,7 +65,7 @@ impl GdnStage {
         let context = Self::admit_prompt(prompt, owner, (&rows, &read))?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let resident = cache.gdn(binding, layer.get())?;
-        check_prompt_weights(&resident.weights)?;
+        check_prompt_weights(binding, &resident.weights)?;
         let matrices = prompt_matrices(cache, resident)?;
         let inputs = prompt_inputs(owner, &rows, &matrices)?;
         let operation = run_prompt_producer(producer, read, workspace, inputs, &failed);
@@ -128,16 +128,18 @@ fn check_prompt_layer(binding: &ModelBinding, layer: LayerId, rows: &[GdnChunkRo
     }
     Ok(())
 }
-fn check_prompt_weights(weights: &GdnWeights) -> Result<()> {
+fn check_prompt_weights(binding: &ModelBinding, weights: &GdnWeights) -> Result<()> {
     if weights.epsilon().to_bits() != GDN_BATCH_EPSILON.to_bits() {
         return Err(Error::Unsupported(Stage::Gdn));
     }
+    let dims = binding.dims();
+    let (width, values) = (dims.n, dims.value_width());
     for (role, n, k) in [
-        (GdnMatrixRole::Qkv, 10240, 2560),
-        (GdnMatrixRole::Z, 6144, 2560),
-        (GdnMatrixRole::Out, 2560, 6144),
-        (GdnMatrixRole::Alpha, 48, 2560),
-        (GdnMatrixRole::Beta, 48, 2560),
+        (GdnMatrixRole::Qkv, dims.conv_channels(), width),
+        (GdnMatrixRole::Z, values, width),
+        (GdnMatrixRole::Out, width, values),
+        (GdnMatrixRole::Alpha, dims.value_heads, width),
+        (GdnMatrixRole::Beta, dims.value_heads, width),
     ] {
         if weights.shape(role) != (k, n) {
             return Err(Error::InvalidDimension);

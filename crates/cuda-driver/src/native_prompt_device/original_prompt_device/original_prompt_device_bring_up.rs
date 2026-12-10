@@ -218,6 +218,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             return Err(Error::ContextMismatch);
         }
         if b.bytes != size {
+            if crate::driver_errors_traced() {
+                eprintln!("prompt device weight has {} bytes, the model shape wants {size}", b.bytes);
+            }
             return Err(Error::InvalidQwenShape);
         }
         let h = b.handle.ok_or(Error::ContextPoisoned)?;

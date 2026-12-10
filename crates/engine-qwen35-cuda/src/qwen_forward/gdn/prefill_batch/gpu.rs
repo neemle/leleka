@@ -3,7 +3,9 @@
 //! and the chunk adoption in `gdn_chunk_numeric_gpu.rs`; the full model step
 //! needs a bound `ModelBinding`, a loaded `DenseWeightCache` and a real
 //! adapter, so its qualification is Root's Original17 prefill gate.
-use super::{BATCH_SCRATCH_BYTES, Bf16Profile, EAGER_TOKENS, GdnBatchResources, batch_device_bytes};
+use super::{Bf16Profile, EAGER_TOKENS, GdnBatchResources, GdnShape, batch_device_bytes, batch_scratch_bytes};
+
+const FLASH: GdnShape = GdnShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
 use leleka_cuda_driver::Driver;
 
 #[test]
@@ -17,14 +19,16 @@ fn batch_resources_charge_exactly_scratch_and_status_and_release_everything() {
         let resources = GdnBatchResources::new(&context, Bf16Profile::HighOnly).unwrap();
         assert_eq!(
             resources.allocated_bytes(),
-            BATCH_SCRATCH_BYTES + 15 * 4 + batch_device_bytes(EAGER_TOKENS, Bf16Profile::HighOnly).unwrap()
+            batch_scratch_bytes(FLASH)
+                + 15 * 4
+                + batch_device_bytes(FLASH, EAGER_TOKENS, Bf16Profile::HighOnly).unwrap()
         );
         assert_eq!(context.allocated_bytes(), resources.allocated_bytes());
         resources.close().unwrap();
     }
     assert_eq!(context.allocated_bytes(), 0);
     // A budget that cannot hold scratch plus the unchanged working reserve refuses before any allocation.
-    let tight = device.create_context(BATCH_SCRATCH_BYTES).unwrap();
+    let tight = device.create_context(batch_scratch_bytes(FLASH)).unwrap();
     assert!(GdnBatchResources::new(&tight, Bf16Profile::HighOnly).is_err());
     assert_eq!(tight.allocated_bytes(), 0);
     tight.close().unwrap();

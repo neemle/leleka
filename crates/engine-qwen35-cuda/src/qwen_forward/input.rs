@@ -8,7 +8,7 @@ use super::contract::{Dimension, Error, Position, Result, Stage, TokenId};
 use super::dense_weight_cache::{DenseWeightCache, PleResident};
 use super::session::QwenStepTxn;
 use crate::model_binding::weight_binding::{
-    BindingIdentity, EMBEDDING_VALUES, InputBindingError, ModelBinding, VOCABULARY,
+    BindingIdentity, InputBindingError, ModelBinding, VOCABULARY,
 };
 
 mod hash;
@@ -126,12 +126,26 @@ mod tests {
     #[test]
     fn broadcast_is_exact_and_has_no_partial_acceptance_for_invalid_embedding() {
         let embedding: Vec<_> = (0..2560).map(|n| n as f32 * 0.25).collect();
-        let streams = ResidualStreams::broadcast(&embedding).unwrap();
+        let streams = ResidualStreams::broadcast(&embedding, 2560).unwrap();
         for stream in streams.values().as_chunks::<2560>().0 {
             assert_eq!(stream.as_slice(), embedding);
         }
-        assert!(ResidualStreams::broadcast(&[0.0; 2559]).is_err());
-        assert!(ResidualStreams::broadcast(&[f32::INFINITY; 2560]).is_err());
+        assert!(ResidualStreams::broadcast(&[0.0; 2559], 2560).is_err());
+        assert!(ResidualStreams::broadcast(&[f32::INFINITY; 2560], 2560).is_err());
+    }
+    #[test]
+    fn broadcast_takes_the_hidden_width_of_the_model() {
+        let embedding: Vec<_> = (0..2048).map(|n| n as f32).collect();
+        let streams = ResidualStreams::broadcast(&embedding, 2048).unwrap();
+        assert_eq!(streams.values().len(), 4 * 2048);
+        assert!(ResidualStreams::broadcast(&embedding, 2560).is_err());
+    }
+    #[test]
+    fn the_device_peak_of_the_input_stage_follows_the_model_dims() {
+        let flash = leleka_cuda_driver::FLASH_NEXT.geometry.dims();
+        let expected = 2 * 92_160 * 4 + 12 * 10_240 * 4 + 64 * 2560 * 2 + 2560 * 4 + 10_240 * 4 + 4 * 10_240 * 2;
+        assert_eq!(ple_device_peak(flash), expected);
+        assert!(ple_device_peak(flash) < 2 * 1024 * 1024);
     }
 }
 
@@ -143,13 +157,13 @@ use crate::model_binding::weight_binding::{GrRole, PleMatrixRole, PleWeights};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Error as DriverError};
 use std::rc::Rc;
 mod ple_transport;
-const PLE_HC: usize = 10240;
-const PLE_HISTORY: usize = 9 * PLE_HC;
 // Conservative simultaneous charge includes both histories, all disjoint
 // vectors, norms, convolution, the legacy bounded matrix block and the larger
 // cached Key output. Resident weights are already charged to the Context.
-const PLE_DEVICE_PEAK: usize =
-    2 * PLE_HISTORY * 4 + 12 * PLE_HC * 4 + 64 * 2560 * 2 + 2560 * 4 + PLE_HC * 4 + 4 * PLE_HC * 2;
+fn ple_device_peak(dims: leleka_cuda_driver::Dims) -> usize {
+    let (hc, n) = (dims.hc_width(), dims.n);
+    2 * dims.ple_history() * 4 + 12 * hc * 4 + 64 * n * 2 + n * 4 + hc * 4 + 4 * hc * 2
+}
 
 #[derive(Clone)]
 pub(super) struct PleOwner(Rc<()>);
@@ -209,7 +223,7 @@ mod ple_tests {
         let token = TokenId::new(0, Dimension::new(248320).unwrap()).unwrap();
         let layer = LayerId::new(1, Dimension::new(48).unwrap()).unwrap();
         let identity = TokenLayer::new(token, position, layer);
-        let mut bad = ple_zeros(PLE_HISTORY).unwrap();
+        let mut bad = ple_zeros(binding.dims().ple_history()).unwrap();
         bad[7] = f32::NAN;
         assert!(matches!(PlePending::new(&prior, identity, bad), Err(Error::NonFinite)));
         assert_eq!(prior.next_position(), 0);
@@ -226,7 +240,6 @@ mod ple_tests {
         assert_eq!(ple_values(&[0.0; 4], 4), Ok(()));
         assert_eq!(ple_values(&[0.0; 3], 4), Err(Error::InvalidDimension));
         assert_eq!(ple_values(&[f32::INFINITY; 4], 4), Err(Error::NonFinite));
-        const { assert!(PLE_DEVICE_PEAK < 2 * 1024 * 1024) };
     }
 }
 

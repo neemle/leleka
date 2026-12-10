@@ -1,7 +1,7 @@
 //! Invocation-local PLE transport. Key and Value use selected native F32-input MMVF.
 use super::{
-    Bf16ProjectionShape, Context, DeviceBuffer, Error, PLE_HC, PLE_HISTORY, PleCandidate, Result, ple_budget,
-    ple_download, ple_driver_error, ple_values,
+    Bf16ProjectionShape, Context, DeviceBuffer, Error, PleCandidate, Result, ple_budget, ple_download, ple_driver_error,
+    ple_values,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -33,12 +33,14 @@ struct Finite {
 /// The three host rows one PLE composition reads: the token embedding, the residual streams and the conv history.
 #[derive(Clone, Copy)]
 pub(super) struct PleRows<'a> {
+    pub(super) dims: leleka_cuda_driver::Dims,
     pub(super) embedding: &'a [f32],
     pub(super) streams: &'a [f32],
     pub(super) history: &'a [f32],
 }
 struct Transport<'ctx> {
     context: &'ctx Context<'ctx>,
+    dims: leleka_cuda_driver::Dims,
     buffers: Vec<Option<DeviceBuffer<'ctx>>>,
     invocation: Rc<()>,
     failed: Rc<Cell<bool>>,

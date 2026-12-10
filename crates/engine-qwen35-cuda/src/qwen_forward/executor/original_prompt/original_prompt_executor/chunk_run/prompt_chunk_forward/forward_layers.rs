@@ -50,8 +50,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         validated(|| read.validate_original_rows(binding, dense))?;
         let ffn = self.complete_mixer(weights, txn, read, layer)?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} mixer ok", crate::qwen_forward::original_serve_stack::dbg_el());
-        let read = self.read_ffn(binding, dense, ffn, index)?;
-        let carrier = self.complete_moe(weights, &mut *work.moe, read, index)?;
+        let read = self.read_ffn(binding, dense, ffn, index).map_err(|e| super::trace_error("read_ffn", e))?;
+        let carrier = self
+            .complete_moe(weights, &mut *work.moe, read, index)
+            .map_err(|e| super::trace_error("complete_moe", e))?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} moe ok", crate::qwen_forward::original_serve_stack::dbg_el());
         Ok(carrier)
     }

@@ -1,10 +1,11 @@
 //! Construction of a step-local `Chain` and its slot bookkeeping: pending operands, products, buffer lookup.
 //! Every lookup refuses a stale epoch, a wrong role or a foreign chain, so a capability cannot outlive its drain.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
     BindingIdentity, Cell, Chain, Context, DeviceBuffer, DeviceOperand, DeviceProduct, Error, GdnMatrixKind,
-    GdnMatrixLayout, Product, QkReturn, QkScratch, Rc, RefCell, Result, Role, TokenLayer, VALUES, allocate,
-    dispatch_projection, download, driver_error, validate_values,
+    GdnMatrixLayout, Product, QkReturn, QkScratch, Rc, RefCell, Result, Role, TokenLayer, allocate, dispatch_projection,
+    download, driver_error, validate_values, GdnShape,
 };
 
 impl<'ctx> Chain<'ctx> {
@@ -96,7 +97,7 @@ impl<'ctx> Chain<'ctx> {
         if product.role != role || !Rc::ptr_eq(&self.epoch, &product.epoch) {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(&product.values, role.count())?;
+        validate_values(&product.values, role.count(shape_of(self.context)))?;
         self.check_returning_qk(product.slot, role)?;
         self.slot_buffer(product.slot, role)
     }
@@ -113,7 +114,7 @@ impl<'ctx> Chain<'ctx> {
     }
     fn slot_buffer(&self, slot: usize, role: Role) -> Result<&DeviceBuffer<'ctx>> {
         let buffer = self.buffers.get(slot).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
-        if buffer.len() != role.count() * 4 {
+        if buffer.len() != role.count(shape_of(self.context)) * 4 {
             return Err(Error::InvalidDimension);
         }
         Ok(buffer)
@@ -162,7 +163,7 @@ impl<'ctx> Chain<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
-        let buffer = allocate(self.context, role.count())?;
+        let buffer = allocate(self.context, role.count(shape_of(self.context)))?;
         Ok(self.track_device(role, buffer))
     }
     // The retained whole QK slot with its preset positive-zero tail; only the
@@ -196,7 +197,8 @@ impl<'ctx> Chain<'ctx> {
         let product = self.reserve_device(role)?;
         let operation = {
             let output = self.buffers.get_mut(product.slot).and_then(Option::as_mut).ok_or(Error::IdentityMismatch)?;
-            let layout = GdnMatrixLayout { kind, columns: 2560, rows: role.count() };
+            let shape = shape_of(self.context);
+            let layout = GdnMatrixLayout { kind, columns: shape.mixed, rows: role.count(shape) };
             dispatch_projection(self.context, matrix, source, output, layout).map_err(driver_error)
         };
         if let Err(primary) = operation {
@@ -211,16 +213,17 @@ impl<'ctx> Chain<'ctx> {
         kind: GdnMatrixKind,
         normalized: &DeviceProduct,
     ) -> Result<Product> {
+        let shape = shape_of(self.context);
         let [product] = self.produce([Role::Out], |chain, out| {
             dispatch_projection(
                 chain.context,
                 matrix,
                 chain.device_buffer(normalized, Role::Normalized)?,
                 &mut out[0],
-                GdnMatrixLayout { kind, columns: VALUES, rows: 2560 },
+                GdnMatrixLayout { kind, columns: shape.values, rows: shape.mixed },
             )
             .map_err(driver_error)?;
-            Ok([download(&out[0], 2560)?])
+            Ok([download(&out[0], shape.mixed)?])
         })?;
         Ok(product)
     }

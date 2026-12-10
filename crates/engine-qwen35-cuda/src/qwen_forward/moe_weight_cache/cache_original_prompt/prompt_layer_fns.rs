@@ -82,12 +82,12 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
     drop(prepare_span);
     note_routing(io.routing.as_deref_mut(), (io.layer, io.binding), (layer_program.experts(), layer_program.counts()));
     let spans_span = prof::span(PStage::MoeSpans, None);
-    let (sources, routed) = scan.collect(layer_program.experts())?;
+    let (sources, routed) = scan.collect(layer_program.experts()).map_err(at("collect"))?;
     charge_sources(io.schedule, scan.bank, &sources, || layer_program.metadata_bytes().ok())?;
     drop(spans_span);
     let ring_span = prof::span(PStage::MoeRing, drain);
     let ring = RingOwners { mmq: io.mmq, schedule: io.schedule, layer: io.layer, bank: scan.bank };
-    copy_ring(&mut layer_program, ring, &sources, routed)?;
+    copy_ring(&mut layer_program, ring, &sources, routed).map_err(at("copy_ring"))?;
     drop(ring_span);
     prompt_ring_prefetch::prefetch_next_layer(&layer_program, io.schedule, scan);
     let _span = prof::span(PStage::MoeFinish, drain);
@@ -219,7 +219,7 @@ impl SpanScan<'_, '_> {
     }
 
     fn resolve(&mut self, expert: u32) -> Result<Resolved> {
-        let bound = self.bound_weights(expert)?;
+        let bound = self.bound_weights(expert).map_err(at("bound_weights"))?;
         let bit = self.bit(expert).ok_or(Error::InvalidExpert)?;
         let admitted = self.finite[bit / 64] >> (bit % 64) & 1 == 1;
         if self.span_cache_on
@@ -232,7 +232,7 @@ impl SpanScan<'_, '_> {
             }
             return Ok(Resolved { bit, admitted, spans: spans.clone(), format: *format, cached: true, scanned: false });
         }
-        let ((spans, scanned), format) = self.walk(&bound, expert, admitted)?;
+        let ((spans, scanned), format) = self.walk(&bound, expert, admitted).map_err(at("walk"))?;
         if bit >= BITS {
             return Err(Error::InvalidExpert);
         }
@@ -276,8 +276,8 @@ impl SpanScan<'_, '_> {
         admitted: bool,
     ) -> Result<((Spans, bool), [MmqFormat; 3])> {
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
-        let formats = self.source_formats(source, expert)?;
-        let spans = self.walk_spans(source, &roles, admitted)?;
+        let formats = self.source_formats(source, expert).map_err(at("source_formats"))?;
+        let spans = self.walk_spans(source, &roles, admitted).map_err(at("walk_spans"))?;
         if !self.bank.eligible(&spans.0) {
             return Err(Error::IdentityMismatch);
         }
@@ -335,4 +335,12 @@ fn dual_formats(keys: &[MoeWeightDescriptor; 3]) -> Result<[MmqFormat; 3]> {
         original_dual_layout(keys[1])?.ok_or(Error::InvalidDimension)?.0,
         original_dual_layout(keys[2])?.ok_or(Error::InvalidDimension)?.0,
     ])
+}
+
+/// Traces the step of the layer that refused and passes the error on.
+fn at(site: &'static str) -> impl Fn(Error) -> Error {
+    move |error| {
+        crate::bringup_trace!("DBG moe layer step {site} err {error:?}");
+        error
+    }
 }

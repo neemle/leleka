@@ -4,7 +4,7 @@
 
 use super::{
     Context, DenseWeightCache, Dimension, Error, GrRole, InjectedResidual, InputReady, InputStage, LayerId,
-    ModelBinding, PLE_HC, PLE_HISTORY, PleCandidate, PleMicroBatchReady, PleMicroInput, PlePending, PlePrior, PleReady,
+    ModelBinding, PleCandidate, PleMicroBatchReady, PleMicroInput, PlePending, PlePrior, PleReady,
     PleResident, PleWeights, QwenStepTxn, Rc, Result, TokenLayer, binding_error, ple_budget, ple_cuda,
     ple_driver_error, ple_transport, ple_values,
 };
@@ -17,7 +17,7 @@ impl InputStage {
         txn: &QwenStepTxn<'_, '_>,
     ) -> Result<PleMicroInput> {
         check_micro_origin(binding, residual, txn)?;
-        let input = check_micro_source(residual, txn)?;
+        let input = check_micro_source(binding, residual, txn)?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         Ok(PleMicroInput {
             binding: binding.identity(),
@@ -40,7 +40,7 @@ impl InputStage {
         let context = cache.retained_context(binding, context)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let entry = micro_entry(binding, context, cache)?;
-        ple_values(&prior.0.history, PLE_HISTORY)?;
+        ple_values(&prior.0.history, binding.dims().ple_history())?;
         let (embedding, streams) = collect_micro_ple_inputs(binding, &prior, &sources)?;
         let result = compose_micro_rows(cache, (binding, context, entry), (&embedding, &streams), (&prior, &sources));
         if matches!(result, Err(Error::CudaExecution)) {
@@ -66,9 +66,9 @@ impl InputStage {
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<PleReady> {
         check_ple_origin(binding, residual, prior, txn)?;
-        let input = check_ple_input(residual, prior, txn)?;
+        let input = check_ple_input(binding, residual, prior, txn)?;
         let context = txn.cuda_context()?;
-        ple_budget(context)?;
+        ple_budget(context, binding.dims())?;
         let (resident, weights) = resolve_ple_weights(binding, cache, context)?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         let identity = TokenLayer::new(txn.token(), txn.position(), layer1);
@@ -88,12 +88,16 @@ fn check_micro_origin(binding: &ModelBinding, residual: &InjectedResidual, txn: 
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 // The transaction's input is bound to its own binding and position, and its PLE values are finite.
-fn check_micro_source(residual: &InjectedResidual, txn: &QwenStepTxn) -> Result<Rc<InputReady>> {
+fn check_micro_source(
+    binding: &ModelBinding,
+    residual: &InjectedResidual,
+    txn: &QwenStepTxn,
+) -> Result<Rc<InputReady>> {
     let input = txn.input()?;
     txn.validate_binding(input.binding_identity())?;
     txn.validate_input(input.token(), input.position())?;
-    ple_values(input.ple_embedding(), 2560)?;
-    ple_values(residual.streams(), PLE_HC)?;
+    ple_values(input.ple_embedding(), binding.dims().n)?;
+    ple_values(residual.streams(), binding.dims().hc_width())?;
     Ok(input)
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -170,13 +174,19 @@ fn check_ple_origin(
     residual.identity().validate(txn.token(), txn.position(), layer0)?;
     txn.validate_ple_prior(prior)
 }
-fn check_ple_input(residual: &InjectedResidual, prior: &PlePrior, txn: &QwenStepTxn) -> Result<Rc<InputReady>> {
+fn check_ple_input(
+    binding: &ModelBinding,
+    residual: &InjectedResidual,
+    prior: &PlePrior,
+    txn: &QwenStepTxn,
+) -> Result<Rc<InputReady>> {
     let input = txn.input()?;
     txn.validate_binding(input.binding_identity())?;
     txn.validate_input(input.token(), input.position())?;
-    ple_values(input.ple_embedding(), 2560)?;
-    ple_values(residual.streams(), PLE_HC)?;
-    ple_values(&prior.0.history, PLE_HISTORY)?;
+    let dims = binding.dims();
+    ple_values(input.ple_embedding(), dims.n)?;
+    ple_values(residual.streams(), dims.hc_width())?;
+    ple_values(&prior.0.history, dims.ple_history())?;
     Ok(input)
 }
 // The resident PLE entry when there is a cache, and the weights it (or the binding) provides.
@@ -244,7 +254,7 @@ fn compose_cached_ple(
     let value = cache.ple_value(entry)?;
     let aux = cache.ple_aux(entry)?;
     let weights = leleka_cuda_driver::PleClosedWeights { key, value, aux };
-    let rows = ple_transport::PleRows { embedding, streams, history };
+    let rows = ple_transport::PleRows { dims: binding.dims(), embedding, streams, history };
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let result = if let Some(mut queue) = cache.ple_queue(binding, context)? {
         ple_transport::compose_queued(&mut queue, context, weights, rows, failed)
@@ -263,8 +273,8 @@ fn collect_micro_ple_inputs(
 ) -> Result<(Vec<f32>, Vec<f32>)> {
     let mut embedding = Vec::new();
     let mut streams = Vec::new();
-    embedding.try_reserve_exact(sources.len() * 2560).map_err(|_| Error::InputAllocation)?;
-    streams.try_reserve_exact(sources.len() * PLE_HC).map_err(|_| Error::InputAllocation)?;
+    embedding.try_reserve_exact(sources.len() * binding.dims().n).map_err(|_| Error::InputAllocation)?;
+    streams.try_reserve_exact(sources.len() * binding.dims().hc_width()).map_err(|_| Error::InputAllocation)?;
     for (row, source) in sources.iter().enumerate() {
         if !source.binding.matches(&binding.identity())
             || source.identity.layer().get() != 1
@@ -273,8 +283,8 @@ fn collect_micro_ple_inputs(
         {
             return Err(Error::IdentityMismatch);
         }
-        ple_values(&source.embedding, 2560)?;
-        ple_values(&source.streams, PLE_HC)?;
+        ple_values(&source.embedding, binding.dims().n)?;
+        ple_values(&source.streams, binding.dims().hc_width())?;
         embedding.extend_from_slice(&source.embedding);
         streams.extend_from_slice(&source.streams);
     }

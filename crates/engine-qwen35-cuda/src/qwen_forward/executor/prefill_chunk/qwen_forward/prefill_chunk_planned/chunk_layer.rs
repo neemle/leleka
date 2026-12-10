@@ -123,7 +123,8 @@ impl QwenForward {
         // Both actual state owners/status coexist with the eager
         // prompt bank. No scalar four-input chain is loaned here.
         // Recheck after every intervening routed cache growth.
-        let live_gdn = crate::qwen_forward::gdn::chunk_device::CHUNK_DEVICE_CHARGE;
+        let shape = crate::qwen_forward::gdn::GdnShape::of(env.binding.dims());
+        let live_gdn = crate::qwen_forward::gdn::chunk_device::chunk_device_charge(shape);
         moe_cache.reserve_mmq_transient(env.binding, context, live_gdn)?;
         let start = chunk.begin_gdn_chunk(layer)?;
         #[cfg_attr(

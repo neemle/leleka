@@ -5,13 +5,16 @@
 use super::{Error, LAYERS, MoeWeightDescriptor, Result, RoleTraffic, SHARED_MAX_BYTES, SharedPermanentPool};
 
 impl SharedPermanentPool {
-    pub(in super::super) fn new(descriptors: Vec<[MoeWeightDescriptor; 4]>) -> Result<Self> {
-        if descriptors.len() != LAYERS {
+    pub(in super::super) fn new(
+        descriptors: Vec<[MoeWeightDescriptor; 4]>,
+        dims: leleka_cuda_driver::Dims,
+    ) -> Result<Self> {
+        if descriptors.len() != dims.layers {
             return Err(Error::InvalidDimension);
         }
         let mut bytes = 0usize;
         for (layer, keys) in descriptors.iter().enumerate() {
-            super::super::super::shared_expert_workspace::validate_descriptors(keys)?;
+            super::super::super::shared_expert_workspace::validate_descriptors(keys, dims)?;
             if keys.iter().any(|key| key.layer as usize != layer) {
                 return Err(Error::IdentityMismatch);
             }

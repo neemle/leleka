@@ -1,8 +1,8 @@
 //! ONE binding-loaded layer0 transport proof; no synthetic ModelBinding,
 //! fabricated session advancement or all48/full-model qualification.
 use super::{
-    Context, DenseWeightCache, Dimension, Error, FOUR_BORROW_BYTES, GdnPrior, GdnStage, HISTORY_ELEMENTS, LayerId,
-    ModelBinding, QwenStepTxn, ResidualReady, Result, STATE_ELEMENTS, Stage, VALUES, validate_values,
+    Context, DenseWeightCache, Dimension, Error, GdnPrior, GdnStage, LayerId, ModelBinding, QwenStepTxn, ResidualReady,
+    Result, Stage, validate_values,
 };
 use crate::qwen_forward::gdn::GdnLayerInput;
 use crate::qwen_forward::{
@@ -41,9 +41,9 @@ pub(super) fn observe_readout(values: &[f32]) -> Result<()> {
         if rows.len() >= 3 {
             return Err(Error::InvalidDimension);
         }
-        validate_values(values, VALUES)?;
+        validate_values(values, 6_144)?;
         let mut copy = Vec::new();
-        copy.try_reserve_exact(VALUES).map_err(|_| Error::InputAllocation)?;
+        copy.try_reserve_exact(6_144).map_err(|_| Error::InputAllocation)?;
         copy.extend_from_slice(values);
         rows.push(copy.into_boxed_slice());
         Ok(())
@@ -98,7 +98,7 @@ impl FourBorrowReport {
     /// Root calls only after all bound caches/session/Context have closed.
     pub(crate) fn assert_after_teardown(self) {
         assert_eq!(self.differences, 0);
-        assert_eq!(self.exact_words, 2 * 3 * (STATE_ELEMENTS + HISTORY_ELEMENTS + VALUES + 2560));
+        assert_eq!(self.exact_words, 2 * 3 * (786_432 + 30_720 + 6_144 + 2560));
         assert!(
             self.foreign_refused
                 && self.cancelled
@@ -194,7 +194,7 @@ fn admit_arm<'ctx>(
     if !dense.gdn_four_borrow(binding, context)? {
         return Err(Error::IdentityMismatch);
     }
-    moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
+    moe.reserve_mmq_transient(binding, context, 82_304)?;
     let vocab = Dimension::new(248320)?;
     Ok([TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?])
 }
@@ -354,7 +354,7 @@ fn loaded_baseline<'ctx>(
         return Err(Error::IdentityMismatch);
     }
     // Any genuine cache eviction is completed before the baseline charge.
-    moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
+    moe.reserve_mmq_transient(binding, context, 82_304)?;
     Ok((initial, context.allocated_bytes()))
 }
 

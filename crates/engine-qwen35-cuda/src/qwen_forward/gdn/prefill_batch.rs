@@ -14,19 +14,21 @@ use super::super::session::chunk::GdnChunkMicro;
 use super::chunk_device::GdnChunkDevice;
 use super::chunk_producer::ChunkReady;
 use super::{
-    BoundLayerKind, CHANNELS, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnMatrixKind, GdnMatrixRole,
-    GdnStage, HISTORY_ELEMENTS, LayerId, ModelBinding, PromptLayer, Result, Stage, TokenLayer, VALUE_HEADS, VALUES,
-    download, driver_error, validate_values,
+    BoundLayerKind, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnMatrixKind, GdnMatrixRole, GdnStage,
+    LayerId, ModelBinding, PromptLayer, Result, Stage, TokenLayer, download, driver_error, validate_values, GdnShape,
 };
 use leleka_cuda_driver::{GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnGemm, GdnNativeFormat, GdnPrefillBatch};
 
-const MIXED: usize = 2560;
-const ALPHA_BETA: usize = 96;
 const BATCH_RESERVE: usize = 128 * 1024 * 1024;
 const EAGER_TOKENS: usize = 64;
-/// Largest dequantized GDN matrix (attn_qkv, 10240 x 2560) in FP16 bytes.
-
-pub(in crate::qwen_forward) const BATCH_SCRATCH_BYTES: usize = CHANNELS * MIXED * 2;
+/// Largest dequantized GDN matrix (attn_qkv, channels x n) in FP16 bytes.
+pub(in crate::qwen_forward) const fn batch_scratch_bytes(shape: GdnShape) -> usize {
+    shape.channels * shape.mixed * 2
+}
+/// The projection width of the alpha and beta GEMMs together.
+const fn alpha_beta(shape: GdnShape) -> usize {
+    2 * shape.heads
+}
 
 /// BF16 alpha/beta GEMM profile. `HighOnly` is the original default
 /// (`STRATA_PREFILL_BF16X2=0`); `HighPlusLow` adds each activation's BF16
@@ -94,9 +96,10 @@ mod tests {
 
     #[test]
     fn device_bytes_follow_the_prompt_path_buffer_set() {
-        let high = batch_device_bytes(64, Bf16Profile::HighOnly).unwrap();
-        let low = batch_device_bytes(64, Bf16Profile::HighPlusLow).unwrap();
-        assert_eq!(low - high, 64 * MIXED * 2);
+        let flash = GdnShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
+        let high = batch_device_bytes(flash, 64, Bf16Profile::HighOnly).unwrap();
+        let low = batch_device_bytes(flash, 64, Bf16Profile::HighPlusLow).unwrap();
+        assert_eq!(low - high, 64 * 2560 * 2);
         // 64 rows: mixed 655,360 + images 2 x 327,680 + qkv/h 2 x 2,621,440 + z/y 2 x 1,572,864
         // + ab 24,576 + gate/beta 2 x 12,288 + histories 2 x 122,880 + y16 786,432 + bo 655,360.
         assert_eq!(
@@ -111,13 +114,19 @@ mod tests {
                 + 786_432
                 + 655_360
         );
-        assert!(batch_device_bytes(GDN_BATCH_MAX_TOKENS, Bf16Profile::HighPlusLow).is_ok());
+        assert!(batch_device_bytes(flash, GDN_BATCH_MAX_TOKENS, Bf16Profile::HighPlusLow).is_ok());
+        // The same buffer set on the Qwen4 widths is smaller.
+        let q4 = GdnShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        assert!(batch_device_bytes(q4, 64, Bf16Profile::HighOnly).unwrap() < high);
     }
 
     #[test]
     fn scratch_holds_the_largest_dequantized_gdn_matrix() {
-        assert_eq!(BATCH_SCRATCH_BYTES, 52_428_800);
-        assert!(VALUES * MIXED * 2 <= BATCH_SCRATCH_BYTES);
+        let flash = GdnShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
+        assert_eq!(batch_scratch_bytes(flash), 52_428_800);
+        assert!(flash.values * flash.mixed * 2 <= batch_scratch_bytes(flash));
+        let q4 = GdnShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        assert_eq!(batch_scratch_bytes(q4), 33_554_432);
     }
 
     #[test]

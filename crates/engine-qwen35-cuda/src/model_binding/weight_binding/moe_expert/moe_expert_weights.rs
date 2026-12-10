@@ -76,7 +76,7 @@ fn shared_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
         (false, 13) => Some(K::Q5K),
         (false, 14) => Some(K::Q6K),
         (false, 23) => Some(K::DenseIq4Xs),
-        (true, 8) => Some(K::Q8_0),
+        (false, 8) | (true, 8) => Some(K::Q8_0),
         (true, 20) => Some(K::DenseIq4Nl),
         _ => None,
     }

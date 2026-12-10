@@ -1,7 +1,8 @@
 //! The tail of the GDN chain: import of a chunk readout, the output norm, and the drain that ends the chain.
 //! `drain` bumps the epoch (invalidating every product), returns pooled slots and frees the rest.
+use crate::qwen_forward::gdn::shape_of;
 
-use super::{Chain, DeviceBuffer, Error, Product, Rc, Result, Role, VALUES, download, driver_error};
+use super::{Chain, DeviceBuffer, Error, Product, Rc, Result, Role, download, driver_error, GdnShape};
 
 impl<'ctx> Chain<'ctx> {
     pub(in super::super::super) fn import_chunk_readout(
@@ -37,7 +38,7 @@ impl<'ctx> Chain<'ctx> {
                     epsilon,
                 )
                 .map_err(driver_error)?;
-            Ok([download(&out[0], VALUES)?])
+            Ok([download(&out[0], shape_of(chain.context).values)?])
         })?;
         Ok(product)
     }

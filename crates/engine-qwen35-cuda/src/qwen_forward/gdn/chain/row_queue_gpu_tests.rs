@@ -4,13 +4,11 @@
 //! is not a Binding, Session, row or model certificate.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{
-    GateHostOperands, OutNormScale, RecurrenceOperands, STATE_ELEMENTS, convolve, gates, normalize_qk, out_norm, recur,
-    release, upload,
+    GateHostOperands, OutNormScale, RecurrenceOperands, convolve, gates, normalize_qk, out_norm, recur, release, upload,
 };
 use super::{
-    BindingIdentity, CHANNELS, Cell, Chain, Context, DeviceBuffer, DeviceOperand, Error, GdnMatrixKind, GdnRowQueue,
-    HISTORY_ELEMENTS, QkScratch, QkvInput, QueueInputs, QueuedRow, Rc, Result, Role, TokenLayer, VALUES, allocate,
-    download,
+    BindingIdentity, Cell, Chain, Context, DeviceBuffer, DeviceOperand, Error, GdnMatrixKind, GdnRowQueue, QkScratch,
+    QkvInput, QueueInputs, QueuedRow, Rc, Result, Role, TokenLayer, allocate, download,
 };
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
@@ -71,13 +69,13 @@ struct Weights<'ctx> {
 
 impl<'ctx> Weights<'ctx> {
     fn upload(ctx: &'ctx Context<'ctx>, host: &HostParams) -> Self {
-        let conv_host: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
+        let conv_host: Vec<f32> = (0..4 * 10_240).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
         Self {
-            qkv: upload_bytes(ctx, &matrix(CHANNELS, 2560, 0)),
+            qkv: upload_bytes(ctx, &matrix(10_240, 2560, 0)),
             alpha: upload_bytes(ctx, &matrix(48, 2560, 1)),
             beta: upload_bytes(ctx, &matrix(48, 2560, 2)),
-            z: upload_bytes(ctx, &matrix(VALUES, 2560, 3)),
-            out: upload_bytes(ctx, &matrix(2560, VALUES, 4)),
+            z: upload_bytes(ctx, &matrix(6_144, 2560, 3)),
+            out: upload_bytes(ctx, &matrix(2560, 6_144, 4)),
             conv: upload(ctx, &conv_host).unwrap(),
             conv_host,
             dt: upload(ctx, &host.dt).unwrap(),
@@ -141,22 +139,22 @@ impl<'ctx> RowData<'ctx> {
         (salt, bad_conv, bad_state): (usize, bool, bool),
     ) -> Self {
         let input = pattern(2560, salt, 17, 1. / 128., 0.0625);
-        let history = pattern(HISTORY_ELEMENTS, salt, 13, 1. / 256., 0.0234);
-        let state_values = pattern(STATE_ELEMENTS, salt, 19, 1. / 512., 0.0175);
+        let history = pattern(30_720, salt, 13, 1. / 256., 0.0234);
+        let state_values = pattern(786_432, salt, 19, 1. / 512., 0.0175);
         let source = upload(ctx, &input).unwrap();
         let state_host = {
             let mut state = state_values.clone();
             if bad_state {
-                state[STATE_ELEMENTS - 1] = f32::from_bits(0x7fc0_0001);
+                state[786_432 - 1] = f32::from_bits(0x7fc0_0001);
             }
             state
         };
         let state = upload_bytes(ctx, &state_host.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
-        let next_state = allocate(ctx, STATE_ELEMENTS).unwrap();
+        let next_state = allocate(ctx, 786_432).unwrap();
         // Poisoned convolution weights stay a private buffer for this row.
         let bad = bad_conv.then(|| {
             let mut host = weights.conv_host.clone();
-            host[4 * CHANNELS - 1] = f32::from_bits(0x7fc0_0001);
+            host[4 * 10_240 - 1] = f32::from_bits(0x7fc0_0001);
             upload_bytes(ctx, &host.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>())
         });
         Self { input, history, state_values, source, state, next_state, bad }
@@ -172,10 +170,10 @@ impl<'ctx> Rig<'ctx> {
     // Independent scalar oracles first (only for a clean row).
     fn expected(&self, data: &RowData<'ctx>) -> Expected {
         let (ctx, weights, input) = (self.ctx, &self.weights, &data.input);
-        let qkv = original_projection(ctx, &weights.qkv, input, CHANNELS);
+        let qkv = original_projection(ctx, &weights.qkv, input, 10_240);
         let alpha = original_projection(ctx, &weights.alpha, input, 48);
         let beta_raw = original_projection(ctx, &weights.beta, input, 48);
-        let z = original_projection(ctx, &weights.z, input, VALUES);
+        let z = original_projection(ctx, &weights.z, input, 6_144);
         let conv = convolve(ctx, &data.history, &qkv, &weights.conv_host, None).unwrap();
         let qk = normalize_qk(ctx, &conv.1, 1e-6).unwrap();
         let gate_host = GateHostOperands { alpha: &alpha, beta: &beta_raw, dt: &self.host.dt, a: &self.host.a };
@@ -279,12 +277,12 @@ impl<'ctx> Rig<'ctx> {
     ) {
         exact(row.next_history.values(), &history_next);
         let device_normalized =
-            download(chain.device_buffer(&row.normalized, Role::Normalized).unwrap(), VALUES).unwrap();
+            download(chain.device_buffer(&row.normalized, Role::Normalized).unwrap(), 6_144).unwrap();
         exact(&device_normalized, &normalized);
-        exact(&download(&data.next_state, STATE_ELEMENTS).unwrap(), &state_next);
+        exact(&download(&data.next_state, 786_432).unwrap(), &state_next);
         let actual_out = chain.project_out_device(&self.weights.out, GdnMatrixKind::Bf16, &row.normalized).unwrap();
         exact(actual_out.values(), &out);
-        tally.compared_words += HISTORY_ELEMENTS + VALUES + STATE_ELEMENTS + 2560;
+        tally.compared_words += 30_720 + 6_144 + 786_432 + 2560;
         // A mandatory drain invalidates every old capability.
         chain.drain().unwrap();
         assert_eq!(chain.device_buffer(&row.normalized, Role::Normalized).err(), Some(Error::IdentityMismatch));

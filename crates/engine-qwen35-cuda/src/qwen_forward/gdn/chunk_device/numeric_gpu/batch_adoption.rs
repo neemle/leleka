@@ -3,8 +3,8 @@
 //! Pure ownership and identity: no kernel runs, the final state is a recognisable pattern.
 
 use super::{
-    BindingIdentity, Context, Dimension, Error, GdnChunkDevice, GdnChunkRow, GdnPrior, HISTORY_ELEMENTS, LayerId,
-    Result, STATE_ELEMENTS, TestGdnComponentRows, component_owner, difference, download, driver_error, require,
+    BindingIdentity, Context, Dimension, Error, GdnChunkDevice, GdnChunkRow, GdnPrior, LayerId, Result,
+    TestGdnComponentRows, component_owner, difference, download, driver_error, require,
 };
 
 // Batch adoption of the Strata-prefill step. Pure ownership/identity: no kernel
@@ -33,11 +33,11 @@ fn adoption_rows() -> Result<(TestGdnComponentRows, TestGdnComponentRows)> {
 
 // The device writes the final state into `next`; the batch is refused, adopted and the chunk finished.
 fn adoption_phase(owner: &mut GdnChunkDevice<'_>, rows: &TestGdnComponentRows, first: &[GdnChunkRow]) -> Result<()> {
-    let before = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+    let before = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
     // The device wrote the final state into `next`; it becomes the chunk state once.
-    let pattern: Vec<f32> = (0..STATE_ELEMENTS).map(|i| (i % 29) as f32 / 64.0).collect();
+    let pattern: Vec<f32> = (0..786_432).map(|i| (i % 29) as f32 / 64.0).collect();
     stage_final_state(owner, &pattern)?;
-    let mut history = vec![0.25f32; HISTORY_ELEMENTS];
+    let mut history = vec![0.25f32; 30_720];
     history[7] = -0.5;
     refused_finishes(owner, first, &history)?;
     adopt_batch(owner, first, &history, (&pattern, &before))?;
@@ -96,7 +96,7 @@ fn adopt_batch(
 }
 
 fn adopted_states(owner: &GdnChunkDevice<'_>, history: &[f32], (pattern, before): (&[f32], &[f32])) -> Result<()> {
-    let adopted = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+    let adopted = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
     require(difference(&adopted, pattern)? == 0)?;
     require(difference(owner.history()?, history)? == 0)?;
     swapped_state(owner, before)
@@ -104,7 +104,7 @@ fn adopted_states(owner: &GdnChunkDevice<'_>, history: &[f32], (pattern, before)
 
 fn swapped_state(owner: &GdnChunkDevice<'_>, before: &[f32]) -> Result<()> {
     // The former chunk state is now the scratch `next`; the next batch starts at row 64.
-    let swapped = download(owner.next.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+    let swapped = download(owner.next.as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
     require(difference(&swapped, before)? == 0)
 }
 

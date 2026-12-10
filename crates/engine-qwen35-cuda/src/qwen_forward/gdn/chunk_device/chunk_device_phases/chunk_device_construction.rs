@@ -1,11 +1,12 @@
 //! Construction and admission of a `GdnChunkDevice`: prior-state upload, verification pool, optional row queue.
 //! Validates that rows, batches and micro-windows are exactly the next rows of the chunk from the cursor.
 //! Nothing is mutated until a clean drain completes the step.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkEdge, Context, DenseWeightCache, DeviceBuffer, Error,
-    GdnChunkDevice, GdnChunkMicro, GdnChunkRow, GdnChunkStart, GdnRowQueue, HISTORY_ELEMENTS, ModelBinding, Rc, Result,
-    STATE_ELEMENTS, driver_error, micro_rows, preflight_budget, upload, validate_values,
+    BindingIdentity, Cell, ChunkEdge, Context, DenseWeightCache, DeviceBuffer, Error, GdnChunkDevice, GdnChunkMicro,
+    GdnChunkRow, GdnChunkStart, GdnRowQueue, ModelBinding, Rc, Result, driver_error, micro_rows, preflight_budget,
+    upload, validate_values, GdnShape,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {
@@ -18,11 +19,12 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         let context = cache.retained_context(binding, current)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         start.validate_binding(&binding.identity())?;
-        validate_values(start.prior().values(), STATE_ELEMENTS)?;
-        validate_values(start.prior().history(), HISTORY_ELEMENTS)?;
+        let shape = shape_of(context);
+        validate_values(start.prior().values(), shape.state)?;
+        validate_values(start.prior().history(), shape.history)?;
         preflight_budget(
             context.budget_bytes(),
-            context.allocated_bytes().checked_add(CHUNK_DEVICE_CHARGE).ok_or(Error::Overflow)?,
+            context.allocated_bytes().checked_add(super::super::chunk_device_charge(shape)).ok_or(Error::Overflow)?,
         )?;
         let mut owner = Self::empty(context, failed, start);
         if let Err(primary) = owner.take_prior_owners(binding, cache) {
@@ -53,7 +55,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
     }
     fn copy_history(source: &[f32]) -> Result<Box<[f32]>> {
         let mut history = Vec::new();
-        history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
+        history.try_reserve_exact(source.len()).map_err(|_| Error::InputAllocation)?;
         history.extend_from_slice(source);
         Ok(history.into_boxed_slice())
     }
@@ -74,7 +76,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             Some(buffer) => buffer,
             None => upload(context, self.start.prior().values())?,
         });
-        self.next = Some(cache.take_gdn_scratch(context, STATE_ELEMENTS * 4)?);
+        self.next = Some(cache.take_gdn_scratch(context, shape_of(context).state_bytes())?);
         self.guard = Some(cache.take_gdn_guard(binding, context)?);
         Ok(())
     }
@@ -88,7 +90,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         let context = cache.retained_context(binding, current)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let workspace = cache.gdn_verification_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        validate_values(start.prior().history(), HISTORY_ELEMENTS)?;
+        validate_values(start.prior().history(), shape_of(context).history)?;
         let history = Self::copy_history(start.prior().history())?;
         let mut verified_rows = Vec::new();
         verified_rows.try_reserve_exact(start.count()).map_err(|_| Error::InputAllocation)?;

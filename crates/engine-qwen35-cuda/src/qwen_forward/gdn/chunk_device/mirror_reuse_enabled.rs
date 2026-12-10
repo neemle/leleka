@@ -1,9 +1,10 @@
 //! Edge and readout handles of a GDN chunk row, and the `prefill_gdn_mirror` switch for reusing the resident mirror.
 //! A `ChunkReadout` frees its device buffer on drop; it can be consumed only by the chain that owns its scope.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    Cell, ChunkEdge, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkMicro, GdnChunkRow, Rc, Result, VALUES,
-    driver_error, validate_values,
+    Cell, ChunkEdge, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkMicro, GdnChunkRow, Rc, Result, driver_error,
+    validate_values, GdnShape,
 };
 
 impl ChunkEdge {
@@ -40,10 +41,10 @@ impl<'ctx> ChunkReadout<'ctx> {
         if !self.same_owner(context, failed, scope) || !row.matches_readout(&self.row, self.identity) {
             return Err(Error::IdentityMismatch);
         }
-        if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
+        if self.buffer.as_ref().is_none_or(|b| b.len() != shape_of(self.context).values * 4) {
             return Err(Error::InvalidDimension);
         }
-        validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
+        validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, shape_of(self.context).values)?;
         Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
     }
 

@@ -1,10 +1,11 @@
 //! Kernel runners of the scalar GDN stages: gates, the recurrence step and the output norm, with their device
 //! upload, download and release helpers. Every output is read back and checked finite before use.
 //! Also the `prefill_gdn_pool` switch that pools the 3.1 MB state buffers across layers and chunks.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    CandidatePair, Context, DeviceBuffer, Error, InputBindingError, POOL_OVERRIDE, RecurrenceOperands, Result,
-    STATE_ELEMENTS, Stage, VALUES, driver_error,
+    CandidatePair, Context, DeviceBuffer, Error, InputBindingError, POOL_OVERRIDE, RecurrenceOperands, Result, Stage,
+    driver_error, GdnShape,
 };
 
 /// The device copies one `gates` call owns: alpha and beta always, dt and a only when no resident copy is lent.
@@ -49,7 +50,7 @@ fn upload_gate_inputs<'a>(
     resident: Option<[&DeviceBuffer<'_>; 2]>,
 ) -> Result<GateUploads<'a>> {
     for values in [host.alpha, host.beta, host.dt, host.a] {
-        validate_values(values, 48)?;
+        validate_values(values, shape_of(context).heads)?;
     }
     let alpha = upload(context, host.alpha)?;
     let beta = upload(context, host.beta)?;
@@ -64,12 +65,13 @@ fn run_gate_kernels<'a>(
     dt: &DeviceBuffer<'_>,
     a: &DeviceBuffer<'_>,
 ) -> Result<GateOutputs<'a>> {
-    let mut gate = allocate(context, 48)?;
-    let mut sigmoid = allocate(context, 48)?;
+    let heads = shape_of(context).heads;
+    let mut gate = allocate(context, heads)?;
+    let mut sigmoid = allocate(context, heads)?;
     context.gdn_beta_sigmoid_f32(beta, &mut sigmoid).map_err(driver_error)?;
-    let sigmoid_values = download(&sigmoid, 48)?;
+    let sigmoid_values = download(&sigmoid, heads)?;
     context.gdn_gate_softplus_f32(alpha, dt, a, &mut gate).map_err(driver_error)?;
-    let gate_values = download(&gate, 48)?;
+    let gate_values = download(&gate, heads)?;
     Ok(GateOutputs { gate, sigmoid, gate_values, sigmoid_values })
 }
 fn release_owned(buffer: Option<DeviceBuffer<'_>>) -> Result<()> {
@@ -88,14 +90,14 @@ struct RecurHost<'h> {
     beta: &'h [f32],
 }
 impl RecurHost<'_> {
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, shape: GdnShape) -> Result<()> {
         let operands = [
-            (self.state, STATE_ELEMENTS),
-            (self.q, 2048),
-            (self.k, 2048),
-            (self.v, VALUES),
-            (self.gate, 48),
-            (self.beta, 48),
+            (self.state, shape.state),
+            (self.q, shape.qk),
+            (self.k, shape.qk),
+            (self.v, shape.values),
+            (self.gate, shape.heads),
+            (self.beta, shape.heads),
         ];
         for (values, count) in operands {
             validate_values(values, count)?;
@@ -116,16 +118,17 @@ impl RecurHost<'_> {
 pub(super) fn recur(context: &Context<'_>, state: &[f32], operands: RecurrenceOperands<'_>) -> Result<CandidatePair> {
     let RecurrenceOperands { q, k, v, gate, beta } = operands;
     let host = RecurHost { state, q, k, v, gate, beta };
-    host.validate()?;
+    let shape = shape_of(context);
+    host.validate(shape)?;
     let [state, q, k, v, gate, beta] = host.upload_all(context)?;
-    let mut next = allocate(context, STATE_ELEMENTS)?;
-    let mut output = allocate(context, VALUES)?;
+    let mut next = allocate(context, shape.state)?;
+    let mut output = allocate(context, shape.values)?;
     let (qkv, gates) =
         (leleka_cuda_driver::GdnQkv { q: &q, k: &k, v: &v }, leleka_cuda_driver::GdnGates { gate: &gate, beta: &beta });
     let result = leleka_cuda_driver::GdnStepResult { next_state: &mut next, output: &mut output };
     context.gdn_step_f32(&state, qkv, gates, result).map_err(driver_error)?;
-    let next_values = download(&next, STATE_ELEMENTS)?;
-    let output_values = download(&output, VALUES)?;
+    let next_values = download(&next, shape.state)?;
+    let output_values = download(&output, shape.values)?;
     release([state, q, k, v, gate, beta, next, output])?;
     Ok((next_values, output_values))
 }
@@ -147,10 +150,10 @@ pub(super) fn out_norm(
     let (input, z) = upload_out_norm_inputs(context, input, z, gamma)?;
     let owned = upload_unless_resident(context, resident, gamma)?;
     let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let mut output = allocate(context, VALUES)?;
+    let mut output = allocate(context, shape_of(context).values)?;
     let readout = leleka_cuda_driver::GdnOutNormInput { readout: &input, z: &z };
     context.gdn_out_norm_f32(readout, gamma, &mut output, epsilon).map_err(driver_error)?;
-    let values = download(&output, VALUES)?;
+    let values = download(&output, shape_of(context).values)?;
     release_with_owned([input, z, output], owned)?;
     Ok(values)
 }
@@ -179,9 +182,10 @@ fn upload_out_norm_inputs<'a>(
     z: &[f32],
     gamma: &[f32],
 ) -> Result<(DeviceBuffer<'a>, DeviceBuffer<'a>)> {
-    validate_values(input, VALUES)?;
-    validate_values(z, VALUES)?;
-    validate_values(gamma, 128)?;
+    let shape = shape_of(context);
+    validate_values(input, shape.values)?;
+    validate_values(z, shape.values)?;
+    validate_values(gamma, shape.head)?;
     let input = upload(context, input)?;
     let z = upload(context, z)?;
     Ok((input, z))

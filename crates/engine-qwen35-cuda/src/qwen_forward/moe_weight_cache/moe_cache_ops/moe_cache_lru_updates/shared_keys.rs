@@ -20,7 +20,7 @@ pub(in super::super) fn shared_descriptors(
         binding.moe_weight_descriptor(weights, shared, SHARED_ROLES[2]).map_err(binding_error)?,
         binding.moe_shared_scalar_descriptor(weights).map_err(binding_error)?,
     ];
-    crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys)?;
+    crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys, binding.dims())?;
     Ok(keys)
 }
 

@@ -3,7 +3,7 @@
 //! The deferred form only records rows for the chunk-wide device gather; it never materialises per-row host values.
 
 use super::{
-    Context, Dimension, EMBEDDING_VALUES, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding,
+    Context, Dimension, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding,
     Position, QwenStepTxn, ResidualStreams, Result, Stage, StagedInput, TokenId, VOCABULARY, binding_error,
     PleTable, gather_rows, hash, kar_cache,
 };
@@ -40,7 +40,7 @@ impl InputStage {
         let embedding_span =
             super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputEmbedding, None);
         let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
-        let streams = ResidualStreams::broadcast(&embedding)?;
+        let streams = ResidualStreams::broadcast(&embedding, binding.dims().n)?;
         drop(embedding_span);
         let _ple_span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputPle, None);
         let ple = cache.gather(kar, &rows)?;
@@ -159,7 +159,7 @@ impl InputStage {
         let pending = binding.ple_issue(&rows).map_err(InputError::Binding)?;
         let embedding = binding.embedding_row(token.get()).map_err(InputError::Binding)?;
         let ple = gather_ple(binding, &rows, pending)?;
-        let streams = ResidualStreams::broadcast(&embedding).map_err(InputError::Validation)?;
+        let streams = ResidualStreams::broadcast(&embedding, binding.dims().n).map_err(InputError::Validation)?;
         Ok(InputReady {
             binding: binding.identity(),
             token,

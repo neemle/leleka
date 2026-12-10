@@ -67,6 +67,10 @@ impl Dims {
     pub const fn hc_width(&self) -> usize {
         self.hc * self.n
     }
+    /// Values of the input stage's convolution history: nine hyper-connection residuals.
+    pub const fn ple_history(&self) -> usize {
+        9 * self.hc_width()
+    }
     pub const fn qsa_layers(&self) -> usize {
         self.layers / self.full_interval
     }
@@ -98,6 +102,7 @@ mod tests {
         assert_eq!((flash.value_width(), flash.gdn_layers(), flash.qsa_layers()), (6144, 36, 12));
         assert_eq!((flash.experts, flash.experts_used, flash.ff, flash.heads), (512, 10, 640, 24));
         assert_eq!(flash.selection(), 2051);
+        assert_eq!(flash.ple_history(), 92_160);
         let q4 = QWEN4_35B.geometry.dims();
         assert_eq!((q4.n, q4.hc_width(), q4.hc_lr, q4.conv_channels()), (2048, 8192, 256, 8192));
         assert_eq!((q4.value_width(), q4.gdn_layers(), q4.qsa_layers()), (4096, 30, 10));

@@ -3,10 +3,9 @@
 //! Kept apart from input_stage so the history types can be checked and advanced without the input stage's callers.
 
 use super::{
-    BindingIdentity, Dimension, EMBEDDING_VALUES, Error, GrRole, InjectedResidual, InputBindingError, InputError,
-    LayerId, ModelBinding, PLE_HC, PLE_HISTORY, PleMicroBatchReady, PleMicroInput, PleOwner,
-    PlePending, PlePrior, PleReady, PleState, Position, QwenStepTxn, Rc, Result, Stage, TokenLayer, ple_values,
-    ple_zeros,
+    BindingIdentity, Dimension, Error, GrRole, InjectedResidual, InputBindingError, InputError, LayerId, ModelBinding,
+    PleMicroBatchReady, PleMicroInput, PleOwner, PlePending, PlePrior, PleReady, PleState, Position, QwenStepTxn, Rc,
+    Result, Stage, TokenLayer, ple_values, ple_zeros,
 };
 #[cfg(test)]
 use super::{InputReady, ResidualStreams, TokenId};
@@ -59,12 +58,13 @@ pub(in super::super) fn binding_error(error: InputBindingError) -> Error {
 #[cfg(test)]
 impl InputReady {
     pub(in super::super) fn test_fixture(token: TokenId, position: Position, binding: BindingIdentity) -> Self {
+        let n = binding.dims().n;
         Self {
             binding,
             token,
             position,
-            streams: ResidualStreams { values: vec![0.0; 4 * EMBEDDING_VALUES].into_boxed_slice() },
-            ple: vec![0.0; EMBEDDING_VALUES].into_boxed_slice(),
+            streams: ResidualStreams { values: vec![0.0; 4 * n].into_boxed_slice() },
+            ple: vec![0.0; n].into_boxed_slice(),
             ple_rows: [0; 16],
             deferred: false,
         }
@@ -100,12 +100,8 @@ impl PlePrior {
     }
 
     pub(in super::super) fn zero(binding: BindingIdentity, owner: &PleOwner) -> Result<Self> {
-        Ok(Self(Rc::new(PleState {
-            binding,
-            owner: owner.clone(),
-            next_position: 0,
-            history: ple_zeros(PLE_HISTORY)?,
-        })))
+        let history = ple_zeros(binding.dims().ple_history())?;
+        Ok(Self(Rc::new(PleState { binding, owner: owner.clone(), next_position: 0, history })))
     }
     pub(in super::super) fn validate(&self, binding: &BindingIdentity, owner: &PleOwner, pos: Position) -> Result<()> {
         if !self.0.binding.matches(binding) || !self.0.owner.matches(owner) || self.next_position() != pos.get() {
@@ -134,7 +130,7 @@ impl PlePrior {
         if rows == 0 {
             return Err(Error::InvalidDimension);
         }
-        ple_values(&history, PLE_HISTORY)?;
+        ple_values(&history, prior.0.binding.dims().ple_history())?;
         Ok(Self(Rc::new(PleState {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
@@ -148,7 +144,7 @@ impl PlePending {
         if identity.layer().get() != 1 || identity.position().get() != prior.next_position() {
             return Err(Error::IdentityMismatch);
         }
-        ple_values(&history, PLE_HISTORY)?;
+        ple_values(&history, prior.0.binding.dims().ple_history())?;
         Ok(Self {
             prior: prior.clone(),
             identity,
@@ -171,7 +167,7 @@ impl PlePending {
     }
     #[cfg(test)]
     pub(in super::super) fn test_next(prior: &PlePrior, identity: &TokenLayer) -> Result<Self> {
-        Self::new(prior, *identity, ple_zeros(PLE_HISTORY)?)
+        Self::new(prior, *identity, ple_zeros(prior.0.binding.dims().ple_history())?)
     }
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -186,7 +182,7 @@ impl PleMicroBatchReady<'_> {
         self.admit_ready(binding, residual, prior, txn)?;
         let identity = self.check_ready_source(binding, residual, txn)?;
         let row = self.rows.get_mut(self.next).and_then(Option::take).ok_or(Error::IdentityMismatch)?;
-        ple_values(&row.streams, PLE_HC)?;
+        ple_values(&row.streams, binding.dims().hc_width())?;
         let pending = PlePending::new(prior, identity, row.history)?;
         // This is the genuine completed causal history, not a final history
         // relabelled for an earlier position. Session admits it separately.

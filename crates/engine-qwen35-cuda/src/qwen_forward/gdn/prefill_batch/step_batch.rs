@@ -2,12 +2,13 @@
 //! resident matrices, run the closed batch program and settle. Edges are minted only after the whole batch drained
 //! finite and the chunk device adopted the final state; a refusal marks the chunk device and, on CUDA failure, the
 //! transport.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    BoundLayerKind, Buffers, CHANNELS, ChunkReady, Context, DenseWeightCache, DeviceBuffer, Dimension, Error,
-    GDN_BATCH_EPSILON, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnGemm, GdnMatrixKind, GdnMatrixRole,
-    GdnNativeFormat, LayerId, MIXED, ModelBinding, Result, Stage, TokenLayer, VALUE_HEADS, VALUES, download,
-    driver_error, f32_bytes, native_format, validate_values,
+    BoundLayerKind, Buffers, ChunkReady, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GDN_BATCH_EPSILON,
+    GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnGemm, GdnMatrixKind, GdnMatrixRole, GdnNativeFormat, LayerId,
+    ModelBinding, Result, Stage, TokenLayer, download, driver_error, f32_bytes, native_format, validate_values,
+    GdnShape,
 };
 use crate::qwen_forward::dense_weight_cache::GdnResident;
 use leleka_cuda_driver::GdnBatchPrefix;
@@ -47,10 +48,14 @@ pub(super) fn check_gdn_window(
 }
 
 /// Genuine rows only: each row's layer and identity match its input, with finite mixed values.
-pub(super) fn gather_gdn_rows(micro: &GdnChunkMicro, layer: LayerId) -> Result<(Vec<f32>, Vec<TokenLayer>)> {
+pub(super) fn gather_gdn_rows(
+    micro: &GdnChunkMicro,
+    layer: LayerId,
+    shape: GdnShape,
+) -> Result<(Vec<f32>, Vec<TokenLayer>)> {
     let tokens = micro.len();
     let mut host = Vec::new();
-    host.try_reserve_exact(tokens * MIXED).map_err(|_| Error::InputAllocation)?;
+    host.try_reserve_exact(tokens * shape.mixed).map_err(|_| Error::InputAllocation)?;
     let mut identities = Vec::new();
     identities.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
     for local in 0..tokens {
@@ -59,7 +64,7 @@ pub(super) fn gather_gdn_rows(micro: &GdnChunkMicro, layer: LayerId) -> Result<(
         if row.identity().layer() != layer || row.identity() != input.identity() {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(input.mixed(), MIXED)?;
+        validate_values(input.mixed(), shape.mixed)?;
         host.extend_from_slice(input.mixed());
         identities.push(input.identity());
     }
@@ -75,13 +80,14 @@ fn check_gdn_epsilon(resident: &GdnResident) -> Result<()> {
 }
 
 /// Every matrix must have its expected shape.
-fn check_gdn_shapes(resident: &GdnResident) -> Result<()> {
+fn check_gdn_shapes(resident: &GdnResident, shape: GdnShape) -> Result<()> {
+    let GdnShape { mixed, channels, values, heads, .. } = shape;
     for (role, columns, rows_) in [
-        (GdnMatrixRole::Qkv, MIXED, CHANNELS),
-        (GdnMatrixRole::Z, MIXED, VALUES),
-        (GdnMatrixRole::Out, VALUES, MIXED),
-        (GdnMatrixRole::Alpha, MIXED, VALUE_HEADS),
-        (GdnMatrixRole::Beta, MIXED, VALUE_HEADS),
+        (GdnMatrixRole::Qkv, mixed, channels),
+        (GdnMatrixRole::Z, mixed, values),
+        (GdnMatrixRole::Out, values, mixed),
+        (GdnMatrixRole::Alpha, mixed, heads),
+        (GdnMatrixRole::Beta, mixed, heads),
     ] {
         if resident.weights.shape(role) != (columns, rows_) {
             return Err(Error::InvalidDimension);
@@ -93,12 +99,13 @@ fn check_gdn_shapes(resident: &GdnResident) -> Result<()> {
 pub(super) fn gdn_operands<'a, 'ctx>(
     cache: &'a DenseWeightCache<'ctx>,
     resident: &'a GdnResident,
+    shape: GdnShape,
 ) -> Result<GdnOperands<'a, 'ctx>> {
     check_gdn_epsilon(resident)?;
     let aux = cache.gdn_aux(resident)?;
     let ([qkv, z, out, alpha, beta], [qkv_kind, z_kind, out_kind]) = gdn_matrices(cache, resident)?;
     let formats = [native_format(qkv_kind)?, native_format(z_kind)?, native_format(out_kind)?];
-    check_gdn_shapes(resident)?;
+    check_gdn_shapes(resident, shape)?;
     Ok(GdnOperands { qkv, z, out, alpha, beta, aux, formats })
 }
 
@@ -167,6 +174,7 @@ pub(super) fn run_gdn_program<'ctx, G: GdnGemm>(
     ops: &GdnOperands<'_, 'ctx>,
     bytes: &WindowBytes<'_, 'ctx>,
 ) -> Result<(Box<[f32]>, Box<[f32]>)> {
+    let resources_context = resources.context;
     let GdnBatchResources { batch, scratch, buffers, .. } = &mut *resources;
     let buffers = buffers.as_mut().ok_or(Error::IdentityMismatch)?;
     buffers.mixed.copy_from(&bytes.mixed).map_err(driver_error)?;
@@ -180,7 +188,7 @@ pub(super) fn run_gdn_program<'ctx, G: GdnGemm>(
     let _ = program;
     let completion = prefix.finish().map_err(driver_error)?;
     let next_history = completion.into_next_history().map_err(|_| Error::NonFinite)?;
-    let output = download(&buffers.bo, tokens * MIXED)?;
+    let output = download(&buffers.bo, tokens * shape_of(resources_context).mixed)?;
     Ok((next_history, output))
 }
 
@@ -228,12 +236,13 @@ pub(super) fn settle_gdn<'ctx>(
             return Err(primary);
         }
     };
+    let mixed = GdnShape::of(binding.dims()).mixed;
     let edges = owner.finish_micro(micro, &binding.identity(), history)?;
     let mut ready = Vec::new();
     ready.try_reserve_exact(identities.len()).map_err(|_| Error::InputAllocation)?;
-    for ((edge, identity), row_output) in edges.into_iter().zip(identities).zip(output.chunks_exact(MIXED)) {
+    for ((edge, identity), row_output) in edges.into_iter().zip(identities).zip(output.chunks_exact(mixed)) {
         let mut values = Vec::new();
-        values.try_reserve_exact(MIXED).map_err(|_| Error::InputAllocation)?;
+        values.try_reserve_exact(mixed).map_err(|_| Error::InputAllocation)?;
         values.extend_from_slice(row_output);
         ready.push(ChunkReady::from_batch(identity, binding.identity(), values.into_boxed_slice(), edge));
     }

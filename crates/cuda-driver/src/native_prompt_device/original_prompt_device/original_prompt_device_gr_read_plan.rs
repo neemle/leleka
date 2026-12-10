@@ -18,12 +18,12 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         let GrNormRequest { epsilon, is_normed: normed } = norm;
         self.profile_tag = if normed { "readn" } else { "read" };
         let lease = &mut residual.lease;
-        self.validate(lease, workspace)?;
+        super::super::traced("gr read validate", self.validate(lease, workspace))?;
         if !epsilon.is_finite() || epsilon < 0. {
             return Err(Error::InvalidQwenShape);
         }
         let t = lease.rows();
-        let plan = self.gr_read_plan(lease, workspace, weights)?;
+        let plan = super::super::traced("gr read plan", self.gr_read_plan(lease, workspace, weights))?;
         let v = plan.commands(epsilon, normed)?;
         self.run(
             lease,
@@ -40,12 +40,13 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         workspace: &NativeBatchWorkspace<'ctx>,
         weights: [&DeviceBuffer<'_>; 4],
     ) -> Result<GrReadPlan> {
-        let h = self.gr_read_spans(lease)?;
-        let shape = self.shape()?;
+        let h = super::super::traced("gr read spans", self.gr_read_spans(lease))?;
+        let shape = super::super::traced("hc shape", self.shape())?;
         let mut w = [h[0]; 4];
         let extents = [shape.norm_bytes(), shape.down_bytes(), shape.up_bytes(), shape.inject_bytes()];
         for (i, n) in extents.into_iter().enumerate() {
-            w[i] = self.weight(lease, workspace, weights[i], WeightExtent::new(n, if i == 0 { 4 } else { 2 }))?;
+            let extent = WeightExtent::new(n, if i == 0 { 4 } else { 2 });
+            w[i] = super::super::traced("gr read weight", self.weight(lease, workspace, weights[i], extent))?;
         }
         let low_half = self.profile == GrNativeProfile::HighAndLow;
         Ok(GrReadPlan::new(h, w, self.status()?, (lease.rows(), low_half), self.dims()))

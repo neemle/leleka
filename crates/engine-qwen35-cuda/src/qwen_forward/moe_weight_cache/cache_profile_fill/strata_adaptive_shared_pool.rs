@@ -58,7 +58,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.adaptive_precheck(binding, context)?;
         let (template, shared_keys, largest) = adaptive_template(binding)?;
         self.adaptive_outputs(binding, context, &template, mapped)?;
-        let mut shared = self.adaptive_shared_pool(shared_keys)?;
+        let mut shared = self.adaptive_shared_pool(shared_keys, binding.dims())?;
         let plan = self.adaptive_plan(file, &mut shared, largest, template)?;
         let adaptive_metadata = self.adaptive_admit(context, file.profile, &plan, &shared)?;
         // Persistent15-worker stacks/coordinator/fixed scratch belong to
@@ -130,8 +130,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
     fn adaptive_shared_pool(
         &self,
         shared_keys: Vec<[MoeWeightDescriptor; 4]>,
+        dims: leleka_cuda_driver::Dims,
     ) -> Result<cache_profile::SharedPermanentPool> {
-        let mut shared = cache_profile::SharedPermanentPool::new(shared_keys)?;
+        let mut shared = cache_profile::SharedPermanentPool::new(shared_keys, dims)?;
         let baseline = self.counters;
         shared.baseline =
             [baseline.hits, baseline.misses, baseline.read_bytes, baseline.upload_bytes, baseline.eviction_bytes];

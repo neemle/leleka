@@ -1,12 +1,13 @@
 //! Per-row and per-batch recurrence compute of a `GdnChunkDevice`: upload or borrow the inputs, run the step,
 //! read the readout back and mint the row edges. The earliest full-state refusal precedes the readout and any user.
 //! Also adopts the final state of a batch that drained clean.
+use crate::qwen_forward::gdn::shape_of;
 
 #[cfg(test)]
 use super::upload;
 use super::{
-    ChunkEdge, ChunkReadout, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, HISTORY_ELEMENTS, Rc, ReadoutDownload,
-    Result, VALUES, allocate, download, driver_error, preflight_budget, validate_values,
+    ChunkEdge, ChunkReadout, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, Rc, ReadoutDownload, Result, allocate,
+    download, driver_error, preflight_budget, validate_values, GdnShape,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {
@@ -26,7 +27,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             let cursor = self.cursor.checked_add(offset).ok_or(Error::Overflow)?;
             self.validate_batch_row(row, cursor)?;
         }
-        validate_values(&history, HISTORY_ELEMENTS)?;
+        validate_values(&history, shape_of(self.context).history)?;
         if self.state.is_none() || self.next.is_none() {
             return Err(Error::IdentityMismatch);
         }
@@ -65,7 +66,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         {
             return Err(Error::NonFinite);
         }
-        download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)
+        download(output.as_ref().ok_or(Error::IdentityMismatch)?, shape_of(self.context).values)
     }
     fn minted_readout(
         &self,
@@ -119,7 +120,8 @@ impl<'ctx> GdnChunkDevice<'ctx> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn check_compute_inputs(&self, row: &GdnChunkRow, inputs: [&[f32]; 5]) -> Result<()> {
         self.validate_row(row, &self.start.binding(), self.context)?;
-        for (values, count) in inputs.into_iter().zip([2048, 2048, VALUES, 48, 48]) {
+        let shape = shape_of(self.context);
+        for (values, count) in inputs.into_iter().zip([shape.qk, shape.qk, shape.values, shape.heads, shape.heads]) {
             validate_values(values, count)?;
         }
         preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())
@@ -134,7 +136,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         for values in inputs {
             temporary.push(upload(self.context, values)?);
         }
-        *output = Some(allocate(self.context, VALUES)?);
+        *output = Some(allocate(self.context, shape_of(self.context).values)?);
         self.context
             .gdn_step_f32(
                 Self::step_source(&self.initial, self.cursor, &self.state)?,
@@ -190,7 +192,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         if let Some((workspace, lease)) = &self.verification {
             workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take_readout(lease)
         } else {
-            allocate(self.context, VALUES)
+            allocate(self.context, shape_of(self.context).values)
         }
     }
     fn step_products(
@@ -272,7 +274,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         row.validate(&self.start, self.cursor, &self.start.binding())?;
-        validate_values(history, HISTORY_ELEMENTS)
+        validate_values(history, shape_of(self.context).history)
     }
     fn advance_row(&mut self, history: Option<Box<[f32]>>) -> Result<()> {
         std::mem::swap(&mut self.state, &mut self.next);

@@ -1,11 +1,9 @@
 //! The per-call device buffers of one batched GDN prefill step: BF16/FP16 activation images, projection outputs and
 //! rolling histories, sized for `tokens` rows. Allocated as one pool and released together, so a failed allocation
 //! leaves nothing behind.
+use crate::qwen_forward::gdn::shape_of;
 
-use super::{
-    ALPHA_BETA, Bf16Profile, Buffers, CHANNELS, Context, DeviceBuffer, Error, HISTORY_ELEMENTS, MIXED, Result,
-    VALUE_HEADS, VALUES, driver_error,
-};
+use super::{Bf16Profile, Buffers, Context, DeviceBuffer, Error, Result, alpha_beta, driver_error, GdnShape};
 
 impl<'ctx> Buffers<'ctx> {
     pub(super) fn allocated_bytes(&self) -> usize {
@@ -32,7 +30,7 @@ impl<'ctx> Buffers<'ctx> {
     }
     pub(super) fn new(context: &'ctx Context<'ctx>, tokens: usize, profile: Bf16Profile) -> Result<Self> {
         let lo = profile == Bf16Profile::HighPlusLow;
-        let sizes = Self::pool_sizes(tokens, lo);
+        let sizes = Self::pool_sizes(shape_of(context), tokens, lo);
         let mut pool = Vec::new();
         pool.try_reserve_exact(sizes.len()).map_err(|_| Error::InputAllocation)?;
         for bytes in sizes {
@@ -46,24 +44,25 @@ impl<'ctx> Buffers<'ctx> {
         }
         Self::from_pool(pool, lo)
     }
-    fn pool_sizes(tokens: usize, lo: bool) -> Vec<usize> {
-        let images = tokens * MIXED * 2;
-        let mut sizes = vec![tokens * MIXED * 4, images, images];
+    fn pool_sizes(shape: GdnShape, tokens: usize, lo: bool) -> Vec<usize> {
+        let GdnShape { mixed, channels, values, heads, history, .. } = shape;
+        let images = tokens * mixed * 2;
+        let mut sizes = vec![tokens * mixed * 4, images, images];
         if lo {
             sizes.push(images);
         }
         sizes.extend([
-            tokens * CHANNELS * 4,
-            tokens * VALUES * 4,
-            tokens * ALPHA_BETA * 4,
-            tokens * VALUE_HEADS * 4,
-            tokens * VALUE_HEADS * 4,
-            HISTORY_ELEMENTS * 4,
-            HISTORY_ELEMENTS * 4,
-            tokens * CHANNELS * 4,
-            tokens * VALUES * 4,
-            tokens * VALUES * 2,
-            tokens * MIXED * 4,
+            tokens * channels * 4,
+            tokens * values * 4,
+            tokens * alpha_beta(shape) * 4,
+            tokens * heads * 4,
+            tokens * heads * 4,
+            history * 4,
+            history * 4,
+            tokens * channels * 4,
+            tokens * values * 4,
+            tokens * values * 2,
+            tokens * mixed * 4,
         ]);
         sizes
     }

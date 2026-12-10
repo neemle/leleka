@@ -9,6 +9,16 @@ use crate::{
 };
 use std::ffi::CStr;
 const RESERVE: usize = 128 << 20;
+
+/// A refusal of a prompt-device step, named on stderr when driver errors are traced.
+pub(crate) fn traced<T>(site: &str, result: Result<T>) -> Result<T> {
+    if let Err(error) = &result
+        && crate::driver_errors_traced()
+    {
+        eprintln!("prompt device {site} refused: {error:?}");
+    }
+    result
+}
 mod stage_impl;
 mod stage_phases;
 pub use stage_impl::PromptInputStage;

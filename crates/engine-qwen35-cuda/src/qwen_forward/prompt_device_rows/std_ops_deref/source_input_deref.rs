@@ -29,11 +29,12 @@ impl<'source, 'ctx> PromptDeviceSource<'source, 'ctx> {
         if !std::ptr::eq(context, txn.cuda_context()?) || !std::ptr::eq(txn.input()?.as_ref(), input) {
             return Err(Error::IdentityMismatch);
         }
-        Self::check_input_values(input)?;
+        Self::check_input_values(binding, input)?;
         Ok(Self { binding: binding.identity(), context, input: SourceInput::Borrowed(input), original: None })
     }
-    fn check_input_values(input: &InputReady) -> Result<()> {
-        if input.streams().values().len() != 10240 || input.ple_embedding().len() != 2560 {
+    fn check_input_values(binding: &ModelBinding, input: &InputReady) -> Result<()> {
+        let dims = binding.dims();
+        if input.streams().values().len() != dims.hc_width() || input.ple_embedding().len() != dims.n {
             return Err(Error::InvalidDimension);
         }
         if input.streams().values().iter().chain(input.ple_embedding()).any(|x| !x.is_finite()) {
@@ -51,7 +52,8 @@ impl<'source, 'ctx> PromptDeviceSource<'source, 'ctx> {
         let key = txn.source_key(index, &input, context)?;
         // A deferred input (the batched KAR prompt path) keeps its values on the device; the driver checks them there.
         if !input.is_deferred() {
-            if input.streams().values().len() != 10240 || input.ple_embedding().len() != 2560 {
+            let dims = binding.dims();
+            if input.streams().values().len() != dims.hc_width() || input.ple_embedding().len() != dims.n {
                 return Err(Error::InvalidDimension);
             }
             if input.streams().values().iter().chain(input.ple_embedding()).any(|x| !x.is_finite()) {
@@ -77,7 +79,7 @@ impl PromptDeviceFinal {
             return Err(Error::IdentityMismatch);
         }
         if let FinalProduct::Host(streams) = &self.product {
-            if streams.len() != 10240 {
+            if streams.len() != binding.dims().hc_width() {
                 return Err(Error::IdentityMismatch);
             }
             if streams.iter().any(|value| !value.is_finite()) {

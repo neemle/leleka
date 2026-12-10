@@ -1,6 +1,7 @@
 //! The queued row of the GDN chain: conv, q/k norm, beta sigmoid, gates, recurrence and out-norm in ONE driver drain.
 //! The scalar chain's intermediate host readbacks and fences are gone; every stage output is still scanned for finite
 //! values and nothing is published unless the whole drain was clean. Also lends recurrence inputs to the caller.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
     Chain, DeviceBuffer, DeviceOperand, Error, GdnLayerInput, GdnRowQueue, Product, QkvInput, QueueInputs, QueuedRow,
@@ -71,7 +72,7 @@ impl<'ctx> Chain<'ctx> {
         // A completed numerical refusal is the same NonFinite as the scalar
         // chain's full readback validation; no history is returned.
         let values = completion.into_next_history().map_err(|_| Error::NonFinite)?;
-        validate_values(&values, Role::NextHistory.count())?;
+        validate_values(&values, Role::NextHistory.count(shape_of(self.context)))?;
         Ok(QueuedRow {
             next_history: Product {
                 slot: slots.next.slot,

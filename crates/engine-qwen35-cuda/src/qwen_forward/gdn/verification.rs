@@ -4,8 +4,8 @@ use super::super::session::{
     chunk::{GdnChunkRow, GdnChunkStart},
 };
 use super::{
-    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnPrior, HISTORY_ELEMENTS, LayerId, Result,
-    STATE_ELEMENTS, Stage, TokenLayer, VALUES, allocate, chain, download, driver_error, validate_values,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnPrior, LayerId, Result, Stage, TokenLayer, allocate, chain,
+    download, driver_error, validate_values, GdnShape,
 };
 #[cfg(test)]
 use super::{CandidatePair, upload};
@@ -15,9 +15,20 @@ use std::{
     rc::{Rc, Weak},
 };
 
-pub(in crate::qwen_forward) const DEVICE_BYTES: usize = 18_350_596;
-const SLOTS: usize = 36 * 3;
-const COUNTS: [usize; 4] = [CHANNELS, CHANNELS, 48, 48];
+/// Verified rows kept per GDN layer.
+const ROWS_PER_LAYER: usize = 3;
+/// Device bytes of the verification workspace: three states, the four products of every slot, one readout, one status.
+pub(in crate::qwen_forward) const fn device_bytes(shape: GdnShape) -> usize {
+    3 * shape.state_bytes() + slots(shape) * shape.four_borrow_bytes() + shape.values * 4 + 4
+}
+/// Slots of the workspace: the verified rows of every GDN layer.
+const fn slots(shape: GdnShape) -> usize {
+    (shape.layers - shape.layers / shape.interval) * ROWS_PER_LAYER
+}
+/// Elements of the four products of a slot: the whole QK, H, gate and beta.
+const fn counts(shape: GdnShape) -> [usize; 4] {
+    [shape.channels, shape.channels, shape.heads, shape.heads]
+}
 const RESERVE: usize = 128 * 1024 * 1024;
 type LayerStorage<'ctx> = ([DeviceBuffer<'ctx>; 3], GdnStateFiniteGuard<'ctx>);
 

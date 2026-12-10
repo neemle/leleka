@@ -8,6 +8,7 @@ use super::{
 #[cfg(test)]
 use super::{Observations, compose_observed};
 use leleka_cuda_driver::{Driver, PleClosedWeights};
+const FLASH: leleka_cuda_driver::Dims = leleka_cuda_driver::FLASH_NEXT.geometry.dims();
 struct Matrices<'ctx> {
     key: DeviceBuffer<'ctx>,
     value: DeviceBuffer<'ctx>,
@@ -22,7 +23,7 @@ fn refused(
     (key, value, aux): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, [&DeviceBuffer<'_>; 4]),
     (embedding, streams, history): (&[f32], &[f32], &[f32]),
 ) -> Result<PleCandidate> {
-    let rows = PleRows { embedding, streams, history };
+    let rows = PleRows { dims: FLASH, embedding, streams, history };
     compose(ctx, PleClosedWeights { key, value, aux }, rows, Rc::new(Cell::new(false)))
 }
 
@@ -62,7 +63,7 @@ fn prove_trace(ctx: &Context<'_>, matrices: &Matrices<'_>, charged: usize, zero:
     assert_eq!(ctx.allocated_bytes(), charged);
     let failed = Rc::new(Cell::new(false));
     let weights = PleClosedWeights { key: &matrices.key, value: &matrices.value, aux: matrices.aux() };
-    let rows = PleRows { embedding: &embedding, streams: &streams, history: &history };
+    let rows = PleRows { dims: FLASH, embedding: &embedding, streams: &streams, history: &history };
     let observed = compose_observed(ctx, weights, rows, failed.clone()).unwrap();
     check_trace(observed, &expected);
     assert_eq!(embedding.iter().chain(&streams).chain(&history).map(|x| x.to_bits()).collect::<Vec<_>>(), snapshot);
@@ -183,10 +184,10 @@ fn prove_transport(
     charged: usize,
     embedding: &[f32],
 ) {
-    let mut first = Transport::new(ctx, Rc::new(Cell::new(false))).unwrap();
+    let mut first = Transport::new(ctx, FLASH, Rc::new(Cell::new(false))).unwrap();
     let finite = owned_key(&mut first, matrices);
     assert_eq!(first.validate(&finite, Role::KeyNorm), Err(Error::IdentityMismatch));
-    let second = Transport::new(ctx, Rc::new(Cell::new(false))).unwrap();
+    let second = Transport::new(ctx, FLASH, Rc::new(Cell::new(false))).unwrap();
     assert_eq!(second.validate(&finite, Role::Key), Err(Error::IdentityMismatch));
     second.finish(Ok(())).unwrap();
     let bad = first.allocate(4).unwrap();
@@ -197,7 +198,7 @@ fn prove_transport(
     assert_eq!(first.finish::<()>(Err(Error::NonFinite)), Err(Error::NonFinite));
     assert_eq!(ctx.allocated_bytes(), charged);
     {
-        let mut t = Transport::new(ctx, Rc::new(Cell::new(false))).unwrap();
+        let mut t = Transport::new(ctx, FLASH, Rc::new(Cell::new(false))).unwrap();
         t.upload(embedding).unwrap();
     }
     assert_eq!(ctx.allocated_bytes(), charged);
@@ -207,10 +208,10 @@ fn prove_transport(
 /// A sticky failure flag refuses a new transport, and a context below the peak refuses it too.
 fn prove_sticky_policy(ctx: &Context<'_>, device: &leleka_cuda_driver::Device<'_>) {
     let sticky = Rc::new(Cell::new(true));
-    assert!(matches!(Transport::new(ctx, sticky.clone()), Err(Error::CudaExecution)));
+    assert!(matches!(Transport::new(ctx, FLASH, sticky.clone()), Err(Error::CudaExecution)));
     assert!(sticky.get());
-    let tiny = device.create_context(super::super::PLE_DEVICE_PEAK - 1).unwrap();
-    assert!(matches!(Transport::new(&tiny, Rc::new(Cell::new(false))), Err(Error::InputAllocation)));
+    let tiny = device.create_context(super::super::ple_device_peak(FLASH) - 1).unwrap();
+    assert!(matches!(Transport::new(&tiny, FLASH, Rc::new(Cell::new(false))), Err(Error::InputAllocation)));
     assert_eq!(tiny.allocated_bytes(), 0);
     tiny.close().unwrap();
 }
