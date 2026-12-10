@@ -11,7 +11,7 @@ use super::{
     Context, Error, ExpertTierConfig, ModelBinding, OriginalRankedExperts, Result, driver_error, original_cache_startup,
 };
 use leleka_cuda_driver::{
-    Budget, ExpertResidency, KvSpec, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Residency, allocate_experts, decide,
+    Allocation, Budget, ExpertResidency, KvSpec, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Residency, allocate_experts, decide,
 };
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,8 @@ pub(super) struct Pacer {
 
 impl Pacer {
     pub(super) fn new(mib_per_second: u32, layer_bytes: Vec<usize>) -> Self {
-        Self { bytes_per_second: f64::from(mib_per_second) * MIB as f64, started: Instant::now(), read: 0.0, layer_bytes }
+        let bytes_per_second = f64::from(mib_per_second) * MIB as f64;
+        Self { bytes_per_second, started: Instant::now(), read: 0.0, layer_bytes }
     }
     /// One expert of `layer` was read.
     pub(super) fn paced(&mut self, layer: usize) {
@@ -71,59 +72,80 @@ pub(super) fn choose(
 ) -> Result<Option<Resident>> {
     let placement = binding.serving().kernel_set.placement;
     let mode = config.residency_override.unwrap_or(placement.expert_residency);
-    if mode == ExpertResidency::Subset {
-        return Ok(None);
-    }
-    if config.slots > 0 || config.per_layer {
-        note("the operator fixed the slot count or the per-layer plan: the computed expert placement is not used");
+    if !computed_placement_applies(mode, config) {
         return Ok(None);
     }
     let geometry = original_cache_startup::Geometry::from_binding(binding)?;
+    let slot_bytes = geometry.slot_bytes()?;
+    let budget = measure((binding, context), config, request, (&geometry, &slot_bytes))?;
+    let allocation = allocate_experts(&budget).map_err(|refusal| {
+        note(&format!("expert placement refused: {refusal}"));
+        Error::InputAllocation
+    })?;
+    let decision = decide(mode, &allocation);
+    note(&allocation.report(verdict(decision, &allocation)));
+    let rate = config.warm_rate_override_mib_s.unwrap_or(placement.warm_rate_mib_s);
+    match decision {
+        Residency::Computed(resident) => Ok(Some(Resident {
+            ranked: OriginalRankedExperts::first(geometry.shape, resident),
+            pacer: Pacer::new(rate, geometry.layer_bytes),
+        })),
+        Residency::Operator => Ok(None),
+        Residency::Refused => Err(Error::InputAllocation),
+    }
+}
+
+/// The computed placement is off for a `subset` profile and when the operator fixed the slot count or the per-layer
+/// plan.
+fn computed_placement_applies(mode: ExpertResidency, config: &ExpertTierConfig) -> bool {
+    if mode == ExpertResidency::Subset {
+        return false;
+    }
+    let fixed = config.slots > 0 || config.per_layer;
+    if fixed {
+        note("the operator fixed the slot count or the per-layer plan: the computed expert placement is not used");
+    }
+    !fixed
+}
+
+fn verdict(decision: Residency, allocation: &Allocation) -> &'static str {
+    match decision {
+        Residency::Computed(_) if allocation.is_complete() => "keeping every routed expert resident; nothing is staged",
+        Residency::Computed(_) => "keeping a partial set resident, equal per layer; the rest is staged over PCIe",
+        Residency::Operator => "no room for a computed set; the operator's hot subset and staging apply",
+        Residency::Refused => "refused: the profile asks for every expert resident and they do not fit",
+    }
+}
+
+/// What the device and the bound model say: the free VRAM under the context budget, the KV already placed and what the
+/// profile asks of it, and the bytes of the experts, the prompt tail and the staging blobs.
+fn measure<'a>(
+    (binding, context): (&ModelBinding, &Context<'_>),
+    config: &ExpertTierConfig,
+    request: Request,
+    (geometry, slot_bytes): (&original_cache_startup::Geometry, &'a [u64]),
+) -> Result<Budget<'a>> {
+    let placement = binding.serving().kernel_set.placement;
     let free = original_cache_startup::usable_room(
         context.memory_info().map_err(|e| driver_error(&e))?.0,
         context.budget_bytes(),
         context.allocated_bytes(),
     );
     let mib = |bytes: usize| (bytes / MIB) as u64;
-    let slot_bytes = geometry.slot_bytes()?;
-    let budget = Budget {
+    let kv_placed_mib = request.kv_placed_bytes / MIB as u64;
+    Ok(Budget {
         free_mib: mib(free),
-        kv_placed_mib: request.kv_placed_bytes / MIB as u64,
+        kv_placed_mib,
         kv: request.kv,
         context_tokens: u64::from(config.context_tokens_override.unwrap_or(placement.context_tokens)),
-        weights_and_buffers_mib: mib(context.allocated_bytes()).saturating_sub(request.kv_placed_bytes / MIB as u64),
-        layer_slot_bytes: &slot_bytes,
+        weights_and_buffers_mib: mib(context.allocated_bytes()).saturating_sub(kv_placed_mib),
+        layer_slot_bytes: slot_bytes,
         experts_per_layer: geometry.shape.experts,
         prompt_tail_bytes: geometry.tail_slots(request.prompt_tail_bytes).saturating_mul(geometry.max_blob) as u64,
         staging_bytes: ORIGINAL_VERIFY_MAX_PCIE_FETCHES.saturating_mul(geometry.max_blob) as u64,
         reserve_mib: (config.reserve_mib + config.decode_reserve_mib) as u64,
         safety_margin_mib: u64::from(placement.safety_margin_mib),
-    };
-    let allocation = match allocate_experts(&budget) {
-        Ok(allocation) => allocation,
-        Err(refusal) => {
-            note(&format!("expert placement refused: {refusal}"));
-            return Err(Error::InputAllocation);
-        }
-    };
-    let decision = decide(mode, &allocation);
-    note(&allocation.report(match decision {
-        Residency::Computed(_) if allocation.is_complete() => "keeping every routed expert resident; nothing is staged",
-        Residency::Computed(_) => "keeping a partial set resident, equal per layer; the rest is staged over PCIe",
-        Residency::Operator => "no room for a computed set; the operator's hot subset and staging apply",
-        Residency::Refused => "refused: the profile asks for every expert resident and they do not fit",
-    }));
-    match decision {
-        Residency::Computed(resident) => {
-            let rate = config.warm_rate_override_mib_s.unwrap_or(placement.warm_rate_mib_s);
-            Ok(Some(Resident {
-                ranked: OriginalRankedExperts::first(geometry.shape, resident),
-                pacer: Pacer::new(rate, geometry.layer_bytes),
-            }))
-        }
-        Residency::Operator => Ok(None),
-        Residency::Refused => Err(Error::InputAllocation),
-    }
+    })
 }
 
 fn note(text: &str) {

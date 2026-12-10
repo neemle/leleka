@@ -154,7 +154,12 @@ fn the_order_of_a_complete_set_follows_the_file_and_a_partial_set_goes_round_rob
 fn the_budget_line_prints_every_figure_and_nothing_wraps() {
     let slots = qwen4_slots();
     let line = allocate(&qwen4(&slots, 24_378, 262_144)).unwrap().to_string();
-    for part in ["KV 599 MiB in VRAM (+2640 MiB pinned host) for 262144 tokens, int8", "experts resident 10240/10240", "free 24378 MiB"] {
+    let parts = [
+        "KV 599 MiB in VRAM (+2640 MiB pinned host) for 262144 tokens, int8",
+        "experts resident 10240/10240",
+        "free 24378 MiB",
+    ];
+    for part in parts {
         assert!(line.contains(part), "{part}: {line}");
     }
     let broken = Budget { prompt_tail_bytes: u64::MAX, ..qwen4(&slots, 24_378, 262_144) };

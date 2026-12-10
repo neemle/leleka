@@ -28,14 +28,7 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
         return Ok(None);
     }
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
-    let mut profile = read_profile(config, binding)?;
-    let mut pacer = None;
-    if profile.is_none() {
-        // no ranked profile: the computed default may keep every routed expert resident (`full_residency`)
-        if let Some(resident) = full_residency::choose(binding, context, config, request)? {
-            (profile, pacer) = (Some(resident.ranked), Some(resident.pacer));
-        }
-    }
+    let (profile, mut pacer) = ranked_experts(binding, context, config, request)?;
     warn_decode_headroom(config);
     let mut options = cache_options(config, profile.is_some(), prefill_capacity)?;
     options.tail_bytes = if pacer.is_some() { request.prompt_tail_bytes } else { 0 };
@@ -43,20 +36,35 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     let Some(mut cache) = original_cache_startup::open(binding, context, options, profile.as_ref(), 0)? else {
         return Ok(None);
     };
-    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()), memory, pacer.as_mut())?;
+    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref(), pacer.as_mut()), memory)?;
     if let Some(pacer) = &pacer {
         full_residency::note_warmed(filled, pacer);
     }
     Ok(Some((cache, filled)))
+}
+/// The experts the cache is filled with, in rank order: the operator's profile file, else the computed placement of
+/// the profile's policy (`full_residency`) with the pacer that reads it from the mapped file; none: the hot subset.
+fn ranked_experts(
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    config: &ExpertTierConfig,
+    request: full_residency::Request,
+) -> Result<(Option<OriginalRankedExperts>, Option<full_residency::Pacer>)> {
+    if let Some(profile) = read_profile(config, binding)? {
+        return Ok((Some(profile), None));
+    }
+    Ok(match full_residency::choose(binding, context, config, request)? {
+        Some(resident) => (Some(resident.ranked), Some(resident.pacer)),
+        None => (None, None),
+    })
 }
 /// Fills the opened cache from a non-empty profile and pins the complement within the resident budget.
 fn fill_and_pin<'ctx>(
     binding: &ModelBinding,
     moe: &MoeWeightCache<'ctx>,
     (bank, cache): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, &mut OriginalExpertCache<'ctx>),
-    (config, profile): (&ExpertTierConfig, Option<&OriginalRankedExperts>),
+    (config, profile, pacer): (&ExpertTierConfig, Option<&OriginalRankedExperts>, Option<&mut full_residency::Pacer>),
     memory: &MemoryServices,
-    pacer: Option<&mut full_residency::Pacer>,
 ) -> Result<usize> {
     let Some(profile) = profile.filter(|p| !p.is_empty()) else { return Ok(0) };
     let filled = fill_from_profile(binding, moe, bank, cache, (profile, pacer))?;

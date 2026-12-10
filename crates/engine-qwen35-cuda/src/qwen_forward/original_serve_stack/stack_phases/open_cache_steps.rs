@@ -112,19 +112,16 @@ pub(super) fn open_expert_cache<'ctx>(
     layout: PrefillLayoutOptions,
 ) -> std::result::Result<(Option<OriginalExpertCache<'ctx>>, Option<usize>), ServeFailure> {
     let mut loan = None;
-    // the prompt path's working bytes: the empty tail a resident-everything cache keeps for its loan
-    let tail_bytes = match config.expert_tier.prefill_borrow {
-        true => prefill_bytes(layout).map_err(at("prefill bytes"))?,
-        false => 0,
-    };
+    // the prompt path's working bytes: the empty tail a computed placement keeps for its loan
+    let prompt_bytes = prefill_bytes(layout).map_err(at("prefill bytes"))?;
+    let tail_bytes = if config.expert_tier.prefill_borrow { prompt_bytes } else { 0 };
     let request = placement_request(binding, config, tail_bytes)?;
     let expert_cache = match open_tier_staged(binding, context, moe, (config, request))? {
         Some((cache, filled)) => {
-            // a profile ranks the experts; so does the computed everything-resident set (`filled` of it)
-            if config.expert_tier.prefill_borrow && (config.expert_tier.profile.is_some() || filled > 0) {
-                loan =
-                    original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
-                        .map_err(at("expert-cache loan"))?;
+            // a profile ranks the experts; so does the computed placement (`filled` of it)
+            let ranked = config.expert_tier.profile.is_some() || filled > 0;
+            if config.expert_tier.prefill_borrow && ranked {
+                loan = original_serve_residency::loan_slots(&cache, prompt_bytes).map_err(at("expert-cache loan"))?;
             }
             note_expert_cache(&cache, filled, loan);
             note_tier_adaptation(&config.expert_tier);

@@ -108,8 +108,8 @@ impl fmt::Display for ContextTooLarge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "a context of {} tokens does not fit this card (KV and working buffers); the largest context that fits is \
-             {} tokens",
+            "a context of {} tokens cannot be served: its KV and the working buffers do not fit this card's free VRAM, \
+             or it is past the serving geometry; the largest context that fits is {} tokens",
             self.requested_tokens, self.largest_tokens
         )
     }
@@ -191,45 +191,51 @@ impl fmt::Display for Allocation {
     }
 }
 
-/// The KV of the requested context and the working buffers come first; the routed experts take what is left, one expert
-/// of every layer in turn (expert 0 of all layers, then expert 1, ...), so every layer keeps an equal share. A context
+impl Budget<'_> {
+    /// What the working buffers keep free: the prompt tail, the staging blobs, the operator's reserves and the margin.
+    fn working_bytes(&self) -> u64 {
+        let reserves = self.reserve_mib.saturating_add(self.safety_margin_mib).saturating_mul(MIB);
+        self.prompt_tail_bytes.saturating_add(self.staging_bytes).saturating_add(reserves)
+    }
+}
+
+/// `(experts, bytes)` of the routed experts that fit `room`, one expert of every layer in turn (expert 0 of all
+/// layers, then expert 1, ...) so every layer keeps an equal share.
+fn share_experts(layer_slot_bytes: &[u64], experts_per_layer: usize, room: u64) -> (usize, u64) {
+    let round: u64 = layer_slot_bytes.iter().fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
+    let rounds = if round == 0 { 0 } else { (room / round).min(experts_per_layer as u64) };
+    let (mut resident, mut used) = (rounds as usize * layer_slot_bytes.len(), rounds * round);
+    if rounds < experts_per_layer as u64 {
+        for &bytes in layer_slot_bytes {
+            if used.saturating_add(bytes) > room {
+                break;
+            }
+            (used, resident) = (used + bytes, resident + 1);
+        }
+    }
+    (resident, used)
+}
+
+/// The KV of the requested context and the working buffers come first; the routed experts take what is left. A context
 /// whose KV and working buffers alone do not fit is refused with the largest one that does.
 pub fn allocate(budget: &Budget<'_>) -> Result<Allocation, ContextTooLarge> {
-    let layers = budget.layer_slot_bytes.len();
-    let working_bytes = budget
-        .prompt_tail_bytes
-        .saturating_add(budget.staging_bytes)
-        .saturating_add(budget.reserve_mib.saturating_add(budget.safety_margin_mib).saturating_mul(MIB));
+    let working_bytes = budget.working_bytes();
     // the placed KV session is part of what the experts and the KV share; it cannot shrink below what it holds
     let available = budget.free_mib.saturating_add(budget.kv_placed_mib).saturating_mul(MIB);
     let kv_bytes = budget.kv.vram_bytes(budget.context_tokens).max(budget.kv_placed_mib.saturating_mul(MIB));
     let for_kv = available.saturating_sub(working_bytes);
     if budget.context_tokens > budget.kv.max_tokens || kv_bytes > for_kv {
-        return Err(ContextTooLarge {
-            requested_tokens: budget.context_tokens,
-            largest_tokens: budget.kv.largest_context(for_kv),
-        });
+        let largest_tokens = budget.kv.largest_context(for_kv);
+        return Err(ContextTooLarge { requested_tokens: budget.context_tokens, largest_tokens });
     }
     let room = for_kv - kv_bytes;
-    let round: u64 = budget.layer_slot_bytes.iter().fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
-    let experts_total = layers.saturating_mul(budget.experts_per_layer);
-    let rounds = if round == 0 { 0 } else { (room / round).min(budget.experts_per_layer as u64) };
-    let mut resident = rounds as usize * layers;
-    let mut used = rounds * round;
-    if rounds < budget.experts_per_layer as u64 {
-        for &bytes in budget.layer_slot_bytes {
-            if used.saturating_add(bytes) > room {
-                break;
-            }
-            used += bytes;
-            resident += 1;
-        }
-    }
+    let (resident, used) = share_experts(budget.layer_slot_bytes, budget.experts_per_layer, room);
+    let everything: u64 = budget.layer_slot_bytes.iter().fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
     Ok(Allocation {
         experts_resident: resident,
-        experts_total,
+        experts_total: budget.layer_slot_bytes.len().saturating_mul(budget.experts_per_layer),
         experts_mib: used.div_ceil(MIB),
-        experts_total_mib: round.saturating_mul(budget.experts_per_layer as u64).div_ceil(MIB),
+        experts_total_mib: everything.saturating_mul(budget.experts_per_layer as u64).div_ceil(MIB),
         working_mib: working_bytes.div_ceil(MIB),
         free_mib: budget.free_mib,
         context_tokens: budget.context_tokens,
@@ -239,6 +245,7 @@ pub fn allocate(budget: &Budget<'_>) -> Result<Allocation, ContextTooLarge> {
         left_mib: (room - used).div_ceil(MIB),
     })
 }
+
 
 /// The residency the stack applies: the profile's mode (or the operator's test override) against the allocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -184,6 +184,12 @@ impl ExpertTierConfig {
         if let Some(v) = serve_var(env, "EXPERT_PER_LAYER") {
             self.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
         }
+        self.read_profile_overrides(env)?;
+        read_number(env, "VRAM_RESERVE_MIB", &mut self.reserve_mib)?;
+        read_number(env, "DECODE_RESERVE_MIB", &mut self.decode_reserve_mib)
+    }
+    /// The test overrides of the model profile's placement values (residency mode, warm pace, launch context).
+    fn read_profile_overrides(&mut self, env: &impl EnvSource) -> Result<()> {
         if let Some(v) = serve_var(env, "EXPERT_RESIDENCY") {
             self.residency_override = Some(match v.as_str() {
                 "auto" => leleka_cuda_driver::ExpertResidency::Auto,
@@ -198,8 +204,7 @@ impl ExpertTierConfig {
         if let Some(v) = serve_var(env, "CONTEXT_TOKENS") {
             self.context_tokens_override = Some(v.parse().map_err(|_| Error::InvalidDimension)?);
         }
-        read_number(env, "VRAM_RESERVE_MIB", &mut self.reserve_mib)?;
-        read_number(env, "DECODE_RESERVE_MIB", &mut self.decode_reserve_mib)
+        Ok(())
     }
     fn read_pcie(&mut self, env: &impl EnvSource) -> Result<()> {
         if let Some(v) = serve_var(env, "PCIE_FRAC") {
