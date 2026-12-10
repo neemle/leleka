@@ -99,8 +99,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.admit_mtp_input_workspace(binding)?;
         let baseline = self.counters;
         let mut layers = self.profile_layers(binding)?;
-        let keys = std::mem::take(&mut layers.shared_keys);
-        let mut shared = cache_profile::SharedPermanentPool::new(keys, binding.dims())?;
+        let mut shared = cache_profile::SharedPermanentPool::new(layers.shared_keys.split_off(0), binding.dims())?;
         shared.baseline =
             [baseline.hits, baseline.misses, baseline.read_bytes, baseline.upload_bytes, baseline.eviction_bytes];
         Ok((layers, SharedPoolSeed { pool: shared, baseline }))
