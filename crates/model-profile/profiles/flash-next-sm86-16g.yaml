@@ -64,3 +64,4 @@ placement:
 # How a decode window is recorded: today's single stream.
 decode:
   side_streams: false
+  chain_gr: false

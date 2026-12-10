@@ -58,7 +58,8 @@ placement:
   warm_rate_mib_s: 1024
   kv_quant: int8
   context_tokens: 262144
-# How a decode window is recorded: the GDN mixer, the QSA prelude and the shared expert on side streams (sm_120 only;
-# paired A/B on the 5090 with identical tokens).
+# How a decode window is recorded (sm_120 only; paired A/Bs on the 5090 with identical tokens): the GDN mixer, the QSA
+# prelude and the shared expert on side streams, and the hyper-connection reads as the chain kernels.
 decode:
   side_streams: true
+  chain_gr: true

@@ -105,6 +105,8 @@ pub(crate) static STAGE_PRIORITY: EnvSetting<Option<Option<u64>>> =
 // Settings parsed from several variables (or from the host) by one function of the module that owns them.
 pub(crate) static CHAIN_FLAGS: LazySetting<crate::original_verify::chain::ChainFlags> =
     LazySetting::new(crate::original_verify::chain::flags_from_environment);
+pub(crate) static CHAIN_GR_LEFT_TO_MODEL: LazySetting<bool> =
+    LazySetting::new(crate::original_verify::chain::gr_left_to_model_from_environment);
 pub(crate) static DMA_OPTIONS: LazySetting<(bool, bool, bool)> =
     LazySetting::new(crate::original_verify::dma_options_from_host);
 pub(crate) static PCIE_FAST_KERNEL: LazySetting<Option<crate::original_verify::moe::PcieFastKernel>> =

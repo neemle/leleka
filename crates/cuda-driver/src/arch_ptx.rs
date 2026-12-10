@@ -34,6 +34,19 @@ thread_local! {
     static THREAD_KERNEL_SET: std::cell::Cell<Option<&'static KernelSet>> = const { std::cell::Cell::new(None) };
 }
 
+/// Whether the device current on this thread is a compute capability 12.x one (the sm_120 switches apply). The first
+/// answer from a current context is kept for the process (one serving device); with no current context: `false`.
+pub(crate) fn current_device_is_12x() -> bool {
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(&known) = KNOWN.get() {
+        return known;
+    }
+    match imp::current_cc() {
+        Some((major, _)) => *KNOWN.get_or_init(|| major >= 12),
+        None => false,
+    }
+}
+
 /// Run `body` with `set` as this thread's kernel set.
 #[cfg(test)]
 pub(crate) fn with_thread_kernel_set<R>(set: &'static KernelSet, body: impl FnOnce() -> R) -> R {

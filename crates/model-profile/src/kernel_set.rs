@@ -189,8 +189,8 @@ pub const QWEN4_35B: KernelSet = KernelSet {
         kv_quant: KvQuant::Int8,
         context_tokens: 262_144,
     },
-    // side streams: paired A/B on the 5090 (STRA-409), identical tokens, see the profile's decode section
-    decode: DecodeSwitches { side_streams: true },
+    // paired A/Bs on the 5090 (STRA-409), identical tokens, see the profile's decode section
+    decode: DecodeSwitches { side_streams: true, chain_gr: true },
     blocker: Some(
         "the host tables follow the model, but the native CPU expert tier, the fixed 512-expert routers and the \
          grouped MMQ launches are still Flash-Next only, and nothing has run on a device",

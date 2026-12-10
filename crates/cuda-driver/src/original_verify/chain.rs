@@ -7,6 +7,8 @@
 //! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on except `qsa` (measured slower, section 6);
 //! a comma list (`glue,ab,gr,qsa`) selects some; `LELEKA_CHAIN_<GROUP>=0|1` overrides one
 //!   group (`GLUE`, `AB`, `GR`, `QSA`, `TINY`, `HEAD`, `MTP`).
+//! * With neither `LELEKA_CHAIN` nor `LELEKA_CHAIN_GR` set, the served model's `decode.chain_gr` decides `gr` on a
+//!   12.x card (Qwen4: on, Flash-Next: off).
 //! * `glue`: plan copy (`wait flag A` + `copy_i32_from_mapped` in one launch), CPU-row copy, doorbell publish.
 //! * `ab`: GDN alpha/beta gates with the weight loads hoisted.
 //! * `gr`: hyper-connection read: norm with the R' values kept in registers, up projection with all loads hoisted.
@@ -114,12 +116,29 @@ pub(crate) fn flags() -> ChainFlags {
     if let Some(f) = TEST_FLAGS.with(|c| c.get()) {
         return f;
     }
-    crate::settings::CHAIN_FLAGS.get()
+    let mut flags = crate::settings::CHAIN_FLAGS.get();
+    if crate::settings::CHAIN_GR_LEFT_TO_MODEL.get() {
+        flags.gr = model_chain_gr();
+    }
+    flags
 }
 
 /// The switches as the process environment sets them (what `settings::CHAIN_FLAGS` caches).
 pub(crate) fn flags_from_environment() -> ChainFlags {
     ChainFlags::parse(|k| crate::settings::var(k).ok())
+}
+
+/// Neither `LELEKA_CHAIN` nor `LELEKA_CHAIN_GR` is set: the served model's profile decides the `gr` group.
+pub(crate) fn gr_left_to_model_from_environment() -> bool {
+    gr_left_to_model(|k| crate::settings::var(k).ok())
+}
+fn gr_left_to_model(get: impl Fn(&str) -> Option<String>) -> bool {
+    get("LELEKA_CHAIN").is_none() && get("LELEKA_CHAIN_GR").is_none()
+}
+
+/// The `gr` group the served model asks for (`KernelSet::decode.chain_gr`), taken on a 12.x card only.
+fn model_chain_gr() -> bool {
+    crate::arch_ptx::active_kernel_set().decode.chain_gr && crate::arch_ptx::current_device_is_12x()
 }
 
 #[cfg(test)]
@@ -179,6 +198,16 @@ mod tests {
         CHAIN.assert_sealed_and_fail_closed();
         assert!(CHAIN.sealed().is_ok());
         assert_eq!(CHAIN.entries.len(), 17);
+    }
+
+    #[test]
+    fn the_model_decides_the_gr_group_only_when_no_chain_variable_is_set() {
+        assert!(gr_left_to_model(env(&[])));
+        assert!(gr_left_to_model(env(&[("LELEKA_CHAIN_GLUE", "1")])));
+        // an explicit choice wins either way, `0` included
+        assert!(!gr_left_to_model(env(&[("LELEKA_CHAIN", "glue")])));
+        assert!(!gr_left_to_model(env(&[("LELEKA_CHAIN_GR", "0")])));
+        assert!(!gr_left_to_model(env(&[("LELEKA_CHAIN", "")])));
     }
 
     #[test]

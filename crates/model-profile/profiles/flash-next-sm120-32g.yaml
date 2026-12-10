@@ -64,3 +64,4 @@ placement:
 # How a decode window is recorded: today's single stream (no paired A/B of the side streams for this model yet).
 decode:
   side_streams: false
+  chain_gr: false
