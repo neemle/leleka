@@ -2,7 +2,12 @@
 //! No arbitrary entry, public pointer, or stream ownership escapes this module.
 use crate::mtp_dense_kv::original_int8::abi::LaunchShape;
 use crate::{Error, Result, combine};
+use std::cell::Cell;
 use std::ffi::{CStr, c_void};
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+mod geometry;
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use geometry::Geometry;
 pub(crate) enum Arg {
     U64(u64),
     I32(i32),
@@ -125,28 +130,6 @@ mod enabled {
         }
         Ok(l)
     }
-    /// Launch geometry as the caller supplied it; `validate` admits only the fixed shapes of the sealed kernels.
-    #[derive(Clone, Copy)]
-    struct Geometry {
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        stream: usize,
-    }
-    impl Geometry {
-        fn validate(&self) -> Result<()> {
-            if self.grid.contains(&0) || !block_ok(self.block) || !shared_ok(self.shared) || self.stream == 0 {
-                return Err(Error::InvalidQwenShape);
-            }
-            Ok(())
-        }
-    }
-    fn block_ok(block: [u32; 3]) -> bool {
-        matches!(block, [64, 1, 1] | [128, 1, 1] | [256, 1, 1] | [1024, 1, 1] | [32, 4, 1] | [32, 8, 1] | [32, 1, 1])
-    }
-    fn shared_ok(shared: u32) -> bool {
-        shared == 0 || (1..=8).any(|t| shared as usize == t * 10240 || shared as usize == t * 5120)
-    }
     /// The device geometry checks of `Module::load`, run before any module is loaded.
     fn probe_device(dev: Device, attr: Attr) -> Result<()> {
         let mut device = 0;
@@ -192,6 +175,9 @@ mod enabled {
         copy: Copy,
         h2d: H2D,
         attr: FunctionAttr,
+        /// Hidden width the hyper-connection down kernel was configured for; the shared sizes it may launch with
+        /// follow from it (zero until `configure_gr`).
+        gr_width: Cell<usize>,
     }
     impl Module {
         pub(crate) fn load(ptx: &'static [u8], entries: &'static [&'static CStr]) -> Result<Self> {
@@ -210,6 +196,7 @@ mod enabled {
                 copy: sym!(l, c"cuMemcpyAsync", Copy),
                 h2d: sym!(l, c"cuMemcpyHtoDAsync_v2", H2D),
                 attr: sym!(l, c"cuFuncSetAttribute", FunctionAttr),
+                gr_width: Cell::new(0),
                 library: Some(l),
                 module: None,
                 functions: Vec::new(),
@@ -265,6 +252,7 @@ mod enabled {
                 return Err(Error::InvalidDriverValue("Original GR shared geometry"));
             }
             self.set_down_attributes(n, tile, optin)?;
+            self.gr_width.set(n);
             Ok((usable as usize, tile))
         }
         // Original sets both down-kernel attributes once, before launches.
@@ -287,7 +275,7 @@ mod enabled {
         ) -> Result<()> {
             let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;
             let geometry = Geometry { grid, block, shared, stream };
-            geometry.validate()?;
+            geometry.validate(self.gr_width.get())?;
             let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             args.fill_pointers();
             self.submit(f, &geometry, args)
