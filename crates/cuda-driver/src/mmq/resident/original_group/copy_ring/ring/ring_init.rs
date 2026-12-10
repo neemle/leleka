@@ -38,8 +38,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             || nspans > bank.experts()
             || groups != nspans.div_ceil(16)
             || formats[0] != formats[1]
-            || !FORMATS[..5].contains(&formats[0])
-            || !FORMATS[5..].contains(&formats[2])
+            || formats[0].is_down()
+            || !formats[2].is_down()
         {
             return Err(Error::InvalidProjectionShape);
         }

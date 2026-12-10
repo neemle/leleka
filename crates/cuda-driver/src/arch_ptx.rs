@@ -263,6 +263,7 @@ mod tests {
 }
 
 mod stream_k_off;
+pub(crate) use stream_k_off::added_image;
 pub(crate) use stream_k_off::cc_major_ok;
 pub(crate) use stream_k_off::chunk_drain;
 #[cfg(test)]

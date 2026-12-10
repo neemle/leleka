@@ -19,7 +19,8 @@ const XQ: usize = 9;
 const D: usize = 10;
 const TMP: usize = 11;
 const WIDTHS: [u32; 11] = [8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128];
-const FORMATS: [MmqFormat; 7] = [
+/// Every format of the grouped path; those of `MmqFormat::qwen4_only` are served by the Qwen4-35B kernel set alone.
+const FORMATS: [MmqFormat; 12] = [
     MmqFormat::Iq3XxsGateUp,
     MmqFormat::Iq2SGateUp,
     MmqFormat::Iq3SGateUp,
@@ -27,6 +28,11 @@ const FORMATS: [MmqFormat; 7] = [
     MmqFormat::Iq4NlGateUp,
     MmqFormat::Iq4NlDown,
     MmqFormat::Q2Down,
+    MmqFormat::Iq2XxsGateUp,
+    MmqFormat::Iq2XsGateUp,
+    MmqFormat::Iq3XxsDown,
+    MmqFormat::Iq3SDown,
+    MmqFormat::Iq2SDown,
 ];
 // ROOT seals actual compiled bytes; None is an intentional fail-closed source donor.
 const SEALED: [Option<(usize, [u8; 32])>; 3] = [
@@ -57,12 +63,14 @@ pub(crate) struct OriginalGroupBank<'ctx> {
     capacity: u32,
     arena_only: bool,
     buffers: [Option<DeviceBuffer<'ctx>>; 12],
-    modules: [Option<ffi::ModuleHandle>; 3],
+    modules: [Option<ffi::ModuleHandle>; 6],
     swiglu: Option<ffi::FunctionHandle>,
+    /// The IQ1_M Gate/Up dot kernel, loaded only for the Qwen4-35B kernel set.
+    iq1m_gate_up: Option<ffi::FunctionHandle>,
     gather: Option<ffi::FunctionHandle>,
     gu_finite: Option<ffi::FunctionHandle>,
-    functions: [[Option<ffi::FunctionHandle>; 11]; 7],
-    fixups: [[Option<ffi::FunctionHandle>; 11]; 7],
+    functions: [[Option<ffi::FunctionHandle>; 11]; FORMATS.len()],
+    fixups: [[Option<ffi::FunctionHandle>; 11]; FORMATS.len()],
     failed: bool,
 }
 /// A closed borrow of the genuine affine GR product keeps all arena spans
@@ -140,10 +148,14 @@ mod stress_gpu;
 mod asset;
 pub(crate) use asset::asset;
 pub use asset::original_mmq_group_bank_bytes;
+mod iq1m_gate_up;
+mod widths;
+pub(crate) use widths::GroupWidths;
 mod kind;
 use kind::format_index;
 use kind::kind;
 use kind::layout;
+use kind::served;
 use kind::shared;
 mod copy_ring_layer;
 mod copy_ring_projection;

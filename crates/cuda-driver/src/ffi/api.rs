@@ -23,7 +23,7 @@ impl Api {
         format: Option<(crate::mmq::MmqFormat, crate::mmq::Tile)>,
         fixup: bool,
     ) -> Result<FunctionHandle> {
-        let _ = (module.0, format.map(|(f, j)| if fixup { f.fixup_entry(j) } else { f.entry(j) }));
+        let _ = (module.0, format.map(|(f, j)| if fixup { f.fixup_entry(j).ok() } else { f.entry(j).ok() }));
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn mmq_shared(&self, function: FunctionHandle, bytes: u32) -> Result<()> {

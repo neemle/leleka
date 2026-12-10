@@ -1,8 +1,8 @@
 //! Private closed on-stream ABI for Original prompt grouping. Registered as a
 //! child of ffi: only admitted real MMQ modules/arguments can reach these calls.
 use super::{
-    BufferHandle, FunctionHandle, MmqArguments, MmqFixupArguments, MmqOriginalGatherArguments,
-    MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments,
+    BufferHandle, FunctionHandle, MmqArguments, MmqFixupArguments, MmqIq1MGateUpArguments,
+    MmqOriginalGatherArguments, MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments,
 };
 use crate::mmq::Layout;
 use crate::{Error, Result};
@@ -15,6 +15,8 @@ pub(crate) enum Command {
     Quantize(FunctionHandle, Layout, MmqQuantArguments),
     Project(FunctionHandle, Layout, u32, MmqArguments),
     Fixup(FunctionHandle, u32, MmqFixupArguments),
+    /// The IQ1_M Gate/Up of the staged experts: grid is (row tiles, column tiles, experts).
+    Iq1MGateUp(FunctionHandle, (u32, u32, u32), MmqIq1MGateUpArguments),
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod platform {
@@ -105,7 +107,7 @@ mod platform {
                     g.function.0 as Handle,
                     g.grid.0,
                     g.grid.1,
-                    1,
+                    g.grid.2,
                     g.block.0,
                     g.block.1,
                     1,
@@ -117,10 +119,14 @@ mod platform {
             })
         }
     }
+    /// A launch over the staged experts (at most 16 a group) with row and column tiles.
+    fn iq1m_grid_admitted(grid: (u32, u32, u32)) -> bool {
+        grid.0 != 0 && grid.1 != 0 && (1..=16).contains(&grid.2)
+    }
     /// The grid, block and dynamic shared bytes of an admitted command, and its owned parameter list.
     struct Geometry {
         function: FunctionHandle,
-        grid: (u32, u32),
+        grid: (u32, u32, u32),
         block: (u32, u32),
         shared: u32,
         parameters: *mut *mut c_void,
@@ -128,21 +134,22 @@ mod platform {
     fn geometry(command: &mut Command) -> Result<Geometry> {
         let (function, grid, block, shared, admitted, parameters) = match command {
             Command::Gather(f, words, a) => {
-                (*f, (words.div_ceil(256), 1), (256, 1), 0, (1..=172800).contains(words), a.parameters())
+                (*f, (words.div_ceil(256), 1, 1), (256, 1), 0, (1..=172800).contains(words), a.parameters())
             }
             Command::Helper(f, words, a) => {
-                (*f, (words.div_ceil(256), 1), (256, 1), 0, (1..=209715200).contains(words), a.parameters())
+                (*f, (words.div_ceil(256), 1, 1), (256, 1), 0, (1..=209715200).contains(words), a.parameters())
             }
             Command::Swiglu(f, rows, a) => {
-                let grid = (rows.saturating_mul(640).div_ceil(256), 1);
+                let grid = (rows.saturating_mul(640).div_ceil(256), 1, 1);
                 (*f, grid, (256, 1), 0, (1..=81920).contains(rows), a.parameters())
             }
             Command::Quantize(f, l, a) => {
                 let admitted = l.tokens != 0 && l.tokens <= 81920 && l.padded_columns.is_multiple_of(512);
-                (*f, (l.tokens, l.padded_columns / 512), (128, 1), 0, admitted, a.parameters())
+                (*f, (l.tokens, l.padded_columns / 512, 1), (128, 1), 0, admitted, a.parameters())
             }
-            Command::Project(f, l, grid, a) => (*f, (*grid, 1), (32, 8), l.shared, *grid != 0, a.parameters()),
-            Command::Fixup(f, grid, a) => (*f, (*grid, 4), (32, 4), 0, *grid != 0, a.parameters()),
+            Command::Project(f, l, grid, a) => (*f, (*grid, 1, 1), (32, 8), l.shared, *grid != 0, a.parameters()),
+            Command::Fixup(f, grid, a) => (*f, (*grid, 4, 1), (32, 4), 0, *grid != 0, a.parameters()),
+            Command::Iq1MGateUp(f, grid, a) => (*f, *grid, (256, 1), 0, iq1m_grid_admitted(*grid), a.parameters()),
         };
         if !admitted {
             return Err(Error::InvalidProjectionShape);

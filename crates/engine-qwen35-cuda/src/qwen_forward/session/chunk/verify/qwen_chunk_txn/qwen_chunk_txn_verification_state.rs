@@ -111,7 +111,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// Every GDN and QSA slot of the journaled row state stands at the row end.
     fn validate_state_slots(&self, state: &PrefixState, (index, row): (usize, &Row), end: Position) -> Result<()> {
-        for slot in 0..STATE_CAPACITY {
+        for slot in 0..(self.session.binding.layers() as usize).min(STATE_CAPACITY) {
             let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
             self.validate_state_gdn(state, (slot, layer), (index, row, end))?;
             self.validate_state_qsa(state, (slot, layer), end)?;

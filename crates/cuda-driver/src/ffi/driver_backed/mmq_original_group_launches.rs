@@ -3,7 +3,7 @@
 
 use super::{
     Api, CuDevice, CuResult, Error, FunctionHandle, MMQ_ORIGINAL_GROUP_SYMBOLS, MmqOriginalGatherArguments,
-    MmqResidentArguments, ModuleHandle, Result, c_int, c_void, check,
+    MmqResidentArguments, ModuleHandle, Result, c_int, c_void, check, lowbit_symbol,
 };
 
 impl Api {
@@ -35,13 +35,15 @@ impl Api {
         width: u32,
         fixup: bool,
     ) -> Result<FunctionHandle> {
-        let name = MMQ_ORIGINAL_GROUP_SYMBOLS
-            .iter()
-            .find(|(k, w, f, _)| (*k, *w, *f) == (kind, width, fixup))
-            .map(|(_, _, _, name)| *name)
-            .ok_or(Error::InvalidProjectionShape)?;
+        let lowbit = lowbit_symbol(kind, width, fixup);
+        let name = match MMQ_ORIGINAL_GROUP_SYMBOLS.iter().find(|(k, w, f, _)| (*k, *w, *f) == (kind, width, fixup)) {
+            Some((_, _, _, name)) => *name,
+            // kind 5: the entry of the IQ1_M Gate/Up module, a plain C symbol
+            None if (kind, width, fixup) == (5, 0, false) => c"leleka_iq1m_group_gate_up",
+            None => lowbit.as_deref().ok_or(Error::InvalidProjectionShape)?,
+        };
         let mut f = std::ptr::null_mut();
-        // SAFETY: closed literal Original template symbols only.
+        // SAFETY: closed Original template symbols only, literal or built from the closed low-bit kinds and widths.
         check("cuModuleGetFunction", unsafe { (self.get_function)(&mut f, module.0 as *mut c_void, name.as_ptr()) })?;
         FunctionHandle::qwen_success(f as usize)
     }

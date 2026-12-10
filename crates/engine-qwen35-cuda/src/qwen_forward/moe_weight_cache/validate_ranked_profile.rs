@@ -2,6 +2,8 @@
 //! predicate, which descriptors get the padded dual MMQ layout (and the Original prompt formats), triplet shape
 //! checks, and `RoutedFiniteOwner`, the guard that proves a routed stage output is finite.
 
+use leleka_cuda_driver::{FLASH_NEXT, QWEN4_35B};
+
 use super::{
     Cell, Context, DeviceBuffer, EncodedWeight, Error, MAIN_LIMIT, MmqFormat, MoeWeightDescriptor, RefCell, Result,
     RoutedFiniteOwner, RoutedFiniteStage, WORKING_RESERVE, cache_profile, driver_error,
@@ -67,26 +69,70 @@ fn routed_dual_spec(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize
     };
     Ok(Some(spec))
 }
-/// Literal Original prompt MMQ formats, from actual bound descriptor geometry.
+/// Which kernel set a routed expert matrix is laid out for, and whether it is a Gate/Up or a Down matrix: the shape of
+/// the descriptor is the hidden width and the expert feed-forward width of exactly one set. `None` for any other.
+fn expert_shape(key: &MoeWeightDescriptor) -> Option<(bool, bool)> {
+    [FLASH_NEXT, QWEN4_35B].into_iter().find_map(|set| {
+        let dims = set.geometry.dims();
+        let gate_up = matches!(key.role, 0 | 1) && key.rows == dims.ff && key.columns == dims.n;
+        let down = key.role == 2 && key.rows == dims.n && key.columns == dims.ff;
+        (gate_up || down).then_some((down, set.id == QWEN4_35B.id))
+    })
+}
+/// (format, values per block, bytes per block) of the grouped prompt MMQ of a raw kind; the formats beyond the
+/// Flash-Next ones exist only for the Qwen4-35B kernel set.
+fn original_format(down: bool, qwen4: bool, raw_kind: u32) -> Option<(MmqFormat, usize, usize)> {
+    flash_next_format(down, raw_kind).or(if qwen4 { qwen4_format(down, raw_kind) } else { None })
+}
+/// The grouped prompt formats of the Flash-Next files.
+fn flash_next_format(down: bool, raw_kind: u32) -> Option<(MmqFormat, usize, usize)> {
+    use MmqFormat as F;
+    match (down, raw_kind) {
+        (false, 18) => Some((F::Iq3XxsGateUp, 256, 98)),
+        (false, 22) => Some((F::Iq2SGateUp, 256, 82)),
+        (false, 21) => Some((F::Iq3SGateUp, 256, 110)),
+        (false, 23) => Some((F::Iq4XsGateUp, 256, 136)),
+        (false, 20) => Some((F::Iq4NlGateUp, 32, 18)),
+        (true, 20) => Some((F::Iq4NlDown, 32, 18)),
+        (true, 42) => Some((F::Q2Down, 64, 18)),
+        _ => None,
+    }
+}
+/// The grouped prompt formats only the Qwen4-35B files have (IQ1_M by its dot kernel).
+fn qwen4_format(down: bool, raw_kind: u32) -> Option<(MmqFormat, usize, usize)> {
+    use MmqFormat as F;
+    match (down, raw_kind) {
+        (false, 16) => Some((F::Iq2XxsGateUp, 256, 66)),
+        (false, 17) => Some((F::Iq2XsGateUp, 256, 74)),
+        (false, 29) => Some((F::Iq1MGateUp, 256, 56)),
+        (true, 18) => Some((F::Iq3XxsDown, 256, 98)),
+        (true, 21) => Some((F::Iq3SDown, 256, 110)),
+        (true, 22) => Some((F::Iq2SDown, 256, 82)),
+        _ => None,
+    }
+}
+/// Literal Original prompt MMQ formats, from actual bound descriptor geometry: the format, and the bytes of the padded
+/// owner (the raw bytes, and the tail the kernels read past the last column). `None` where no MMQ format exists.
 /// This adds no fabricated device view and never expands the ordinary policy.
 pub(in crate::qwen_forward) fn original_dual_layout(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize)>> {
     if key.expert.is_none() {
         return Ok(None);
     }
-    if is_gate_up_shape(&key) {
-        let (format, raw) = match key.raw_kind {
-            21 => (MmqFormat::Iq3SGateUp, 704_000),
-            23 => (MmqFormat::Iq4XsGateUp, 870_400),
-            20 => (MmqFormat::Iq4NlGateUp, 921_600),
-            _ => return dual_layout(key),
-        };
-        if key.bytes != raw {
-            return Err(Error::InvalidDimension);
-        }
-        return Ok(Some((format, raw)));
+    let Some((down, qwen4)) = expert_shape(&key) else {
+        return Ok(None);
+    };
+    let Some((format, per_block, block_bytes)) = original_format(down, qwen4, key.raw_kind) else {
+        return Ok(None);
+    };
+    let raw = key.rows * key.columns / per_block * block_bytes;
+    if key.bytes != raw {
+        return Err(Error::InvalidDimension);
     }
-    dual_layout(key)
+    let padded = key.columns.div_ceil(MMQ_COLUMN_PADDING) * MMQ_COLUMN_PADDING;
+    Ok(Some((format, raw + (padded - key.columns) / per_block * block_bytes)))
 }
+/// The kernels read the columns of a matrix in steps of this many values.
+const MMQ_COLUMN_PADDING: usize = 512;
 pub(super) fn original_mmq_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bool> {
     let [gate, up, down] = *keys;
     if triplet_roles_mismatch(&gate, &up, &down)

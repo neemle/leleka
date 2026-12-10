@@ -74,8 +74,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let _span = prof::span(PStage::Ple, drain);
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let prior = txn.ple_prior()?;
-        let mut history = InputStage::prepare_original_prompt_history(binding, dense, self.context, txn)?;
-        rows = rows.apply_ple(binding, dense, prompt, &mut history)?;
+        let mut history = InputStage::prepare_original_prompt_history(binding, dense, self.context, txn)
+            .map_err(|e| super::trace_error("ple history", e))?;
+        rows = rows.apply_ple(binding, dense, prompt, &mut history).map_err(|e| super::trace_error("apply_ple", e))?;
         InputStage::finish_original_prompt_history(binding, txn, &prior, history)?;
         // The completed PLE operation changes the real row state.
         // Its output must pass fresh current-row validation.

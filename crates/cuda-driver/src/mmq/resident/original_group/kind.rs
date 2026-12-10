@@ -8,16 +8,23 @@ use super::{
 
 pub(super) fn kind(f: MmqFormat) -> u32 {
     match f {
-        MmqFormat::Iq3XxsGateUp => 18,
-        MmqFormat::Iq2SGateUp => 22,
-        MmqFormat::Iq3SGateUp => 21,
+        MmqFormat::Iq3XxsGateUp | MmqFormat::Iq3XxsDown => 18,
+        MmqFormat::Iq2SGateUp | MmqFormat::Iq2SDown => 22,
+        MmqFormat::Iq3SGateUp | MmqFormat::Iq3SDown => 21,
+        MmqFormat::Iq2XxsGateUp => 16,
+        MmqFormat::Iq2XsGateUp => 17,
+        MmqFormat::Iq1MGateUp => 29,
         MmqFormat::Iq4XsGateUp => 23,
         MmqFormat::Iq4NlGateUp | MmqFormat::Iq4NlDown => 20,
         MmqFormat::Q2Down => 42,
     }
 }
 pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
-    128 * if f == MmqFormat::Iq2SGateUp { 84 } else { 76 } * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024
+    128 * f.tile_stride() * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024
+}
+/// Whether the active kernel set has the kernels of `f`: the formats of the Qwen4-35B files exist only in its images.
+pub(super) fn served(f: MmqFormat) -> bool {
+    !f.qwen4_only() || crate::arch_ptx::active_kernel_set().id == leleka_model_profile::QWEN4_35B.id
 }
 pub(super) fn format_index(f: MmqFormat) -> Result<usize> {
     FORMATS.iter().position(|x| *x == f).ok_or(Error::UnsupportedProjection)

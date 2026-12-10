@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn every_image_of_the_set_passes_its_pin_for_both_generations() {
-        assert_eq!((rows::ROWS.len(), rows::ADDED.len()), (25, 2));
+        assert_eq!((rows::ROWS.len(), rows::ADDED.len()), (25, 3));
         for row in rows::ROWS.iter().chain(&rows::ADDED) {
             for generation in [GpuGeneration::Sm120, GpuGeneration::Sm86] {
                 assert!(pinned(row, generation).is_some(), "{} {generation:?}", row.name);

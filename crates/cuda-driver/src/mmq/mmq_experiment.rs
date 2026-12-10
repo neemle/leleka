@@ -57,12 +57,13 @@ impl<'ctx> MmqExperiment<'ctx> {
 
     pub(super) fn function(&self, format: MmqFormat, tile: Tile, fixup: bool) -> Result<ffi::FunctionHandle> {
         self.check()?;
-        if format.index() < 4 {
+        let index = format.index()?;
+        if index < 4 {
             let table = if fixup { self.fixups } else { self.functions };
-            Ok(table.ok_or(Error::ContextPoisoned)?[format.index()][tile.index()])
+            Ok(table.ok_or(Error::ContextPoisoned)?[index][tile.index()])
         } else {
             let table = if fixup { self.original_fixups } else { self.original_functions };
-            Ok(table.ok_or(Error::UnsupportedProjection)?[format.index() - 4][tile.index()])
+            Ok(table.ok_or(Error::UnsupportedProjection)?[index - 4][tile.index()])
         }
     }
     pub fn weights(&self, format: MmqFormat, raw: &[u8]) -> Result<MmqWeights<'ctx>> {

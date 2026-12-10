@@ -131,7 +131,7 @@ pub(super) fn gate_up_plain(
     match matrix {
         CachedMoeMatrix::Raw(raw) => context.project_routed_gate_up_columns(raw, refs, grouped.buffer_mut()?, format),
         CachedMoeMatrix::Dual(actual, owner) => {
-            if dual_routed_format(actual) != format {
+            if dual_routed_format(actual) != Some(format) {
                 return Err(Error::IdentityMismatch);
             }
             owner.native_gate_up_columns(refs, grouped.buffer_mut()?)
@@ -167,7 +167,7 @@ pub(super) fn launch_down_in_workspace<'ctx>(
             workspace.project_down_columns(raw, input, out, leleka_cuda_driver::RoutedDownShape { columns, format })
         }
         CachedMoeMatrix::Dual(actual, owner) => {
-            if dual_routed_format(actual) != format {
+            if dual_routed_format(actual) != Some(format) {
                 return Err(Error::IdentityMismatch);
             }
             owner.native_down_columns_in(workspace, input, u32::try_from(columns).map_err(|_| Error::Overflow)?, out)
@@ -187,7 +187,7 @@ pub(super) fn launch_down_plain<'ctx>(
     Ok(match matrix {
         CachedMoeMatrix::Raw(raw) => context.project_routed_down_columns(raw, input, out, columns),
         CachedMoeMatrix::Dual(actual, owner) => {
-            if dual_routed_format(actual) != format {
+            if dual_routed_format(actual) != Some(format) {
                 return Err(Error::IdentityMismatch);
             }
             owner.native_down_columns(input, u32::try_from(total).map_err(|_| Error::Overflow)?, out)

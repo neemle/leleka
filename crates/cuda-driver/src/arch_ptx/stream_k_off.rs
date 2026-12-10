@@ -108,6 +108,15 @@ pub(crate) fn image(ptx: &[u8]) -> &[u8] {
     })
 }
 
+/// The pinned image of a module only the Qwen4-35B kernel set has, for the current device; `None` under any other set.
+pub(crate) fn added_image(name: &str) -> Option<&'static [u8]> {
+    if super::active_kernel_set().id != leleka_model_profile::QWEN4_35B.id {
+        return None;
+    }
+    let (major, minor) = imp::current_cc()?;
+    crate::q4lite::q4_lite_added_module(name, GpuGeneration::of_compute_capability(major, minor)?)
+}
+
 /// Reports an image that has no pinned companion (only with `LELEKA_SM86_TRACE`).
 fn trace_passed_through(ptx: &[u8]) {
     if crate::settings::var_os("LELEKA_SM86_TRACE").is_some() {

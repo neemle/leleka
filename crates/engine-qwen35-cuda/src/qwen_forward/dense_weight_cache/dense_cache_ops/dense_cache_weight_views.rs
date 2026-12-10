@@ -28,7 +28,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let matrix = self.buffer(entry.key)?;
-        if matrix.len() != 52_428_800 {
+        let dims = self.context.dims();
+        if matrix.len() != dims.n * dims.hc_width() * 2 {
             return Err(Error::InvalidDimension);
         }
         Ok(matrix)
@@ -38,7 +39,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let matrix = self.buffer(entry.value)?;
-        if matrix.len() != 13_107_200 {
+        let dims = self.context.dims();
+        if matrix.len() != dims.n * dims.n * 2 {
             return Err(Error::InvalidDimension);
         }
         Ok(matrix)
@@ -53,7 +55,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) || !first.is_multiple_of(64) {
             return Err(Error::IdentityMismatch);
         }
-        if first >= 2560 {
+        if first >= self.context.dims().n {
             return Err(Error::InvalidDimension);
         }
         Err(Error::Unsupported(super::super::super::contract::Stage::Input))

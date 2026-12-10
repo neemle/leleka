@@ -165,7 +165,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
                     workspace.project_gate_up_columns(raw, refs, grouped.buffer_mut()?, format)
                 }
                 CachedMoeMatrix::Dual(actual, owner) => {
-                    if dual_routed_format(actual) != format {
+                    if dual_routed_format(actual) != Some(format) {
                         return Err(Error::IdentityMismatch);
                     }
                     owner.native_gate_up_columns_in(workspace, refs, grouped.buffer_mut()?)

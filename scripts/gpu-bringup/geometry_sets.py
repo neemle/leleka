@@ -14,7 +14,8 @@ Contract of a set, so the loader can swap module bytes by model profile and noth
     follows the shape keeps the Flash-Next name of the same role) and the same parameter lists - checked here;
   * an asset may add entries Flash-Next does not have ("added_entries": new name -> the Flash-Next entry whose
     parameter list it must have), or be a module of its own ("name", "like": the Flash-Next module whose signatures it
-    follows, "like_names": [new, old] text pairs mapping every entry to its counterpart there, "entry_count");
+    follows, "like_names": [new, old] text pairs mapping every entry to its counterpart there, "entry_count"), or a
+    module with no counterpart at all ("name", "own": true, no "like", no "headers"): nothing is compared;
   * the sm_86 companion is sm86_assets.retarget() of the sm_120 text (stored without a NUL), assembled with ptxas.
 """
 import argparse
@@ -160,10 +161,11 @@ def main() -> int:
     nvcc, ptxas = Path(args.toolkit) / "bin/nvcc", Path(args.toolkit) / "bin/ptxas"
 
     def one(asset):
+        own = asset.get("own", False)  # a module with no Flash-Next counterpart: nothing to compare with
         flash_next = asset.get("like", asset.get("ptx"))
         stem = asset.get("name") or Path(flash_next).stem
-        commit = asset["headers"]
-        if commit not in headers:
+        commit = asset.get("headers")
+        if commit and commit not in headers:
             raise SystemExit(f"{stem}: needs --headers {commit}=DIR")
         cu = asset["cu"]
         extra = []
@@ -180,23 +182,27 @@ def main() -> int:
             cu = str(copy)
         includes = []
         for inc in asset["includes"]:
-            if inc.startswith("strata-41cf05a0/"):
+            if commit and inc.startswith("strata-41cf05a0/"):
                 includes.append(f"-I{headers[commit] / inc.split('/', 1)[1]}")
             else:
                 includes.append(f"-I{inc}")
         raw = work / f"{stem}_{suffix}.raw.ptx"
         run([str(nvcc), *asset["flags"], *includes, *extra, f"-D{shape['define']}", cu, "-o", str(raw)], ROOT)
 
-        sealed = (ROOT / flash_next).read_bytes()
-        sealed_entries = entries(body(sealed).decode("latin-1"))
         built = each_namespace(raw.read_bytes().decode("latin-1"), without_process_number)
-        if "like" in asset:
-            text, renamed = built, 0
+        if own:
+            text, renamed, nul = built, 0, b"\0"
+            got = entries(text)
         else:
-            text, renamed = rename_to_sealed(built, sealed_entries, asset.get("added_entries", {}))
-        got = entries(text)
-        check_parameters(stem, got, sealed_entries, counterparts(got, asset))
-        nul = b"\0" if sealed.endswith(b"\0") else b""
+            sealed = (ROOT / flash_next).read_bytes()
+            sealed_entries = entries(body(sealed).decode("latin-1"))
+            if "like" in asset:
+                text, renamed = built, 0
+            else:
+                text, renamed = rename_to_sealed(built, sealed_entries, asset.get("added_entries", {}))
+            got = entries(text)
+            check_parameters(stem, got, sealed_entries, counterparts(got, asset))
+            nul = b"\0" if sealed.endswith(b"\0") else b""
         data = text.encode("latin-1") + nul
         # companions are stored without a NUL, as in ptx-sm86/ (the loader appends it)
         data86, rules = retarget(text.encode("latin-1"))

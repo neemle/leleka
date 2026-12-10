@@ -3,7 +3,7 @@
 
 use crate::combine;
 use super::{
-    D, GU, Error, GatherDest, GroupArena, H, HQ, MmqFormat, OriginalMmqCopySchedule, OriginalMmqLayer,
+    D, GU, Error, GatherDest, GroupArena, GroupWidths, H, HQ, MmqFormat, OriginalMmqCopySchedule, OriginalMmqLayer,
     ProjectSlots, ProjectSpec, Result, RingExperts, TMP, WD, WG, XQ, copy_ring, ffi, layout,
 };
 
@@ -47,7 +47,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             || sources != self.counts.len()
             || self.arena.is_none()
             || !read.context_matches(self.workspace.context)
-            || read.rows() as u32 != self.total / 10
+            || read.rows() as u32 != self.total / GroupWidths::active().used()
         {
             return Err(Error::InvalidProjectionShape);
         }
@@ -132,11 +132,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let group = self.next / 16;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
         self.ring_enqueue_zeroes(ring, group, (gu, down))?;
-        self.enqueue_ring_project(
-            ring,
-            ProjectSpec { format: formats[0], down: false, width: self.width(formats[0])? },
-            ProjectSlots { weights: WG, packed: XQ, out: GU },
-        )?;
+        self.ring_enqueue_gate_up(ring, formats[0])?;
         let h = self.ring_enqueue_swiglu(ring, group, nr)?;
         self.ring_enqueue_down(ring, formats, (group, nr, h))?;
         // These are private enqueue cursors, NOT ready/finite publication. All
@@ -145,6 +141,15 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         self.staged = 0;
         self.formats = None;
         Ok(())
+    }
+
+    /// The Gate/Up projection of the staged group: the IQ1_M dot, or the grouped MMQ of the other formats.
+    fn ring_enqueue_gate_up(&self, ring: &mut copy_ring::Ring<'_, 'ctx>, format: MmqFormat) -> Result<()> {
+        if format == MmqFormat::Iq1MGateUp {
+            return ring.enqueue(self.iq1m_gate_up_command()?);
+        }
+        let spec = ProjectSpec { format, down: false, width: self.width(format)? };
+        self.enqueue_ring_project(ring, spec, ProjectSlots { weights: WG, packed: XQ, out: GU })
     }
 
     /// Clears the four group flags and the Gate/Up and Down weight scratch.
@@ -176,7 +181,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         use crate::ffi::original_enqueue::Command;
         let b = self.bank()?;
         let gu_source = self.ring_enqueue_gu_finite(ring, group, nr)?;
-        let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
+        let w = GroupWidths::active();
+        let h = self.handle(H, 0, w.ff_bytes(nr as usize), 4)?;
         ring.enqueue(Command::Swiglu(
             b.swiglu.ok_or(Error::ContextPoisoned)?,
             nr,
@@ -185,8 +191,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let h_flag = ring.flag(group, 1)?;
         ring.enqueue(Command::Helper(
             self.workspace.kernel(1)?,
-            nr * 640,
-            ffi::MmqResidentArguments::finite(h, h_flag, 0, nr * 640, 0),
+            nr * w.ff(),
+            ffi::MmqResidentArguments::finite(h, h_flag, 0, nr * w.ff(), 0),
         ))?;
         Ok(h)
     }
@@ -200,12 +206,14 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<ffi::BufferHandle> {
         use crate::ffi::original_enqueue::Command;
         let b = self.bank()?;
-        let gu_source = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
+        let w = GroupWidths::active();
+        let (start, count) = (self.bounds[self.next] as usize, nr as usize);
+        let gu_source = self.handle(GU, w.gate_up_bytes(start), w.gate_up_bytes(count), 4)?;
         let gu_flag = ring.flag(group, 0)?;
         ring.enqueue(Command::Helper(
             b.gu_finite.ok_or(Error::ContextPoisoned)?,
-            nr * 1280,
-            ffi::MmqResidentArguments::finite(gu_source, gu_flag, 0, nr * 1280, 0),
+            nr * w.gate_up(),
+            ffi::MmqResidentArguments::finite(gu_source, gu_flag, 0, nr * w.gate_up(), 0),
         ))?;
         Ok(gu_source)
     }
@@ -224,12 +232,13 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ProjectSpec { format: formats[2], down: true, width: self.width(formats[2])? },
             ProjectSlots { weights: WD, packed: HQ, out: D },
         )?;
-        let d = self.handle(D, 0, nr as usize * 2560 * 4, 4)?;
+        let w = GroupWidths::active();
+        let d = self.handle(D, 0, w.hidden_bytes(nr as usize), 4)?;
         let d_flag = ring.flag(group, 3)?;
         ring.enqueue(Command::Helper(
             self.workspace.kernel(1)?,
-            nr * 2560,
-            ffi::MmqResidentArguments::finite(d, d_flag, 0, nr * 2560, 0),
+            nr * w.hidden(),
+            ffi::MmqResidentArguments::finite(d, d_flag, 0, nr * w.hidden(), 0),
         ))
     }
 
@@ -241,7 +250,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         (nr, h): (u32, ffi::BufferHandle),
     ) -> Result<()> {
         use crate::ffi::original_enqueue::Command;
-        let ql = layout(MmqFormat::Iq4NlDown, 2560, nr, 64)?;
+        let ql = layout(MmqFormat::Iq4NlDown, GroupWidths::active().hidden(), nr, 64)?;
         let q = self.handle(HQ, 0, ql.packed, 16)?;
         ring.enqueue(Command::Helper(
             self.workspace.kernel(0)?,

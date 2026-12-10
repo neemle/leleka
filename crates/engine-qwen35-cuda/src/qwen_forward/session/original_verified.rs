@@ -180,7 +180,7 @@ impl<'driver> QwenSession<'driver> {
         Ok((end, Position::new(end, self.binding.position_dimension())?))
     }
     fn check_qsa(&self, qsa: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY], end: u64) -> Result<()> {
-        for slot in 0..STATE_CAPACITY {
+        for slot in 0..(self.binding.layers() as usize).min(STATE_CAPACITY) {
             let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
             match (self.qsa_layers[slot], &qsa[slot]) {
                 (true, Some(prior)) => {
@@ -211,7 +211,7 @@ impl<'driver> QwenSession<'driver> {
         at: Position,
     ) -> Result<()> {
         self.check_state_ple(ple, at)?;
-        for slot in 0..STATE_CAPACITY {
+        for slot in 0..(self.binding.layers() as usize).min(STATE_CAPACITY) {
             let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
             match (self.gdn_layers[slot], &gdn[slot]) {
                 (true, Some(prior)) => prior.validate(&self.binding, &self.gdn_owner, layer, at)?,

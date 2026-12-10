@@ -27,8 +27,8 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     }
     /// A GDN slot holds a prior valid at the end position, and a non-GDN slot holds none: whether it is required.
     fn publish_gdn_slot(&self, gdn: &Option<GdnPrior>, slot: usize, end: Position) -> Result<bool> {
-        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if self.session.gdn_layers[slot] {
+            let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
             gdn.as_ref().ok_or(Error::IdentityMismatch)?.validate(
                 &self.session.binding,
                 &self.session.gdn_owner,
@@ -65,10 +65,10 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         (layer_slot, seal): (&Option<ResidentQsaLayer<'driver>>, &Option<ResidentQsaSeal<'driver>>),
         slot: usize,
     ) -> Result<bool> {
-        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if !self.session.qsa_layers[slot] {
             return if seal.is_some() || layer_slot.is_some() { Err(Error::IdentityMismatch) } else { Ok(false) };
         }
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         let seal = seal.as_ref().ok_or(Error::IdentityMismatch)?;
         self.check_qsa_seal((binding, dense), seal, (layer, slot))?;
         if layer_slot.is_none() {

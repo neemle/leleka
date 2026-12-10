@@ -114,10 +114,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// A GDN slot holds a prior at the end position (or a verified device state); other slots hold none.
     fn validate_gdn_slot(&self, slot: usize, end_position: Position) -> Result<()> {
-        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if !self.session.gdn_layers[slot] {
             return if self.next_gdn[slot].is_some() { Err(Error::IdentityMismatch) } else { Ok(()) };
         }
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if self.device_gdn_lease()?.is_some() {
             return self.validate_verification_state(self.rows.len() - 1).map(|_| ());
         }
@@ -130,10 +130,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// A QSA slot holds an index prior at the end position; other slots hold none.
     fn validate_qsa_slot(&self, slot: usize, end_position: Position) -> Result<()> {
-        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         if !self.session.qsa_layers[slot] {
             return if self.next_qsa[slot].is_some() { Err(Error::IdentityMismatch) } else { Ok(()) };
         }
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         self.next_qsa[slot].as_ref().ok_or(Error::Unsupported(Stage::QsaIndex))?.validate(
             &self.session.binding,
             &self.session.qsa_owner,

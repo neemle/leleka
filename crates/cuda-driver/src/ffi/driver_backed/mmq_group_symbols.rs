@@ -1,6 +1,24 @@
 //! Mangled symbols of the Original MMQ group module (moved out of `Api::mmq_original_group_function`, STRA-338).
 
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
+
+/// The widths the group modules instantiate (the same for the Flash-Next and the low-bit module).
+const WIDTHS: [u32; 11] = [8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128];
+
+/// The symbol of the low-bit module (IQ2_XXS = kind 16, IQ2_XS = kind 17): the same template as the table below.
+pub(super) fn lowbit_symbol(kind: u32, width: u32, fixup: bool) -> Option<CString> {
+    if !matches!(kind, 16 | 17) || !WIDTHS.contains(&width) {
+        return None;
+    }
+    let name = if fixup {
+        format!("_Z24mul_mat_q_stream_k_fixupIL9ggml_type{kind}ELi{width}ELb0EEvPKiS2_PfS3_5uint3iiiS4_iS4_iS4_")
+    } else {
+        format!(
+            "_Z9mul_mat_qIL9ggml_type{kind}ELi{width}ELb0EEvPKcPKiS4_S4_PfS5_PKf5uint3iiiiiS8_S8_iiiS8_S8_iiiS8_"
+        )
+    };
+    CString::new(name).ok()
+}
 
 /// `(kind, width, fixup, symbol)`; the first entry matching `(kind, width, fixup)` is the kernel.
 pub(super) const MMQ_ORIGINAL_GROUP_SYMBOLS: &[(u32, u32, bool, &CStr)] = &[

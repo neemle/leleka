@@ -172,7 +172,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
                 match matrix {
                     CachedMoeMatrix::Raw(raw) => columns.project_gate_up(raw, grouped.buffer_mut()?, format),
                     CachedMoeMatrix::Dual(actual, owner) => {
-                        if dual_routed_format(actual) != format {
+                        if dual_routed_format(actual) != Some(format) {
                             return Err(Error::IdentityMismatch);
                         }
                         owner.native_gate_up_columns_loan(columns, grouped.buffer_mut()?)

@@ -182,8 +182,8 @@ pub(super) const ROWS: [Row; 25] = [
     ),
 ];
 
-/// The modules only this set has: no Flash-Next image names them.
-pub(super) const ADDED: [Row; 2] = [
+/// The modules only this set has: no Flash-Next image names them (the low-bit grouped MMQ pair and the IQ1_M Gate/Up).
+pub(super) const ADDED: [Row; 3] = [
     row!(
         stored_nul,
         "mmq_original_group_lowbit_mul",
@@ -197,5 +197,12 @@ pub(super) const ADDED: [Row; 2] = [
         "",
         (544497, "8256858f381d378128b932fa86fa8f40b29f6d7a55dbc575648e440d170e83db"),
         (544496, "dea3dc24616241ae186239af518acac3eb739acddb93248dbe636e224f1d07d0")
+    ),
+    row!(
+        stored_nul,
+        "mmq_original_group_iq1m_gate_up",
+        "",
+        (121140, "0fc0e5d9568e65b60ca68977d1b2f2924c661a262bc0bf686f834892b6c98463"),
+        (121139, "5b719f289302fddfb5221db049f58963dc0fd0b087fbcf270093926eae72f579")
     ),
 ];

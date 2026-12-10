@@ -208,20 +208,37 @@ pub(super) fn dual_format_kind(format: leleka_cuda_driver::MmqFormat) -> (MoeMat
         F::Iq4NlGateUp => (MoeMatrixKind::RoutedIq4Nl, FF, N),
         F::Iq4NlDown => (MoeMatrixKind::RoutedIq4Nl, N, FF),
         F::Q2Down => (MoeMatrixKind::Q2_0, N, FF),
+        other => qwen4_dual_format_kind(other),
     }
 }
-pub(super) fn dual_routed_format(format: leleka_cuda_driver::MmqFormat) -> RoutedFormat {
+/// The matrix kind and shape of a format of the Qwen4-35B files, laid out in its geometry.
+fn qwen4_dual_format_kind(format: leleka_cuda_driver::MmqFormat) -> (MoeMatrixKind, usize, usize) {
     use leleka_cuda_driver::MmqFormat as F;
     match format {
-        F::Iq3XxsGateUp => RoutedFormat::IQ3_XXS,
-        F::Iq2SGateUp => RoutedFormat::IQ2_S,
-        F::Iq3SGateUp => RoutedFormat::IQ3_S,
-        F::Iq4XsGateUp => RoutedFormat::IQ4_XS,
-        F::Iq4NlGateUp => RoutedFormat::IQ4_NL,
-        F::Iq4NlDown => RoutedFormat::IQ4_NL,
-        F::Q2Down => RoutedFormat::Q2_0,
+        F::Iq2XxsGateUp => (MoeMatrixKind::Iq2Xxs, QWEN4.ff, QWEN4.n),
+        F::Iq2XsGateUp => (MoeMatrixKind::Iq2Xs, QWEN4.ff, QWEN4.n),
+        F::Iq3XxsDown => (MoeMatrixKind::Iq3Xxs, QWEN4.n, QWEN4.ff),
+        F::Iq3SDown => (MoeMatrixKind::Iq3S, QWEN4.n, QWEN4.ff),
+        F::Iq2SDown => (MoeMatrixKind::Iq2S, QWEN4.n, QWEN4.ff),
+        F::Iq1MGateUp => (MoeMatrixKind::Iq1M, QWEN4.ff, QWEN4.n),
+        _ => unreachable!("a Flash-Next format is the arm of `dual_format_kind`"),
     }
 }
+/// The native routed format of a dual owner; `None` for a format with no native (non-grouped) kernel.
+pub(super) fn dual_routed_format(format: leleka_cuda_driver::MmqFormat) -> Option<RoutedFormat> {
+    use leleka_cuda_driver::MmqFormat as F;
+    Some(match format {
+        F::Iq3XxsGateUp | F::Iq3XxsDown => RoutedFormat::IQ3_XXS,
+        F::Iq2SGateUp | F::Iq2SDown => RoutedFormat::IQ2_S,
+        F::Iq3SGateUp | F::Iq3SDown => RoutedFormat::IQ3_S,
+        F::Iq4XsGateUp => RoutedFormat::IQ4_XS,
+        F::Iq4NlGateUp | F::Iq4NlDown => RoutedFormat::IQ4_NL,
+        F::Q2Down => RoutedFormat::Q2_0,
+        F::Iq2XxsGateUp | F::Iq2XsGateUp | F::Iq1MGateUp => return None,
+    })
+}
+/// The dimensions of the Qwen4-35B kernel set.
+const QWEN4: leleka_cuda_driver::Dims = leleka_cuda_driver::QWEN4_35B.geometry.dims();
 pub(super) fn launch_cached_projection(
     context: &Context<'_>,
     dims: MatrixDims,
@@ -251,7 +268,7 @@ pub(super) fn launch_cached_prepared(
             context.project_routed_gate_up_prepared(raw, prepared, output, format).map_err(driver_error)
         }
         CachedMoeMatrix::Dual(actual, owner) => {
-            if dual_routed_format(actual) != format
+            if dual_routed_format(actual) != Some(format)
                 || !matches!(
                     actual,
                     leleka_cuda_driver::MmqFormat::Iq3XxsGateUp

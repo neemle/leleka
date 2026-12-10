@@ -80,6 +80,11 @@ fn stack_config() -> StackConfig {
     config.conversation = None;
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* setting");
+    // there is no CPU tier for this model: every expert the cache does not hold comes over PCIe
+    if !config.expert_tier.pcie_frac_set {
+        config.expert_tier.pcie_frac = 1.0;
+        config.expert_tier.pcie_frac_set = true;
+    }
     eprintln!("DBG qwen4: expert tier {:?}", config.expert_tier);
     config
 }

@@ -896,6 +896,38 @@
    ],
    "strata_headers": "41cf05a0",
    "signatures_of": "crates/cuda-driver/src/mmq_original_group_fixup.ptx"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mmq_original_group_iq1m_gate_up",
+   "file": "ptx-q4lite/mmq_original_group_iq1m_gate_up_q4lite.ptx",
+   "bytes": 121140,
+   "sha256": "4ee8861c2dceb64197eeecae6e0bce0545aa979222d0c32fdaddf07fbf419d4b",
+   "sm86_file": "ptx-q4lite-sm86/mmq_original_group_iq1m_gate_up_q4lite.ptx",
+   "sm86_bytes": 121138,
+   "sm86_sha256": "5b719f289302fddfb5221db049f58963dc0fd0b087fbcf270093926eae72f579",
+   "sm86_key": "0fc0e5d9568e65b60ca68977d1b2f2924c661a262bc0bf686f834892b6c98463",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 1,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": null,
+   "source": "crates/cuda-driver/src/mmq_original_group_iq1m_gate_up.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math",
+    "--extended-lambda"
+   ],
+   "strata_headers": null
   }
  ]
 }

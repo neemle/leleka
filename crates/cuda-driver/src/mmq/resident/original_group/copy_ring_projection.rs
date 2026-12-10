@@ -2,8 +2,8 @@
 //! launch geometry of one projection, and the mapping of the finite and Q8 witness words to the first refusal.
 
 use super::{
-    BOUNDS, Error, IDENTITY, Layout, MmqFormat, OriginalGroupBank, OriginalMmqLayer, ProjectSlots, ProjectSpec,
-    Result, TMP, WIDTHS, copy_ring, ffi, format_index, layout,
+    BOUNDS, Error, GroupWidths, IDENTITY, Layout, MmqFormat, OriginalGroupBank, OriginalMmqLayer, ProjectSlots,
+    ProjectSpec, Result, TMP, WIDTHS, copy_ring, ffi, format_index, layout,
 };
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
@@ -61,7 +61,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let b = self.bank()?;
         let experts = self.staged as u32;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
-        let rows = if down { 2560 } else { 1280 };
+        let rows = if down { GroupWidths::active().hidden() } else { GroupWidths::active().gate_up() };
         let tokens = if down { nr } else { self.total };
         let l = layout(format, rows, tokens, width)?;
         let functions = Self::ring_project_functions(b, format, width)?;

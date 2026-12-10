@@ -114,4 +114,4 @@ mod matvec_projection_launches;
 mod mmq_group_symbols;
 mod mmq_original_group_launches;
 mod mmq_resident_qsa_selected_launches;
-use mmq_group_symbols::MMQ_ORIGINAL_GROUP_SYMBOLS;
+use mmq_group_symbols::{MMQ_ORIGINAL_GROUP_SYMBOLS, lowbit_symbol};

@@ -24,23 +24,43 @@ fn the_sealed_flash_layouts_are_unchanged() {
 
 #[test]
 fn every_published_qwen4_expert_kind_declines_mmq_instead_of_failing() {
-    // Gate/up kinds of the published files (IQ2_XXS, IQ2_XS, IQ1_M, IQ3_XXS, IQ3_S, IQ2_S) with the bytes of 512
-    // rows of 2048 values, and their down kinds (IQ3_S, IQ3_XXS, IQ2_S) with the bytes of 2048 rows of 512 values.
-    let gate_up = [
-        (16, 528 * 512),
-        (17, 592 * 512),
-        (29, 448 * 512),
-        (18, 784 * 512),
-        (21, 880 * 512),
-        (22, 656 * 512),
-    ];
+    // The kinds the published files store (IQ1_M has no MMQ), with the bytes of 512 rows of 2048 values for gate/up
+    // and of 2048 rows of 512 values for down. The Flash-Next policy never takes them.
+    let gate_up =
+        [(16, 528 * 512), (17, 592 * 512), (29, 448 * 512), (18, 784 * 512), (21, 880 * 512), (22, 656 * 512)];
     let down = [(21, 220 * 2048), (18, 196 * 2048), (22, 164 * 2048)];
     for gu in gate_up {
         for dn in down {
             let keys = qwen4_triplet(gu, dn);
-            assert_eq!(original_mmq_triplet(&keys), Ok(false), "{gu:?} {dn:?}");
             assert_eq!(integer_iq3_triplet(&keys), Ok(false), "{gu:?} {dn:?}");
-            assert!(keys.iter().all(|k| dual_layout(*k) == Ok(None) && original_dual_layout(*k) == Ok(None)));
+            assert!(keys.iter().all(|k| dual_layout(*k) == Ok(None)));
         }
     }
+}
+
+#[test]
+fn the_qwen4_formats_have_a_grouped_prompt_layout_iq1_m_included() {
+    use MmqFormat as F;
+    let gate_up = [(16, 528 * 512, F::Iq2XxsGateUp), (17, 592 * 512, F::Iq2XsGateUp), (18, 784 * 512, F::Iq3XxsGateUp)];
+    // IQ1_M has no MMQ: its layout is that of the dot kernel that serves the layer
+    let gate_up = gate_up.into_iter().chain([(29, 448 * 512, F::Iq1MGateUp)]);
+    let more = [(21, 880 * 512, F::Iq3SGateUp), (22, 656 * 512, F::Iq2SGateUp)];
+    let down = [(21, 220 * 2048, F::Iq3SDown), (18, 196 * 2048, F::Iq3XxsDown), (22, 164 * 2048, F::Iq2SDown)];
+    for (kind, bytes, format) in gate_up.into_iter().chain(more) {
+        for dn in down {
+            let keys = qwen4_triplet((kind, bytes), (dn.0, dn.1));
+            assert_eq!(original_mmq_triplet(&keys), Ok(true), "{kind} {dn:?}");
+            assert_eq!(original_dual_layout(keys[0]), Ok(Some((format, bytes))));
+            assert_eq!(original_dual_layout(keys[2]), Ok(Some((dn.2, dn.1))));
+        }
+    }
+    assert_eq!(original_dual_layout(qwen4_triplet((16, 1), (21, 220 * 2048))[0]), Err(Error::InvalidDimension));
+}
+
+#[test]
+fn the_flash_next_policy_takes_none_of_the_qwen4_formats() {
+    // A Flash-Next shaped Down of IQ3_S or a Gate/Up of IQ2_XXS is no format of that set.
+    assert_eq!(original_dual_layout(key(2, 21, (640, 2560), 1)), Ok(None));
+    assert_eq!(original_dual_layout(key(0, 16, (2560, 640), 1)), Ok(None));
+    assert_eq!(original_dual_layout(key(2, 20, (640, 2560), 921_600)), Ok(Some((MmqFormat::Iq4NlDown, 921_816))));
 }

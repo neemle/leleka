@@ -21,6 +21,8 @@ pub(crate) struct MmqResidentArguments(Owned);
 // Exact new IQ3 raw-dot/reducer ABI. No caller-selected kernels or parameter counts.
 pub(crate) struct Iq3NativeIntegerArguments(Owned);
 pub(crate) struct MmqOriginalSwigluArguments(Owned);
+/// The IQ1_M Gate/Up dot of the Qwen4-35B files (no ggml MMQ exists for the format).
+pub(crate) struct MmqIq1MGateUpArguments(Owned);
 
 pub(crate) struct MmqOriginalGatherArguments(Owned);
 
@@ -56,5 +58,6 @@ pub(crate) struct MmqGatherShape {
 
 mod owned;
 use owned::fastdiv;
+mod mmq_iq1m_gate_up_arguments;
 mod mmq_original_gather_arguments;
 mod mmq_resident_arguments;

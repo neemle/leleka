@@ -31,6 +31,14 @@ pub enum MmqFormat {
     Iq3SGateUp,
     Iq4XsGateUp,
     Iq4NlGateUp,
+    // The formats only the Qwen4-35B files carry: IQ2_XXS and IQ2_XS gate/up, and IQ3_XXS, IQ3_S and IQ2_S down.
+    Iq2XxsGateUp,
+    Iq2XsGateUp,
+    Iq3XxsDown,
+    Iq3SDown,
+    Iq2SDown,
+    // IQ1_M gate/up (layer 1 of those files): no ggml MMQ exists for it, a half-rounded dot kernel serves it.
+    Iq1MGateUp,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Layout {

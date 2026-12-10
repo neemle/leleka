@@ -601,6 +601,24 @@
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
    ],
    "headers": "41cf05a0"
+  },
+  {
+   "name": "mmq_original_group_iq1m_gate_up",
+   "own": true,
+   "cu": "crates/cuda-driver/src/mmq_original_group_iq1m_gate_up.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math",
+    "--extended-lambda"
+   ],
+   "includes": [
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ]
   }
  ]
 }

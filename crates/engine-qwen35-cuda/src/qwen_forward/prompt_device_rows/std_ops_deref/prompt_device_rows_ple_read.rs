@@ -15,14 +15,19 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         producer: &mut OriginalPromptDevice<'ctx>,
         history: &mut PromptPleHistory<'ctx>,
     ) -> Result<Self> {
-        self.check_ple(binding, cache, history)?;
+        let at = |site: &'static str| move |e: Error| {
+            crate::bringup_trace!("DBG apply_ple {site} err {e:?}");
+            e
+        };
+        self.check_ple(binding, cache, history).map_err(at("check_ple"))?;
         let context = self.sources.context;
-        let weights = Self::ple_weights(binding, cache, context)?;
+        let weights = Self::ple_weights(binding, cache, context).map_err(at("ple_weights"))?;
         self.device =
             run_transfer(PromptWeights::new(binding, cache), context, producer, (), |producer, workspace| {
                 producer.apply_ple(self.device, workspace, weights, &mut history.device).map_err(micro_driver_error)
-            })?;
-        self.sources.validate(binding, cache)?;
+            })
+            .map_err(at("run_transfer"))?;
+        self.sources.validate(binding, cache).map_err(at("validate"))?;
         history.completed_rows = Some(self.sources.rows.len());
         if let Some(phase) = self.sources.original_phase()? {
             phase.ple_complete()?;

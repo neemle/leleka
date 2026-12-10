@@ -61,8 +61,8 @@ impl Api {
         fixup: bool,
     ) -> Result<FunctionHandle> {
         let entry = match format {
-            Some((f, j)) if fixup => f.fixup_entry(j),
-            Some((f, j)) => f.entry(j),
+            Some((f, j)) if fixup => f.fixup_entry(j)?,
+            Some((f, j)) => f.entry(j)?,
             None => crate::mmq::QUANT_ENTRY,
         };
         let mut function = std::ptr::null_mut();
