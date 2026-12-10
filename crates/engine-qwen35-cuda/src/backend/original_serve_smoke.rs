@@ -83,6 +83,15 @@ mod smoke_long;
 mod smoke_main;
 use smoke_conv::*;
 mod smoke_coverage;
+mod smoke_qwen4;
+
+/// The first greedy run of Qwen4-35B on a device (no KAR archive, mapped experts, the converted draft pack, every
+/// routed expert on the GPU). Inputs and the recipe are in `smoke_qwen4.rs`.
+#[test]
+#[ignore = "one explicitly scheduled Qwen4-35B load and GPU; no live-owner overlap"]
+fn original_serve_qwen4_first_greedy_run() {
+    smoke_qwen4::run();
+}
 
 #[test]
 #[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; no live-owner overlap"]
