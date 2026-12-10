@@ -63,6 +63,25 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         Ok(vram)
     }
 
+    /// A resident-only window (`WindowPolicy::resident_only`) reads no PCIe or CPU leg: its plan must send each of
+    /// the group's routed entries to exactly one VRAM group.
+    pub(super) fn require_resident_only(&self, plan: &OriginalVerifyGpuPlan) -> Result<()> {
+        if !self.bank.resident_only {
+            return Ok(());
+        }
+        let mut covered = vec![false; self.rows * self.bank.geometry().k];
+        for &entry in plan.vram.iter().flat_map(|(_, entries)| entries) {
+            match covered.get_mut(usize::from(entry)) {
+                Some(seen) if !*seen => *seen = true,
+                _ => return Err(Error::UnsupportedQwenOperation),
+            }
+        }
+        if !plan.pcie.is_empty() || covered.contains(&false) {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        Ok(())
+    }
+
     /// PCIe groups: staging slot q of this group's half, each the bank spans of that entry's expert; returns the
     /// common byte stride of the staged experts (zero without PCIe groups).
     pub(super) fn check_pcie(

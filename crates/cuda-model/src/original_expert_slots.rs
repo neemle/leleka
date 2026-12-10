@@ -107,6 +107,10 @@ impl OriginalExpertSlots {
         let q = self.slots / self.n_layers;
         (layer * q, if layer == self.n_layers - 1 { self.slots } else { (layer + 1) * q })
     }
+    /// Every (layer, expert) of the table was admitted to a slot: the whole routed set is placed in the cache.
+    pub fn admits_every_expert(&self) -> bool {
+        self.residency.iter().all(|&slot| slot >= 0)
+    }
     pub fn slot_of(&self, layer: usize, expert: usize) -> i32 {
         if layer >= self.n_layers || expert >= self.n_expert {
             return -1;

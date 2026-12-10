@@ -101,6 +101,17 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         bank.pcie_roles = roles;
         Ok(())
     }
+    /// `WindowPolicy::resident_only` of the graphs about to be recorded: fixed by the first recorded window, like the
+    /// PCIe mode, so the plan checks match what every graph reads.
+    pub(crate) fn set_resident_only(&mut self, resident_only: bool) -> Result<()> {
+        let recorded = self.window.iter().any(Option::is_some) || self.commit.is_some();
+        let bank = self.bank.as_mut().ok_or(Error::ContextPoisoned)?;
+        if self.active || (recorded && bank.resident_only != resident_only) {
+            return Err(Error::InvalidQwenShape);
+        }
+        bank.resident_only = resident_only;
+        Ok(())
+    }
     pub fn set_split(&mut self, on: bool) -> Result<()> {
         if self.window.iter().any(Option::is_some) || self.active {
             return Err(Error::InvalidQwenShape);

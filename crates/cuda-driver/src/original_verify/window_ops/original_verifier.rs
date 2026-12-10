@@ -21,9 +21,12 @@ impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
         }
         resolve_cluster_topk(&resources, &mut policy)?;
         resolve_sm120_switches(&resources, &mut policy)?;
+        // an FFN switch from the environment rewrites the CPU leg a resident-only window leaves out: record it whole
+        policy.resident_only &= !(policy.ffn.wait_m_rows || policy.ffn.hits_in_combine);
         let ple = resources.verifier_journal().has_ple();
         let roles = pcie_role_bytes(&resources, policy.pcie_mode)?;
         self.set_pcie_mode(policy.pcie_mode, roles)?;
+        self.set_resident_only(policy.resident_only)?;
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         resources.prepare(&policy)?;
         let journal = resources.verifier_journal();

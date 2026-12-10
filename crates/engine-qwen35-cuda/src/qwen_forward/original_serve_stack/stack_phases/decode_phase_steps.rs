@@ -51,6 +51,12 @@ pub(super) fn decode_pcie_mode(
     })
 }
 
+/// The placement put every routed expert of every layer in the VRAM cache (Qwen4 on the 5090): the window graphs are
+/// recorded without the PCIe and CPU legs. A subset placement (Flash-Next) keeps them.
+pub(super) fn decode_resident_only(expert_cache: &Option<OriginalExpertCache<'_>>) -> bool {
+    expert_cache.as_ref().is_some_and(OriginalExpertCache::admits_every_expert)
+}
+
 /// The owners the refill hook (queued after assembly's own uploads) works on.
 pub(super) struct RefillOwners<'r, 'ctx> {
     pub(super) due: &'r mut bool,

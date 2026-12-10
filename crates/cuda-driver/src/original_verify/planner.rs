@@ -194,6 +194,10 @@ impl<'p> Planner<'p> {
     }
     pub(crate) fn combine(&self, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
         let knobs = self.moe_knobs();
+        if self.policy.resident_only {
+            // every routed product is a VRAM hit: the combine reads them where the groups wrote them
+            return moe::plan_combine_from(self.arena, &self.geo, &knobs, (rows, batched), "hit_out");
+        }
         if self.combine_head.combine_vec4 {
             let site = CombineSite { rows, batched, native_combine: knobs.native_combine };
             if let Some(launches) = combine_head::plan_combine_vec4(self.arena, &self.geo, site)? {

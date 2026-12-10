@@ -144,6 +144,11 @@ impl<'ctx> OriginalExpertCache<'ctx> {
     pub fn slot_of(&self, layer: usize, expert: usize) -> i32 {
         self.table.slot_of(layer, expert)
     }
+    /// Every routed expert of every layer has its own slot (whatever the slot's fill state now): a decode window over
+    /// this cache can record without the PCIe and CPU legs (`WindowPolicy::resident_only`).
+    pub fn admits_every_expert(&self) -> bool {
+        self.table.admits_every_expert()
+    }
     /// The verify window's residency test (`host_res[l * n_expert + e] >= 0`): the slot holding the expert,
     /// only once its bytes were genuinely copied and fenced. A lent, queued or swapped-out slot is a miss.
     pub fn resident_slot(&self, layer: usize, expert: usize) -> Option<usize> {

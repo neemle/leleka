@@ -135,6 +135,9 @@ pub struct OriginalVerifyBank<'ctx> {
     /// and with the copy kernel the per-layer gate/up/down lengths the graphs copy (every published span must match).
     pub(crate) pcie_mode: u8,
     pub(crate) pcie_roles: Option<Vec<[usize; 3]>>,
+    /// `WindowPolicy::resident_only` of the recorded window graphs: they read no PCIe or CPU leg, so every plan must
+    /// send every entry to a VRAM group and a group without a published plan is refused.
+    pub(crate) resident_only: bool,
 }
 /// Actual final residual row from a COMPLETED all-T verification graph. This
 /// retains the true arena; old generation refuses before every driver consumer.

@@ -258,21 +258,39 @@ pub(crate) fn plan_combine(
     rows: Rows,
     batched: bool,
 ) -> Result<Vec<Launch>> {
+    plan_combine_from(arena, g, knobs, (rows, batched), "parts")
+}
+
+/// `plan_combine` over the routed products in the arena span `source` (`parts`, or `hit_out` when every product is a
+/// VRAM hit and the window records no hit add).
+pub(crate) fn plan_combine_from(
+    arena: Arena<'_>,
+    g: &OriginalVerifyGeometry,
+    knobs: &MoeKnobs,
+    (rows, batched): (Rows, bool),
+    source: &'static str,
+) -> Result<Vec<Launch>> {
     let n = check_rows(g, rows)?;
     if batched {
-        return combine_batched(arena, g, knobs, rows);
+        return combine_batched(arena, g, knobs, rows, source);
     }
     let mut out = Vec::with_capacity(n);
     for t in rows.begin..rows.end {
-        out.push(combine_row(arena, g, knobs, t)?);
+        out.push(combine_row(arena, g, knobs, t, source)?);
     }
     Ok(out)
 }
 
 /// The per-row combine launch of row `t`.
-fn combine_row(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, t: usize) -> Result<Launch> {
+fn combine_row(
+    arena: Arena<'_>,
+    g: &OriginalVerifyGeometry,
+    knobs: &MoeKnobs,
+    t: usize,
+    source: &'static str,
+) -> Result<Launch> {
     let (n_embd, k) = (g.n, g.k);
-    let parts = f32s(arena, "parts", t * k * n_embd, k * n_embd)?;
+    let parts = f32s(arena, source, t * k * n_embd, k * n_embd)?;
     let w = f32s(arena, "w", t * k, k)?;
     let shared = f32s(arena, "shared", t * n_embd, n_embd)?;
     let bo = f32s(arena, "bo", t * n_embd, n_embd)?;
@@ -303,13 +321,19 @@ fn combine_legacy(g: &OriginalVerifyGeometry, [parts, w, shared, bo]: [u64; 4]) 
 }
 
 /// ONE `native_moe_combine_multi` launch over all rows of the group.
-fn combine_batched(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, rows: Rows) -> Result<Vec<Launch>> {
+fn combine_batched(
+    arena: Arena<'_>,
+    g: &OriginalVerifyGeometry,
+    knobs: &MoeKnobs,
+    rows: Rows,
+    source: &'static str,
+) -> Result<Vec<Launch>> {
     let n = rows.len();
     let (n_embd, k, tb) = (g.n, g.k, rows.begin);
     if n < 2 || !knobs.native_combine {
         return Err(Error::InvalidQwenShape);
     }
-    let parts = f32s(arena, "parts", tb * k * n_embd, n * k * n_embd)?;
+    let parts = f32s(arena, source, tb * k * n_embd, n * k * n_embd)?;
     let w = f32s(arena, "w", tb * k, n * k)?;
     let shared = f32s(arena, "shared", tb * n_embd, n * n_embd)?;
     let bo = f32s(arena, "bo", tb * n_embd, n * n_embd)?;

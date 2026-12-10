@@ -27,6 +27,8 @@ pub(crate) struct DecodeGraphKey {
     pub(crate) max_cells: usize,
     /// How the window stages the PCIe share of the experts: 0 DMA, 2 copy kernel (baked into the graph).
     pub(crate) pcie_mode: u8,
+    /// The windows were recorded without the PCIe and CPU legs (every routed expert has a VRAM slot).
+    pub(crate) resident_only: bool,
     /// Whether a VRAM expert tier stands behind the windows.
     pub(crate) tier: bool,
     /// The decode top-k as a thread-block cluster, as resolved for the card (the graph holds the kernel choice).
@@ -44,6 +46,7 @@ impl DecodeGraphKey {
             ("max_t", self.max_t != other.max_t),
             ("max_cells", self.max_cells != other.max_cells),
             ("pcie_mode", self.pcie_mode != other.pcie_mode),
+            ("resident-only windows", self.resident_only != other.resident_only),
             ("expert tier", self.tier != other.tier),
             ("cluster top-k", self.cluster_topk != other.cluster_topk),
             ("weights epoch", self.weights_epoch != other.weights_epoch),
@@ -264,6 +267,7 @@ mod tests {
             max_t: 8,
             max_cells: 1 << 16,
             pcie_mode: 0,
+            resident_only: false,
             tier: true,
             cluster_topk: true,
             weights_epoch: 0,

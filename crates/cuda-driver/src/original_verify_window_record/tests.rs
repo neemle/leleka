@@ -153,6 +153,49 @@ fn policy_refuses_what_it_cannot_reproduce_literally() {
 }
 
 #[test]
+fn a_resident_only_window_records_no_pcie_or_cpu_leg() {
+    let mut p = WindowPolicy::mode17();
+    p.resident_only = true;
+    p.pcie_mode = 2;
+    for (t, groups) in [(1, 1), (3, 1), (4, 2)] {
+        let mut o = Trace::default();
+        record_window(&mut o, &p, t, groups, false).unwrap();
+        let full = record(t, groups, false);
+        for gone in ["waitB", "stage", "experts 0 Pcie", "waitM", "cpurows", "hitadd"] {
+            assert!(o.log.iter().all(|s| !s.starts_with(gone)), "{gone} recorded at t={t} groups={groups}");
+            assert!(full.iter().any(|s| s.starts_with(gone)), "the full window records {gone}");
+        }
+        let kept = |log: &[String]| {
+            log.iter()
+                .filter(|s| ["waitA", "experts", "combine", "final", "doorbell"].iter().any(|k| s.starts_with(k)))
+                .filter(|s| !s.contains("Pcie"))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(&o.log), kept(&full), "plan wait, VRAM groups, combine and final write stay in order");
+        // a single-group window still stamps every post stage of every layer, in order
+        if groups == 1 {
+            let stamps: Vec<&String> = o.log.iter().filter(|s| s.starts_with("stamp 5.")).collect();
+            let post: Vec<&str> = stamps.iter().map(|s| s.as_str()).skip_while(|s| *s != "stamp 5.19").collect();
+            assert_eq!(post, ["stamp 5.19", "stamp 5.20", "stamp 5.21", "stamp 5.22", "stamp 5.23", "stamp 5.24"]);
+        }
+    }
+}
+
+#[test]
+fn a_resident_only_window_refuses_the_ffn_switches_that_rewrite_the_cpu_leg() {
+    let mut p = WindowPolicy::mode17();
+    p.resident_only = true;
+    assert!(p.validate_selected().is_ok());
+    let mut q = p;
+    q.ffn.wait_m_rows = true;
+    assert_eq!(q.validate_selected(), Err(Error::UnsupportedQwenOperation));
+    let mut q = p;
+    q.ffn.hits_in_combine = true;
+    assert_eq!(q.validate_selected(), Err(Error::UnsupportedQwenOperation));
+}
+
+#[test]
 fn rejects_invalid_window_shapes() {
     let mut o = Trace::default();
     let p = WindowPolicy::mode17();

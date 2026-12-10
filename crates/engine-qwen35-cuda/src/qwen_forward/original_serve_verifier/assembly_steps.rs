@@ -135,14 +135,14 @@ fn build_aggregates<'a, 'ctx>(
 fn record_windows<'ctx>(
     mut verifier: OriginalVerifier<'ctx, Window<'ctx>>,
     aggregates: Aggregates<'ctx>,
-    shape: (usize, u8),
+    shape: (usize, WindowLegs),
     window_cap: &mut Option<usize>,
 ) -> std::result::Result<OriginalVerifier<'ctx, Window<'ctx>>, ServeFailure> {
-    let (max_t, pcie_mode) = shape;
+    let (max_t, legs) = shape;
     let (mut windows, commit) = aggregates;
     let _ = leleka_cuda_driver::original_capture_timing::take();
     let _p = super::super::original_serve_profile::span("assemble.record_all");
-    let policy = window_policy(pcie_mode);
+    let policy = window_policy(legs);
     let recorded = verifier.record_all(
         policy,
         |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
@@ -163,11 +163,20 @@ fn record_windows<'ctx>(
 /// the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+,
 /// the driver
 /// turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
-fn window_policy(pcie_mode: u8) -> OriginalVerifyWindowPolicy {
+fn window_policy(legs: WindowLegs) -> OriginalVerifyWindowPolicy {
     let mut policy = OriginalVerifyWindowPolicy::mode17();
-    policy.pcie_mode = pcie_mode;
+    policy.pcie_mode = legs.pcie_mode;
+    policy.resident_only = legs.resident_only;
     policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
     policy
+}
+
+/// How the window graphs reach the routed experts: the PCIe staging mode, and whether the PCIe and CPU legs are left
+/// out because every routed expert has a VRAM slot.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::qwen_forward) struct WindowLegs {
+    pub(in crate::qwen_forward) pcie_mode: u8,
+    pub(in crate::qwen_forward) resident_only: bool,
 }
 
 fn add_capture_timing() {
@@ -181,7 +190,7 @@ fn add_capture_timing() {
 pub(super) fn capture_verifier<'a, 'ctx>(
     env: &RecordEnv<'_, 'a, 'ctx>,
     canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
-    shape: (usize, u8),
+    shape: (usize, WindowLegs),
     window_cap: &mut Option<usize>,
 ) -> std::result::Result<OriginalVerifier<'ctx, Window<'ctx>>, ServeFailure> {
     let p = super::super::original_serve_profile::span("assemble.verifier_new");

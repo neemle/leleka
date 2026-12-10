@@ -25,6 +25,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
             pcie_sources: Vec::new(),
             pcie_mode: 0,
             pcie_roles: None,
+            resident_only: false,
         })
     }
     pub(crate) fn staged_window(&self) -> Result<(u64, usize, usize)> {

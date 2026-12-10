@@ -25,7 +25,8 @@ use super::{
 
 mod decode_phase_steps;
 use decode_phase_steps::{
-    QsaOwnerHome, QsaOwners, RefillOwners, TierResources, assemble_decode, decode_pcie_mode, gpu_expert_pool,
+    QsaOwnerHome, QsaOwners, RefillOwners, TierResources, assemble_decode, decode_pcie_mode, decode_resident_only,
+    gpu_expert_pool,
     narrow_window_policy, resolve_assembled, return_owners, settle_deferred_refill,
 };
 mod decode_teardown;

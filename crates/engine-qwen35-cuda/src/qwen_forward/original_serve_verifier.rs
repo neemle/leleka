@@ -220,6 +220,8 @@ pub(in crate::qwen_forward) struct AssembleInputs<'x, 'a, 'ctx> {
     pub(in crate::qwen_forward) blobs: &'x ExpertBlobSizes,
     pub(in crate::qwen_forward) max_cells: usize,
     pub(in crate::qwen_forward) pcie_mode: u8,
+    /// Record the windows without the PCIe and CPU legs (`WindowPolicy::resident_only`).
+    pub(in crate::qwen_forward) resident_only: bool,
 }
 
 impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
@@ -284,7 +286,8 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         drop(p);
         let mut window_cap = None;
         let env = RecordEnv::new(self, geometry, &qsa);
-        let recorded = capture_verifier(&env, &mut canonical, (max_t, self.pcie_mode), &mut window_cap);
+        let legs = WindowLegs { pcie_mode: self.pcie_mode, resident_only: self.resident_only };
+        let recorded = capture_verifier(&env, &mut canonical, (max_t, legs), &mut window_cap);
         drop(canonical);
         match recorded {
             Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
@@ -354,7 +357,7 @@ fn place_owners<'ctx>(
 
 mod assembly_steps;
 mod held;
-use assembly_steps::{Prepared, RecordEnv, capture_verifier, split_owners};
+use assembly_steps::{Prepared, RecordEnv, WindowLegs, capture_verifier, split_owners};
 pub(in crate::qwen_forward) use held::RearmSeed;
 
 #[cfg(test)]

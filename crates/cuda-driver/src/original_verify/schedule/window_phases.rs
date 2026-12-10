@@ -249,6 +249,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             .ok_or(Error::ContextPoisoned)?
             .read_u32(0)?;
         if flag != want {
+            // a resident-only window has no CPU leg that could compute the entries an empty plan leaves out
+            if self.bank()?.resident_only {
+                return Err(Error::UnsupportedQwenOperation);
+            }
             self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(group, want)?
         }
         self.raise_group_flag(k, groups, want)?;
