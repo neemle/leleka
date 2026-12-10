@@ -112,6 +112,23 @@ fn a_batched_group_is_one_launch_with_the_token_on_grid_y() {
 }
 
 #[test]
+fn a_resident_only_window_combines_from_hit_out() {
+    let m = arena();
+    let l = &plan(&m, CombineSite { source: "hit_out", ..site(2, 5, true) }).unwrap()[0];
+    assert_eq!(l.args[0], A::P(at(&m, "hit_out", 2 * 10 * 2560 * 4)));
+    assert_eq!(l.args[1], A::P(at(&m, "w", 2 * 10 * 4)));
+}
+
+#[test]
+fn the_vector_combine_takes_the_routed_experts_of_the_image_the_active_set_loads() {
+    let m = arena();
+    // the Flash-Next window (top-10) under the q4_lite image (compiled for top-8): the scalar launches run
+    let q4 = crate::arch_ptx::with_thread_kernel_set(&leleka_model_profile::QWEN4_35B, || plan(&m, site(0, 4, true)));
+    assert!(q4.is_none());
+    assert!(plan(&m, site(0, 4, true)).is_some());
+}
+
+#[test]
 fn a_group_that_starts_late_binds_its_own_rows() {
     let m = arena();
     let l = &plan(&m, site(2, 5, true)).unwrap()[0];
