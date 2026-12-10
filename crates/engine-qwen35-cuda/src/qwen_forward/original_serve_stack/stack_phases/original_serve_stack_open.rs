@@ -13,6 +13,8 @@ use super::{
     prefill_layout_options, report_kernel_selection, serve_policies, share_rt_dense_roles, vram_note,
 };
 
+use crate::qwen_forward::original_serve_residency::kv_resident_cells;
+
 mod open_phases;
 use open_phases::{OpenCtx, load_buffers, load_core, open_tier};
 mod assemble;
@@ -30,13 +32,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         mut config: StackConfig,
     ) -> std::result::Result<Self, ServeFailure> {
         // the KV session is placed first: the whole context on the card when it fits (`kv_window`)
-        config.kv_resident = crate::qwen_forward::original_serve_residency::kv_resident_cells(
-            binding,
-            context,
-            &config.expert_tier,
-            config.kv_resident,
-        )
-        .map_err(at("kv window"))?;
+        let window = kv_resident_cells(binding, context, &config.expert_tier, config.kv_resident);
+        config.kv_resident = window.map_err(at("kv window"))?;
         check_open(binding, context, &shared, &config)?;
         let prepared = prepare(binding, &config)?;
         let ctx = OpenCtx { binding, context, config: &config, layout: prepared.layout };
