@@ -166,11 +166,13 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         // admitted here must have its authentic next token in the source.
         chunk.txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
         let ChunkCaches { mut kar, moe, arena } = caches;
-        let (rows, first_predecessors, _staged) = self.stage_prompt_rows(&mut chunk, &mut kar, arena)?;
+        let (rows, first_predecessors, _staged) =
+            self.stage_prompt_rows(&mut chunk, &mut kar, arena).map_err(|error| trace_error("stage_prompt_rows", error))?;
         self.read_ahead_next_chunk(&chunk, &mut kar, first_predecessors);
         let mut work = ChunkWork { weights: chunk.weights, moe, txn: &*chunk.txn };
-        let carrier = self.run_layers(&mut work, Carrier::Plain(rows))?;
-        self.finish_chunk_rows(work, carrier, draft, cancelled)
+        let carrier =
+            self.run_layers(&mut work, Carrier::Plain(rows)).map_err(|error| trace_error("run_layers", error))?;
+        self.finish_chunk_rows(work, carrier, draft, cancelled).map_err(|error| trace_error("finish_chunk_rows", error))
     }
 
     /// Stages the inputs of the chunk and initializes its rows on the device; the staged host input is returned

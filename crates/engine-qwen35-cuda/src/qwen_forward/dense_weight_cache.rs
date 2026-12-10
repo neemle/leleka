@@ -1,6 +1,6 @@
 //! Actor-owned immutable selected-model weights. Numeric session state is separate.
 use super::contract::{Error, Result};
-use super::gdn::{ALL_MIRROR_BYTES, GdnStateMirror};
+use super::gdn::GdnStateMirror;
 use super::gdn::{GdnInputLease, GdnInputScratch, QkScratch};
 use super::gr::GrScratch;
 use super::qsa_attention::attention_scratch::QsaAttentionScratch;

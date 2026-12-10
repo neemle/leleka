@@ -79,8 +79,9 @@ impl ModelBinding {
         let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
         let lease = artifact.resident_expert_bank_lease().map_err(|_| InputBindingError::Read)?;
         let mut members = Vec::new();
-        members.try_reserve_exact(144).map_err(|_| InputBindingError::Allocation)?;
-        for layer in 0..48 {
+        let layers = u8::try_from(self.layer_count()).map_err(|_| InputBindingError::Geometry)?;
+        members.try_reserve_exact(3 * layers as usize).map_err(|_| InputBindingError::Allocation)?;
+        for layer in 0..layers {
             for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
                 members.push(
                     artifact.resident_expert_bank_member(&lease, layer, role).map_err(|_| InputBindingError::Read)?,

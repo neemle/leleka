@@ -2,11 +2,19 @@
 //! of a binding into the slab allocator and adds the scratch owners.
 
 use super::{
-    ALL_MIRROR_BYTES, BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, Error, GdnInputScratch,
+    BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, Error, GdnInputScratch,
     GdnMatrixKind, GdnMatrixRole, GdnResident, GdnStateMirror, GrRole, GrScratch, ModelBinding, QsaIndexKeyCache,
     QsaInputScratch, QsaMatrixKind, QsaMatrixRole, QsaResident, QsaSelectedCache, Rc, RefCell, Result, SlabAllocator,
     Workspaces, binding_error, dense_slab_policy, driver_error,
 };
+
+/// The refusal of one eager-load step, named on stderr: the startup collapses them into one error class.
+fn refused_at<T>(step: &str, result: Result<T>) -> Result<T> {
+    if let Err(error) = &result {
+        eprintln!("DenseWeightCache eager load: {step} refused: {error:?}");
+    }
+    result
+}
 
 fn reserve_table<T>(table: &mut Vec<T>, count: usize) -> Result<()> {
     table.try_reserve_exact(count).map_err(|_| Error::InputAllocation)
@@ -60,15 +68,15 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
     }
     fn load_eager(&mut self, binding: &ModelBinding, selected: bool, n: usize) -> Result<()> {
-        self.add_scratch_owners(binding, selected)?;
+        refused_at("scratch owners", self.add_scratch_owners(binding, selected))?;
         self.reserve_layer_tables(n)?;
         for layer in binding.ordered_layers() {
-            self.add_layer(binding, layer.index(), layer.kind())?;
+            refused_at(&format!("layer {}", layer.index()), self.add_layer(binding, layer.index(), layer.kind()))?;
         }
-        self.add_gr(binding, GrRole::Final)?;
-        self.add_ple(binding)?;
-        self.check_mirror_bytes()?;
-        self.validate(binding)?;
+        refused_at("output hyper-connection", self.add_gr(binding, GrRole::Final))?;
+        refused_at("per-layer embeddings", self.add_ple(binding))?;
+        refused_at("mirror bytes", self.check_mirror_bytes())?;
+        refused_at("validation", self.validate(binding))?;
         Ok(())
     }
     fn reserve_layer_tables(&mut self, n: usize) -> Result<()> {
@@ -80,7 +88,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     fn check_mirror_bytes(&self) -> Result<()> {
         let mirror_count = self.gdn_mirrors.iter().filter(|entry| entry.is_some()).count();
-        if mirror_count.checked_mul(786432 * 4) != Some(ALL_MIRROR_BYTES) {
+        if mirror_count != self.binding.dims().gdn_layers() {
             return Err(Error::InvalidDimension);
         }
         Ok(())

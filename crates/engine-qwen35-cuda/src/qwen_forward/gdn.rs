@@ -16,7 +16,7 @@ mod state;
 use state::GdnStateKey;
 pub(super) use state::{GdnOwner, GdnPending, GdnPrior};
 mod mirror;
-pub(super) use mirror::{ALL_MIRROR_BYTES, GdnStateMirror};
+pub(super) use mirror::GdnStateMirror;
 mod input_scratch;
 pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
 mod chain;

@@ -10,7 +10,6 @@ use std::{cell::Cell, rc::Rc};
 mod fused;
 
 pub(super) const MIRROR_BYTES: usize = STATE_ELEMENTS * 4;
-pub(in crate::qwen_forward) const ALL_MIRROR_BYTES: usize = 36 * MIRROR_BYTES;
 
 pub(in crate::qwen_forward) struct GdnStateMirror<'ctx> {
     context: &'ctx Context<'ctx>,
