@@ -34,8 +34,12 @@ impl OriginalRankedExperts {
     /// Every routed expert of the model, layer by layer in expert order: the rank of a placement that keeps them all
     /// (the order follows the file, so the load reads it forwards).
     pub(crate) fn all(shape: RoutedShape) -> Self {
-        let pairs: Vec<(u16, u16)> =
-            (0..shape.layers).flat_map(|layer| (0..shape.experts).map(move |expert| (layer as u16, expert as u16))).collect();
+        Self::first(shape, shape.layers * shape.experts)
+    }
+    /// The first `resident` experts of the computed placement order (`leleka_model_profile::placement_order`): all of
+    /// them layer by layer, else one expert of every layer in turn so each layer keeps an equal share.
+    pub(crate) fn first(shape: RoutedShape, resident: usize) -> Self {
+        let pairs = leleka_cuda_driver::placement_order(shape.layers, shape.experts, resident);
         let requested_slots = pairs.len() as u32;
         Self { pairs, requested_slots }
     }
@@ -110,6 +114,10 @@ impl Geometry {
     pub(crate) fn experts_bytes(&self) -> Result<usize> {
         let layers = self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
         layers.checked_mul(self.shape.experts).ok_or(Error::Overflow)
+    }
+    /// The aligned slot bytes of one expert of each layer, in layer order.
+    pub(crate) fn slot_bytes(&self) -> Result<Vec<u64>> {
+        self.layer_bytes.iter().map(|&bytes| align(bytes).map(|aligned| aligned as u64)).collect()
     }
     /// The empty slots (of the largest blob, with one spare for the rounding) that hold `bytes`.
     pub(crate) fn tail_slots(&self, bytes: usize) -> usize {

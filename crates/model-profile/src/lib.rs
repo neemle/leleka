@@ -23,7 +23,10 @@ pub use kernel_set::{
     FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED,
     QWEN4_35B, SpecialisedKernel,
 };
-pub use placement::{ExpertResidency, Fit, FitInputs, FitItem, Placement, Residency, decide, fit};
+pub use placement::{
+    Allocation, Budget, ContextTooLarge, ExpertResidency, KvQuant, KvSpec, Placement, Residency, allocate, decide,
+    placement_order,
+};
 pub use profile::{
     ExpertForm, HostSelector, ModelFiles, ModelProfile, NgramHash, NgramTableForm, ProfileError, Shard, TensorLayout,
 };

@@ -2,7 +2,7 @@
 //! ready (no kernels for any generation, or a named blocker) is refused by every load.
 
 use crate::geometry::{Geometry, ShapeMismatch};
-use crate::placement::{ExpertResidency, Placement};
+use crate::placement::{ExpertResidency, KvQuant, Placement};
 use serde::Deserialize;
 use std::fmt;
 
@@ -126,7 +126,13 @@ pub const FLASH_NEXT: KernelSet = KernelSet {
     absent: &[],
     cpu_expert_tier: true,
     // today's behaviour: the hot subset with staging, whatever the card
-    placement: Placement { expert_residency: ExpertResidency::Subset, safety_margin_mib: 512, warm_rate_mib_s: 1024 },
+    placement: Placement {
+        expert_residency: ExpertResidency::Subset,
+        safety_margin_mib: 512,
+        warm_rate_mib_s: 1024,
+        kv_quant: KvQuant::Int8,
+        context_tokens: 262_144,
+    },
     blocker: None,
 };
 
@@ -158,7 +164,13 @@ pub const QWEN4_35B: KernelSet = KernelSet {
     ],
     cpu_expert_tier: false,
     // no CPU tier to catch a miss: every routed expert stays on the card when the fit check says it fits
-    placement: Placement { expert_residency: ExpertResidency::Auto, safety_margin_mib: 512, warm_rate_mib_s: 1024 },
+    placement: Placement {
+        expert_residency: ExpertResidency::Auto,
+        safety_margin_mib: 512,
+        warm_rate_mib_s: 1024,
+        kv_quant: KvQuant::Int8,
+        context_tokens: 262_144,
+    },
     blocker: Some(
         "the host tables follow the model, but the native CPU expert tier, the fixed 512-expert routers and the \
          grouped MMQ launches are still Flash-Next only, and nothing has run on a device",

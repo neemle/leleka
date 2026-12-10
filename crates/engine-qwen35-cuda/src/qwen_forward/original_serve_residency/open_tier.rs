@@ -20,7 +20,7 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     moe: &MoeWeightCache<'ctx>,
-    (config, prefill_capacity, prompt_tail_bytes): (&ExpertTierConfig, usize, usize),
+    (config, prefill_capacity, request): (&ExpertTierConfig, usize, full_residency::Request),
     memory: &MemoryServices,
 ) -> Result<Option<(OriginalExpertCache<'ctx>, usize)>> {
     config.validate()?;
@@ -32,13 +32,13 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     let mut pacer = None;
     if profile.is_none() {
         // no ranked profile: the computed default may keep every routed expert resident (`full_residency`)
-        if let Some(resident) = full_residency::choose(binding, context, config, prompt_tail_bytes)? {
+        if let Some(resident) = full_residency::choose(binding, context, config, request)? {
             (profile, pacer) = (Some(resident.ranked), Some(resident.pacer));
         }
     }
     warn_decode_headroom(config);
     let mut options = cache_options(config, profile.is_some(), prefill_capacity)?;
-    options.tail_bytes = if pacer.is_some() { prompt_tail_bytes } else { 0 };
+    options.tail_bytes = if pacer.is_some() { request.prompt_tail_bytes } else { 0 };
     // The MTP head is bound before the cache in this stack: nothing pending to reserve for it.
     let Some(mut cache) = original_cache_startup::open(binding, context, options, profile.as_ref(), 0)? else {
         return Ok(None);

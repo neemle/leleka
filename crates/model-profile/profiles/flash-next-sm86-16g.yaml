@@ -59,3 +59,5 @@ placement:
   expert_residency: subset
   safety_margin_mib: 512
   warm_rate_mib_s: 1024
+  kv_quant: int8
+  context_tokens: 262144

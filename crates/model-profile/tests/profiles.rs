@@ -153,6 +153,8 @@ fn every_shipped_profile_states_the_placement_its_kernel_set_compiles_in() {
 fn a_placement_section_is_bounded_and_strict() {
     for (from, to) in [
         ("warm_rate_mib_s: 1024", "warm_rate_mib_s: 0"),
+        ("context_tokens: 262144", "context_tokens: 1024"),
+        ("kv_quant: int8", "kv_quant: int16"),
         ("safety_margin_mib: 512", "safety_margin_mib: 999999"),
         ("expert_residency: auto", "expert_residency: everything"),
         ("expert_residency: auto", "expert_residency: auto

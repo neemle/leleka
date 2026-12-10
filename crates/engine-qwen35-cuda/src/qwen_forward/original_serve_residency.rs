@@ -137,6 +137,9 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) residency_override: Option<leleka_cuda_driver::ExpertResidency>,
     /// Test override of the profile's `placement.warm_rate_mib_s` (`LELEKA_ORIGINAL_SERVE_WARM_MIB_S`).
     pub(crate) warm_rate_override_mib_s: Option<u32>,
+    /// The context (KV tokens) the user asks for at launch (`LELEKA_ORIGINAL_SERVE_CONTEXT_TOKENS`); the profile's
+    /// `placement.context_tokens` when unset.
+    pub(crate) context_tokens_override: Option<u32>,
 }
 /// VRAM the per-request verifier (bank, canonical GDN image, window graphs, commit graph) takes at the start of a
 /// decode phase,
@@ -313,6 +316,7 @@ mod source_spans;
 mod strata_pcie_auto_tests;
 pub(super) use source_spans::source_spans;
 mod full_residency;
+pub(in crate::qwen_forward) use full_residency::Request as PlacementRequest;
 mod open_tier;
 pub(in crate::qwen_forward) use open_tier::loan_slots;
 pub(in crate::qwen_forward) use open_tier::open_tier;

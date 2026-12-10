@@ -50,9 +50,11 @@ host:
   vram_mib_min: 30000
   vram_mib_max: 1048576
   ram_gib_min: 100
-# Where the routed experts live: every expert stays on the card when the fit check against the measured free VRAM
-# says it fits; else the hot subset with staging.
+# Where the routed experts live: the KV of context_tokens (int8) and the working buffers come first, then as many
+# routed experts as the free VRAM holds (all of them when everything fits); the rest is staged from RAM.
 placement:
   expert_residency: auto
   safety_margin_mib: 512
   warm_rate_mib_s: 1024
+  kv_quant: int8
+  context_tokens: 262144

@@ -1,9 +1,15 @@
-//! Where the routed experts live: the profile's placement values and the pure fit check that decides, from the
-//! measured free VRAM, whether the whole expert set stays resident on the card.
+//! Where the routed experts live: the profile's placement values and the pure allocation that decides, from the
+//! measured free VRAM, how many routed experts stay on the card.
 //!
-//! Nothing here reads a device or an environment. The caller measures (free VRAM, the bytes of every routed expert of
-//! the bound model, what the stack has already placed) and this module returns the verdict and the numbers behind it,
-//! so the serving path, its start-up log and the later autotune start from one function.
+//! The order of the card is: (1) the KV session of the configured context and the working buffers, always reserved;
+//! (2) the dense weights (attention, GDN, router, shared experts, head); (3) the routed experts, as many as the rest
+//! holds, taken round-robin over the layers so every layer keeps an equal share (a heat estimate would only reorder
+//! them); (4) what is left stays in the mapped file and is staged on demand. Everything fitting is the case where
+//! step (3) places all of them; a partial set is a normal outcome, not a fallback.
+//!
+//! Nothing here reads a device or an environment. The caller measures (free VRAM, the slot bytes of every layer's
+//! experts, what the stack has already placed) and this module returns the allocation and the numbers behind it, so
+//! the serving path, its start-up log and the later autotune start from one function.
 
 use serde::Deserialize;
 use std::fmt;
@@ -12,13 +18,20 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExpertResidency {
-    /// All of them stay in VRAM when the fit check says they fit, else a hot subset with staging (the Flash-Next-era
-    /// behaviour).
+    /// As many experts as the free VRAM holds after the KV session, the dense weights and the working buffers.
     Auto,
-    /// As `Auto` but a failed fit is refused at start instead of falling back (for hosts that must not stage).
+    /// As `Auto` but a set that is not complete is refused at start (for hosts that must not stage).
     All,
-    /// Never all: the hot subset and staging, whatever the card has.
+    /// Never the computed set: the hot subset of the operator's profile and staging (the Flash-Next-era behaviour).
     Subset,
+}
+
+/// The precision of the KV the session holds. Only 8 bit is planned for: it is enough, and the wider forms are not
+/// sized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KvQuant {
+    Int8,
 }
 
 /// The placement values of one model: a profile section with a compiled default (`KernelSet::placement`).
@@ -31,182 +44,236 @@ pub struct Placement {
     /// The pace at which the resident set is read from the mapped model file at load, so the disk is never read at
     /// its peak.
     pub warm_rate_mib_s: u32,
+    pub kv_quant: KvQuant,
+    /// The context the KV session is reserved for.
+    pub context_tokens: u32,
 }
 
 impl Placement {
     pub const MAX_MARGIN_MIB: u32 = 8192;
     pub const MAX_WARM_RATE_MIB_S: u32 = 65_536;
+    /// KV only makes sense from this many tokens.
+    pub const MIN_CONTEXT_TOKENS: u32 = 262_144;
+    pub const MAX_CONTEXT_TOKENS: u32 = 1 << 24;
 
     pub const fn in_bounds(&self) -> bool {
         self.safety_margin_mib <= Self::MAX_MARGIN_MIB
             && self.warm_rate_mib_s >= 1
             && self.warm_rate_mib_s <= Self::MAX_WARM_RATE_MIB_S
+            && self.context_tokens >= Self::MIN_CONTEXT_TOKENS
+            && self.context_tokens <= Self::MAX_CONTEXT_TOKENS
     }
 }
 
-/// What the stack measured when it sizes the expert cache. Every field is MiB.
+/// What the KV session of the served model costs at a context: the int8 cells (codes and scales) per token, split into
+/// the part held in VRAM (the resident window, the page tables and the prompt staging pool) and the part held in the
+/// pinned host copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FitInputs {
-    /// Free VRAM now, under the context budget: dense weights, KV, draft pack and arenas are already placed.
-    pub free_mib: u64,
-    /// What those owners hold (measured), for the log only: it does not enter the verdict.
-    pub placed_mib: u64,
-    /// Every routed expert of the model, each at its own layer's blob size.
-    pub experts_mib: u64,
-    /// The empty slots the prompt path borrows as its working buffers.
-    pub prompt_tail_mib: u64,
-    /// The window's PCIe staging blobs.
-    pub staging_mib: u64,
-    /// The operator's VRAM reserves (`reserve_mib` and `decode_reserve_mib`), which also hold the per-request verifier
-    /// assembly (window graphs, bank, canonical state).
-    pub reserve_mib: u64,
-    pub safety_margin_mib: u64,
+pub struct KvSpec {
+    /// VRAM that does not depend on the context (the resident window of every full-attention layer).
+    pub vram_fixed_bytes: u64,
+    /// VRAM per token of the context (the prompt staging pool and the page tables).
+    pub vram_bytes_per_token: u64,
+    /// Pinned host bytes per token of the context (every full-attention layer's cells).
+    pub host_bytes_per_token: u64,
+    /// The most tokens the serving geometry admits.
+    pub max_tokens: u64,
 }
 
-/// One counted item of the verdict.
+const MIB: u64 = 1 << 20;
+
+impl KvSpec {
+    pub fn vram_bytes(&self, tokens: u64) -> u64 {
+        self.vram_fixed_bytes.saturating_add(self.vram_bytes_per_token.saturating_mul(tokens))
+    }
+    pub fn host_bytes(&self, tokens: u64) -> u64 {
+        self.host_bytes_per_token.saturating_mul(tokens)
+    }
+    /// The largest context whose VRAM part fits `vram_bytes`, never past the serving geometry (`0`: none fits).
+    pub fn largest_context(&self, vram_bytes: u64) -> u64 {
+        let tokens = vram_bytes.saturating_sub(self.vram_fixed_bytes) / self.vram_bytes_per_token.max(1);
+        if vram_bytes < self.vram_fixed_bytes { 0 } else { tokens.min(self.max_tokens) }
+    }
+}
+
+/// The requested context cannot be served: its KV and the working buffers alone do not fit, or it is past the serving
+/// geometry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FitItem {
-    pub name: &'static str,
-    pub mib: u64,
+pub struct ContextTooLarge {
+    pub requested_tokens: u64,
+    pub largest_tokens: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Fit {
-    /// The items the cache still needs room for, in the order they are counted.
-    pub needed: Vec<FitItem>,
-    pub needed_mib: u64,
-    pub free_mib: u64,
-    pub placed_mib: u64,
-    pub fits: bool,
-}
-
-impl Fit {
-    /// The start-up log line: the numbers used and the verdict.
-    pub fn report(&self, verdict: &str) -> String {
-        let items: Vec<String> = self.needed.iter().map(|item| format!("{} {} MiB", item.name, item.mib)).collect();
-        format!(
-            "expert residency: already placed {} MiB; need {} MiB ({}); free {} MiB; {verdict}",
-            self.placed_mib,
-            self.needed_mib,
-            items.join(", "),
-            self.free_mib
+impl fmt::Display for ContextTooLarge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a context of {} tokens does not fit this card (KV and working buffers); the largest context that fits is \
+             {} tokens",
+            self.requested_tokens, self.largest_tokens
         )
     }
 }
 
-impl fmt::Display for Fit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.report(if self.fits { "fits" } else { "does not fit" }))
+/// What the stack measured when it sizes the expert cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget<'a> {
+    /// Free VRAM now, under the context budget, MiB: the KV session, the dense weights, the draft pack and the arenas
+    /// are already placed.
+    pub free_mib: u64,
+    /// The VRAM of the KV session already placed, MiB (at the serving geometry).
+    pub kv_placed_mib: u64,
+    pub kv: KvSpec,
+    /// The context the user asked for at launch (the profile's default is `Placement::context_tokens`).
+    pub context_tokens: u64,
+    /// Everything else already placed, MiB (dense weights, head, draft pack, arenas), measured by the allocator.
+    pub weights_and_buffers_mib: u64,
+    /// The bytes of one expert's slot of each layer (aligned), in layer order.
+    pub layer_slot_bytes: &'a [u64],
+    pub experts_per_layer: usize,
+    /// The empty slots the prompt path borrows as its working buffers, bytes.
+    pub prompt_tail_bytes: u64,
+    /// The window's PCIe staging blobs, bytes.
+    pub staging_bytes: u64,
+    /// The operator's VRAM reserves (`reserve_mib` and `decode_reserve_mib`), MiB: they also hold the per-request
+    /// verifier assembly (window graphs, bank, canonical state).
+    pub reserve_mib: u64,
+    pub safety_margin_mib: u64,
+}
+
+/// The allocation of the routed experts and the numbers it came from (MiB unless named).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Allocation {
+    pub experts_resident: usize,
+    pub experts_total: usize,
+    pub experts_mib: u64,
+    pub experts_total_mib: u64,
+    /// The working reserve kept free: prompt tail, staging, reserves and margin.
+    pub working_mib: u64,
+    pub free_mib: u64,
+    /// The context the KV is reserved for, and what it costs in VRAM and in pinned host memory.
+    pub context_tokens: u64,
+    pub kv_mib: u64,
+    pub kv_host_mib: u64,
+    pub weights_and_buffers_mib: u64,
+    /// Free VRAM left once the resident experts and the working reserve are placed.
+    pub left_mib: u64,
+}
+
+impl Allocation {
+    pub fn is_complete(&self) -> bool {
+        self.experts_resident == self.experts_total
+    }
+    /// The start-up budget line.
+    pub fn report(&self, note: &str) -> String {
+        format!(
+            "expert placement: KV {} MiB in VRAM (+{} MiB pinned host) for {} tokens, int8; weights and buffers {} \
+             MiB placed; working reserve {} MiB; experts resident {}/{} ({} of {} MiB); free {} MiB, {} MiB left; \
+             {note}",
+            self.kv_mib,
+            self.kv_host_mib,
+            self.context_tokens,
+            self.weights_and_buffers_mib,
+            self.working_mib,
+            self.experts_resident,
+            self.experts_total,
+            self.experts_mib,
+            self.experts_total_mib,
+            self.free_mib,
+            self.left_mib
+        )
     }
 }
 
-/// Whether every routed expert fits next to everything else. The experts and the borrowed prompt tail are counted
-/// whole; staging, the reserves (which hold the verifier) and the margin are what the rest of the run still needs.
-pub fn fit(inputs: &FitInputs) -> Fit {
-    let needed = vec![
-        FitItem { name: "routed experts", mib: inputs.experts_mib },
-        FitItem { name: "prompt tail", mib: inputs.prompt_tail_mib },
-        FitItem { name: "staging", mib: inputs.staging_mib },
-        FitItem { name: "reserves", mib: inputs.reserve_mib },
-        FitItem { name: "margin", mib: inputs.safety_margin_mib },
-    ];
-    let needed_mib = needed.iter().fold(0u64, |sum, item| sum.saturating_add(item.mib));
-    let fits = needed_mib <= inputs.free_mib;
-    Fit { needed, needed_mib, free_mib: inputs.free_mib, placed_mib: inputs.placed_mib, fits }
+impl fmt::Display for Allocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.report(if self.is_complete() { "every expert resident" } else { "the rest is staged" }))
+    }
 }
 
-/// The residency the stack applies: the mode of the profile (or the operator's test override) against the fit.
+/// The KV of the requested context and the working buffers come first; the routed experts take what is left, one expert
+/// of every layer in turn (expert 0 of all layers, then expert 1, ...), so every layer keeps an equal share. A context
+/// whose KV and working buffers alone do not fit is refused with the largest one that does.
+pub fn allocate(budget: &Budget<'_>) -> Result<Allocation, ContextTooLarge> {
+    let layers = budget.layer_slot_bytes.len();
+    let working_bytes = budget
+        .prompt_tail_bytes
+        .saturating_add(budget.staging_bytes)
+        .saturating_add(budget.reserve_mib.saturating_add(budget.safety_margin_mib).saturating_mul(MIB));
+    // the placed KV session is part of what the experts and the KV share; it cannot shrink below what it holds
+    let available = budget.free_mib.saturating_add(budget.kv_placed_mib).saturating_mul(MIB);
+    let kv_bytes = budget.kv.vram_bytes(budget.context_tokens).max(budget.kv_placed_mib.saturating_mul(MIB));
+    let for_kv = available.saturating_sub(working_bytes);
+    if budget.context_tokens > budget.kv.max_tokens || kv_bytes > for_kv {
+        return Err(ContextTooLarge {
+            requested_tokens: budget.context_tokens,
+            largest_tokens: budget.kv.largest_context(for_kv),
+        });
+    }
+    let room = for_kv - kv_bytes;
+    let round: u64 = budget.layer_slot_bytes.iter().fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
+    let experts_total = layers.saturating_mul(budget.experts_per_layer);
+    let rounds = if round == 0 { 0 } else { (room / round).min(budget.experts_per_layer as u64) };
+    let mut resident = rounds as usize * layers;
+    let mut used = rounds * round;
+    if rounds < budget.experts_per_layer as u64 {
+        for &bytes in budget.layer_slot_bytes {
+            if used.saturating_add(bytes) > room {
+                break;
+            }
+            used += bytes;
+            resident += 1;
+        }
+    }
+    Ok(Allocation {
+        experts_resident: resident,
+        experts_total,
+        experts_mib: used.div_ceil(MIB),
+        experts_total_mib: round.saturating_mul(budget.experts_per_layer as u64).div_ceil(MIB),
+        working_mib: working_bytes.div_ceil(MIB),
+        free_mib: budget.free_mib,
+        context_tokens: budget.context_tokens,
+        kv_mib: kv_bytes.div_ceil(MIB),
+        kv_host_mib: budget.kv.host_bytes(budget.context_tokens).div_ceil(MIB),
+        weights_and_buffers_mib: budget.weights_and_buffers_mib,
+        left_mib: (room - used).div_ceil(MIB),
+    })
+}
+
+/// The residency the stack applies: the profile's mode (or the operator's test override) against the allocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Residency {
-    /// Seed and keep every routed expert in VRAM; nothing is staged over PCIe.
-    AllResident,
-    /// The hot subset with staging.
-    HotSubset,
-    /// `ExpertResidency::All` asked for it and it does not fit.
+    /// The computed set of this many experts stays in VRAM (all of them, or a partial set); the rest is staged.
+    Computed(usize),
+    /// The operator's profile or slots decide, as before.
+    Operator,
+    /// `ExpertResidency::All` asked for every expert and they do not fit.
     Refused,
 }
 
-pub fn decide(mode: ExpertResidency, fit: &Fit) -> Residency {
-    match (mode, fit.fits) {
-        (ExpertResidency::Subset, _) => Residency::HotSubset,
-        (_, true) => Residency::AllResident,
-        (ExpertResidency::Auto, false) => Residency::HotSubset,
-        (ExpertResidency::All, false) => Residency::Refused,
+pub fn decide(mode: ExpertResidency, allocation: &Allocation) -> Residency {
+    match mode {
+        ExpertResidency::Subset => Residency::Operator,
+        ExpertResidency::All if !allocation.is_complete() => Residency::Refused,
+        _ if allocation.experts_resident == 0 => Residency::Operator,
+        _ => Residency::Computed(allocation.experts_resident),
     }
 }
+
+/// The experts of a computed set in the order they are placed: all of them layer by layer when the set is complete
+/// (the order of the file), else one expert of every layer in turn so each layer keeps the same share.
+pub fn placement_order(layers: usize, experts_per_layer: usize, resident: usize) -> Vec<(u16, u16)> {
+    let resident = resident.min(layers.saturating_mul(experts_per_layer));
+    let mut pairs = Vec::with_capacity(resident);
+    if resident == layers * experts_per_layer {
+        pairs.extend((0..layers).flat_map(|layer| (0..experts_per_layer).map(move |e| (layer as u16, e as u16))));
+    } else {
+        pairs.extend((0..experts_per_layer).flat_map(|e| (0..layers).map(move |layer| (layer as u16, e as u16))));
+        pairs.truncate(resident);
+    }
+    pairs
+}
+
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Numbers read off the 5090 runs of the two models (MiB). Qwen4-35B: 10,240 experts of 1.29 MB, the 28 GiB budget
-    /// run placed about 4.9 GiB before the cache (27,235 of 32,110 MiB free). Flash-Next: 24,576 experts of about 2.0 MB.
-    fn qwen4(free_mib: u64, placed_mib: u64) -> FitInputs {
-        FitInputs {
-            free_mib,
-            placed_mib,
-            experts_mib: 12_900,
-            prompt_tail_mib: 400,
-            staging_mib: 90,
-            reserve_mib: 1000,
-            safety_margin_mib: 512,
-        }
-    }
-    fn flash_next(free_mib: u64, placed_mib: u64) -> FitInputs {
-        FitInputs {
-            free_mib,
-            placed_mib,
-            experts_mib: 49_000,
-            prompt_tail_mib: 600,
-            staging_mib: 32,
-            reserve_mib: 1000,
-            safety_margin_mib: 512,
-        }
-    }
-
-    #[test]
-    fn qwen4_fits_a_32_gib_card() {
-        let verdict = fit(&qwen4(23_800, 4_900));
-        assert!(verdict.fits, "{verdict}");
-        assert_eq!(decide(ExpertResidency::Auto, &verdict), Residency::AllResident);
-    }
-
-    #[test]
-    fn qwen4_does_not_fit_a_16_gib_card() {
-        let verdict = fit(&qwen4(10_900, 4_900));
-        assert!(!verdict.fits, "{verdict}");
-        assert_eq!(decide(ExpertResidency::Auto, &verdict), Residency::HotSubset);
-        assert_eq!(decide(ExpertResidency::All, &verdict), Residency::Refused);
-    }
-
-    #[test]
-    fn flash_next_does_not_fit_a_32_gib_card_and_keeps_the_hot_subset() {
-        let verdict = fit(&flash_next(23_800, 8_000));
-        assert!(!verdict.fits, "{verdict}");
-        assert_eq!(decide(ExpertResidency::Auto, &verdict), Residency::HotSubset);
-    }
-
-    #[test]
-    fn the_subset_mode_never_goes_resident_whatever_fits() {
-        let verdict = fit(&qwen4(1 << 20, 0));
-        assert!(verdict.fits);
-        assert_eq!(decide(ExpertResidency::Subset, &verdict), Residency::HotSubset);
-    }
-
-    #[test]
-    fn the_verdict_is_the_sum_of_its_items_against_the_free_bytes_and_prints_them() {
-        let inputs = qwen4(16_516, 4_900);
-        let verdict = fit(&inputs);
-        assert_eq!(verdict.needed_mib, 12_900 + 400 + 90 + 1000 + 512);
-        assert!(verdict.fits && fit(&FitInputs { free_mib: 14_902, ..inputs }).fits);
-        assert!(!fit(&FitInputs { free_mib: 14_901, ..inputs }).fits);
-        let line = verdict.to_string();
-        assert!(line.contains("routed experts 12900 MiB") && line.contains("free 16516 MiB") && line.contains("fits"));
-    }
-
-    #[test]
-    fn an_overflowing_item_does_not_wrap_into_a_fit() {
-        let verdict = fit(&FitInputs { experts_mib: u64::MAX, prompt_tail_mib: 1, ..qwen4(23_000, 0) });
-        assert!(!verdict.fits);
-    }
-}
+mod tests;

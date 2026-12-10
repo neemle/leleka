@@ -1,16 +1,17 @@
-//! The computed default for where the routed experts live: every one of them stays in VRAM when the fit check against
-//! the measured free VRAM says so, else the hot subset with staging stays as it was.
+//! The computed default for where the routed experts live: the KV of the requested context and the working buffers
+//! come first, then as many routed experts as the free VRAM holds (all of them when everything fits, a partial set
+//! with every layer sharing otherwise); the rest is staged from the mapped file as before.
 //!
-//! The policy itself is the pure `leleka_model_profile::placement` (the profile's mode, the fit and the decision);
-//! this module measures what it needs (free VRAM under the context budget, the bytes of every expert of the bound
-//! model, the prompt path's borrowed tail), prints the numbers it used and the verdict, and hands the stack the set to
-//! keep (every pair, in file order) and the pace at which to read it from the mapped file.
+//! The policy itself is the pure `leleka_model_profile::placement` (the profile's mode, the allocation and the
+//! decision); this module measures what it needs (free VRAM under the context budget, the bytes of every expert of the
+//! bound model, the prompt path's borrowed tail), prints the numbers it used and the verdict, and hands the stack the
+//! set to keep and the pace at which to read it from the mapped file.
 
 use super::{
     Context, Error, ExpertTierConfig, ModelBinding, OriginalRankedExperts, Result, driver_error, original_cache_startup,
 };
 use leleka_cuda_driver::{
-    ExpertResidency, FitInputs, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Residency, decide, expert_fit,
+    Budget, ExpertResidency, KvSpec, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Residency, allocate_experts, decide,
 };
 use std::time::{Duration, Instant};
 
@@ -49,13 +50,24 @@ impl Pacer {
     }
 }
 
-/// `Some` when every routed expert is to stay resident: the profile's mode (or the operator's test override), the
-/// fit of the experts and the prompt tail next to what is already placed. `None`: the hot subset, as before.
+/// What the stack knows about the KV session and the prompt path when it sizes the tier.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::qwen_forward) struct Request {
+    /// The prompt path's working bytes (the empty tail a resident cache keeps for its loan).
+    pub(in crate::qwen_forward) prompt_tail_bytes: usize,
+    /// What the KV session costs per token of the context, and the VRAM it holds already (at the serving geometry).
+    pub(in crate::qwen_forward) kv: KvSpec,
+    pub(in crate::qwen_forward) kv_placed_bytes: u64,
+}
+
+/// `Some` when the tier keeps a computed set of routed experts resident: the profile's mode (or the operator's test
+/// override), the allocation of the free VRAM after the KV of the requested context and the working buffers. `None`:
+/// the operator's hot subset, as before.
 pub(super) fn choose(
     binding: &ModelBinding,
     context: &Context<'_>,
     config: &ExpertTierConfig,
-    prompt_tail_bytes: usize,
+    request: Request,
 ) -> Result<Option<Resident>> {
     let placement = binding.serving().kernel_set.placement;
     let mode = config.residency_override.unwrap_or(placement.expert_residency);
@@ -63,7 +75,7 @@ pub(super) fn choose(
         return Ok(None);
     }
     if config.slots > 0 || config.per_layer {
-        note("the operator fixed the slot count or the per-layer plan: every expert is not kept resident by policy");
+        note("the operator fixed the slot count or the per-layer plan: the computed expert placement is not used");
         return Ok(None);
     }
     let geometry = original_cache_startup::Geometry::from_binding(binding)?;
@@ -72,32 +84,44 @@ pub(super) fn choose(
         context.budget_bytes(),
         context.allocated_bytes(),
     );
-    let mib = |bytes: usize| (bytes.div_ceil(MIB)) as u64;
-    let inputs = FitInputs {
-        free_mib: (free / MIB) as u64,
-        placed_mib: (context.allocated_bytes() / MIB) as u64,
-        experts_mib: mib(geometry.experts_bytes()?),
-        prompt_tail_mib: mib(geometry.tail_slots(prompt_tail_bytes).saturating_mul(geometry.max_blob)),
-        staging_mib: mib(ORIGINAL_VERIFY_MAX_PCIE_FETCHES.saturating_mul(geometry.max_blob)),
+    let mib = |bytes: usize| (bytes / MIB) as u64;
+    let slot_bytes = geometry.slot_bytes()?;
+    let budget = Budget {
+        free_mib: mib(free),
+        kv_placed_mib: request.kv_placed_bytes / MIB as u64,
+        kv: request.kv,
+        context_tokens: u64::from(config.context_tokens_override.unwrap_or(placement.context_tokens)),
+        weights_and_buffers_mib: mib(context.allocated_bytes()).saturating_sub(request.kv_placed_bytes / MIB as u64),
+        layer_slot_bytes: &slot_bytes,
+        experts_per_layer: geometry.shape.experts,
+        prompt_tail_bytes: geometry.tail_slots(request.prompt_tail_bytes).saturating_mul(geometry.max_blob) as u64,
+        staging_bytes: ORIGINAL_VERIFY_MAX_PCIE_FETCHES.saturating_mul(geometry.max_blob) as u64,
         reserve_mib: (config.reserve_mib + config.decode_reserve_mib) as u64,
         safety_margin_mib: u64::from(placement.safety_margin_mib),
     };
-    let verdict = expert_fit(&inputs);
-    let decision = decide(mode, &verdict);
-    note(&verdict.report(match decision {
-        Residency::AllResident => "keeping every routed expert resident; nothing is staged over PCIe",
-        Residency::HotSubset => "keeping a hot subset resident; the rest is staged over PCIe",
+    let allocation = match allocate_experts(&budget) {
+        Ok(allocation) => allocation,
+        Err(refusal) => {
+            note(&format!("expert placement refused: {refusal}"));
+            return Err(Error::InputAllocation);
+        }
+    };
+    let decision = decide(mode, &allocation);
+    note(&allocation.report(match decision {
+        Residency::Computed(_) if allocation.is_complete() => "keeping every routed expert resident; nothing is staged",
+        Residency::Computed(_) => "keeping a partial set resident, equal per layer; the rest is staged over PCIe",
+        Residency::Operator => "no room for a computed set; the operator's hot subset and staging apply",
         Residency::Refused => "refused: the profile asks for every expert resident and they do not fit",
     }));
     match decision {
-        Residency::AllResident => {
+        Residency::Computed(resident) => {
             let rate = config.warm_rate_override_mib_s.unwrap_or(placement.warm_rate_mib_s);
             Ok(Some(Resident {
-                ranked: OriginalRankedExperts::all(geometry.shape),
+                ranked: OriginalRankedExperts::first(geometry.shape, resident),
                 pacer: Pacer::new(rate, geometry.layer_bytes),
             }))
         }
-        Residency::HotSubset => Ok(None),
+        Residency::Operator => Ok(None),
         Residency::Refused => Err(Error::InputAllocation),
     }
 }

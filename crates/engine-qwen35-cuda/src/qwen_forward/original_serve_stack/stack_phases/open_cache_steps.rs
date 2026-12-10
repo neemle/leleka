@@ -2,9 +2,10 @@
 //! the VRAM expert tier with its loan ladder, and the governor's startup inventory log.
 
 use crate::qwen_forward::original_serve_stack::PrefixConfig;
+use crate::qwen_forward::original_serve_residency::PlacementRequest;
 
 use super::{
-    Context, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache,
+    Context, Error, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache,
     PARKED_STATE_ESTIMATE, PINNED_MODEL, PrefillLayoutOptions, PrefixServe, ServeFailure, StackBlock, StackConfig,
     StackState, at, operator_note, original_serve_residency, parked_bytes_per_token, prefill_bytes,
 };
@@ -75,6 +76,32 @@ fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, avail
     ));
 }
 
+/// What the KV session costs per token of the context at int8 (`KV_CELL_BYTES` per cell and layer on the host, the
+/// prompt staging pool and the page tables in VRAM), derived from the footprint of the serving geometry the session
+/// was opened with, and the VRAM it holds already.
+fn placement_request(
+    binding: &ModelBinding,
+    config: &StackConfig,
+    prompt_tail_bytes: usize,
+) -> std::result::Result<PlacementRequest, ServeFailure> {
+    let (serving, layers) = (binding.serving().geometry, binding.dims().qsa_layers() as u64);
+    let footprint = config.kv_footprint(serving, layers as usize).ok_or(Error::InvalidDimension).map_err(at("kv"))?;
+    let (cells, cell) = (serving.cells() as u64, leleka_context::geometry::KV_CELL_BYTES as u64);
+    let placed = (footprint.vram_bytes + footprint.stage_bytes) as u64;
+    // the staging pool holds a cell and a page-table entry per token; every layer's page table one byte per token
+    let per_token = cell + 1 + layers;
+    Ok(PlacementRequest {
+        prompt_tail_bytes,
+        kv: leleka_cuda_driver::KvSpec {
+            vram_fixed_bytes: placed.saturating_sub(per_token * cells),
+            vram_bytes_per_token: per_token,
+            host_bytes_per_token: cell * layers,
+            max_tokens: cells,
+        },
+        kv_placed_bytes: placed,
+    })
+}
+
 /// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own
 /// buffers).
 pub(super) fn open_expert_cache<'ctx>(
@@ -90,7 +117,8 @@ pub(super) fn open_expert_cache<'ctx>(
         true => prefill_bytes(layout).map_err(at("prefill bytes"))?,
         false => 0,
     };
-    let expert_cache = match open_tier_staged(binding, context, moe, (config, tail_bytes))? {
+    let request = placement_request(binding, config, tail_bytes)?;
+    let expert_cache = match open_tier_staged(binding, context, moe, (config, request))? {
         Some((cache, filled)) => {
             // a profile ranks the experts; so does the computed everything-resident set (`filled` of it)
             if config.expert_tier.prefill_borrow && (config.expert_tier.profile.is_some() || filled > 0) {
@@ -113,9 +141,9 @@ fn open_tier_staged<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     moe: &MoeWeightCache<'ctx>,
-    (config, tail_bytes): (&StackConfig, usize),
+    (config, request): (&StackConfig, PlacementRequest),
 ) -> std::result::Result<Option<(OriginalExpertCache<'ctx>, usize)>, ServeFailure> {
-    let tier = (&config.expert_tier, config.capacity, tail_bytes);
+    let tier = (&config.expert_tier, config.capacity, request);
     Ok(staged!(
         &config.memory,
         "expert tier (VRAM slots + profile fill)",
