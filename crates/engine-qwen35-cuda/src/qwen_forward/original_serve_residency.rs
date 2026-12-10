@@ -316,6 +316,8 @@ mod source_spans;
 mod strata_pcie_auto_tests;
 pub(super) use source_spans::source_spans;
 mod full_residency;
+mod kv_window;
+pub(in crate::qwen_forward) use kv_window::resident_cells as kv_resident_cells;
 pub(in crate::qwen_forward) use full_residency::Request as PlacementRequest;
 mod open_tier;
 pub(in crate::qwen_forward) use open_tier::loan_slots;

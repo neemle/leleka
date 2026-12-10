@@ -88,8 +88,10 @@ fn placement_request(
     let footprint = config.kv_footprint(serving, layers as usize).ok_or(Error::InvalidDimension).map_err(at("kv"))?;
     let (cells, cell) = (serving.cells() as u64, leleka_context::geometry::KV_CELL_BYTES as u64);
     let placed = (footprint.vram_bytes + footprint.stage_bytes) as u64;
-    // the staging pool holds a cell and a page-table entry per token; every layer's page table one byte per token
-    let per_token = cell + 1 + layers;
+    // the staging pool holds a cell and a page-table entry per token; every layer's page table one byte per token, and
+    // with the whole context on the card (`kv_resident` 0) every layer's cell and its 5 bytes of resolver state too
+    let per_layer = if config.kv_resident == 0 { cell + 1 + 5 } else { 1 };
+    let per_token = cell + 1 + per_layer * layers;
     Ok(PlacementRequest {
         prompt_tail_bytes,
         kv: leleka_cuda_driver::KvSpec {

@@ -27,8 +27,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         binding: &'a ModelBinding,
         context: &'ctx Context<'ctx>,
         shared: Rc<Context<'ctx>>,
-        config: StackConfig,
+        mut config: StackConfig,
     ) -> std::result::Result<Self, ServeFailure> {
+        // the KV session is placed first: the whole context on the card when it fits (`kv_window`)
+        config.kv_resident = crate::qwen_forward::original_serve_residency::kv_resident_cells(
+            binding,
+            context,
+            &config.expert_tier,
+            config.kv_resident,
+        )
+        .map_err(at("kv window"))?;
         check_open(binding, context, &shared, &config)?;
         let prepared = prepare(binding, &config)?;
         let ctx = OpenCtx { binding, context, config: &config, layout: prepared.layout };

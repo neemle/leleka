@@ -247,6 +247,32 @@ pub fn allocate(budget: &Budget<'_>) -> Result<Allocation, ContextTooLarge> {
 }
 
 
+/// What the stack knows before it places anything: the free VRAM, the whole KV session of the launch context on the
+/// card, and what the model cannot stage (its weights outside the routed experts, the working reserve).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KvWindowInputs {
+    pub free_bytes: u64,
+    /// The KV session with every page of the context resident on the card (and its prompt staging pool).
+    pub whole_kv_bytes: u64,
+    /// The model's files, and the routed experts among them: the rest is on the card whatever the placement.
+    pub model_bytes: u64,
+    pub routed_bytes: u64,
+    /// The prompt tail, the staging blobs, the reserves and the margin.
+    pub working_bytes: u64,
+}
+
+impl KvWindowInputs {
+    /// What may not be staged: the weights outside the routed experts and the working reserve.
+    pub fn mandatory_bytes(&self) -> u64 {
+        self.model_bytes.saturating_sub(self.routed_bytes).saturating_add(self.working_bytes)
+    }
+    /// The KV is placed first: the whole session stays on the card when it fits next to what may not be staged, before
+    /// any routed expert; otherwise the streamed window with the pinned host image of the context.
+    pub fn whole_kv_fits(&self) -> bool {
+        self.whole_kv_bytes.saturating_add(self.mandatory_bytes()) <= self.free_bytes
+    }
+}
+
 /// The residency the stack applies: the profile's mode (or the operator's test override) against the allocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Residency {

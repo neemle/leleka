@@ -66,7 +66,11 @@ pub(in crate::qwen_forward) struct Request {
 
 /// The placement values of the model on this host: the operator's profile file, else the shipped profile of the kernel
 /// set that suits the measured host (compute capability, VRAM, RAM), else the kernel set's compiled values.
-fn profile_placement(binding: &ModelBinding, context: &Context<'_>, config: &ExpertTierConfig) -> Result<Placement> {
+pub(super) fn profile_placement(
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    config: &ExpertTierConfig,
+) -> Result<Placement> {
     let mut catalog = Catalog::shipped();
     if let Some(path) = &config.model_profile {
         let text = std::fs::read_to_string(path).map_err(|_| Error::InputRead)?;
@@ -169,7 +173,7 @@ fn measure<'a>(
     })
 }
 
-fn note(text: &str) {
+pub(super) fn note(text: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve {text}");
 }

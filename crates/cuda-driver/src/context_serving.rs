@@ -39,6 +39,10 @@ impl Context<'_> {
     }
 
     /// Resident pages (VRAM slots) a new streamed QSA owner of this context allocates.
+    /// The resident KV window this context was configured with (`None`: not yet, a stack opens it).
+    pub fn configured_kv_resident(&self) -> Option<usize> {
+        self.retained.kv_resident.get()
+    }
     pub(crate) fn kv_resident_pages(&self) -> Result<usize> {
         self.serving().resident_pages_for(self.retained.kv_resident.get().unwrap_or(KV_RESIDENT_DEFAULT_CELLS))
     }

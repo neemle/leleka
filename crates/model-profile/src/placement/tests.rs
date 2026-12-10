@@ -167,3 +167,28 @@ fn the_budget_line_prints_every_figure_and_nothing_wraps() {
     assert_eq!(allocate(&qwen4(&[], 24_378, 262_144)).unwrap().experts_total, 0);
     assert_eq!(Placement::MIN_CONTEXT_TOKENS, 262_144);
 }
+
+/// Qwen4-35B at 256k with every page on the card: ten layers of 65,536 pages (4,224 B), page table and resolver state,
+/// and the 277 MB prompt staging pool; the shard with the card's weights is 16.6 GB, 12,512 MiB of it routed experts.
+fn qwen4_window(free_mib: u64) -> KvWindowInputs {
+    KvWindowInputs {
+        free_bytes: free_mib * MIB,
+        whole_kv_bytes: 10 * (65_536 * 4_224 + 262_144 + 1_310_784) + 277_086_212,
+        model_bytes: 16_613_949_728,
+        routed_bytes: 12_512 * MIB,
+        working_bytes: 2_149 * MIB,
+    }
+}
+
+#[test]
+fn the_whole_kv_goes_on_the_card_first_when_it_fits_next_to_what_cannot_be_staged() {
+    // 32 GB card (31,603 MiB free at open) and a 16 GB card: the whole 2.9 GiB session fits on both
+    assert!(qwen4_window(31_603).whole_kv_fits());
+    assert!(qwen4_window(15_500).whole_kv_fits());
+    assert_eq!(qwen4_window(0).whole_kv_bytes.div_ceil(MIB), 2_920);
+    // an 8 GB card keeps the streamed window and the pinned host image
+    assert!(!qwen4_window(7_600).whole_kv_fits());
+    let edge = qwen4_window(0);
+    let needed = (edge.whole_kv_bytes + edge.mandatory_bytes()).div_ceil(MIB);
+    assert!(qwen4_window(needed).whole_kv_fits() && !qwen4_window(needed - 1).whole_kv_fits());
+}

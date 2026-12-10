@@ -24,8 +24,8 @@ pub use kernel_set::{
     QWEN4_35B, SpecialisedKernel,
 };
 pub use placement::{
-    Allocation, Budget, ContextTooLarge, ExpertResidency, KvQuant, KvSpec, Placement, Residency, allocate, decide,
-    placement_order,
+    Allocation, Budget, ContextTooLarge, ExpertResidency, KvQuant, KvSpec, KvWindowInputs, Placement, Residency,
+    allocate, decide, placement_order,
 };
 pub use profile::{
     ExpertForm, HostSelector, ModelFiles, ModelProfile, NgramHash, NgramTableForm, ProfileError, Shard, TensorLayout,
