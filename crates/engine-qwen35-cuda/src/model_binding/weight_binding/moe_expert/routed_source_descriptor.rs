@@ -30,12 +30,12 @@ pub(super) fn validate_rows_finite(
     (row_bytes, raw_kind, columns): (usize, u32, usize),
     encoded_proven: bool,
 ) -> InputResult<()> {
+    if encoded_proven && matches!(raw_kind, 16 | 17 | 18 | 21 | 22 | 23 | 20 | 42 | 29) {
+        // the scale scan of the whole matrix at once (the prompt path admits every routed expert through here)
+        return encoded_finite::validate_rows(raw_kind, bytes, (row_bytes, columns));
+    }
     for row in bytes.chunks_exact(row_bytes) {
-        if encoded_proven && matches!(raw_kind, 16 | 17 | 18 | 21 | 22 | 23 | 20 | 42 | 29) {
-            encoded_finite::validate_row(raw_kind, row, columns)?;
-        } else {
-            let _finite = super::super::decode::row(raw_kind, row, columns)?;
-        }
+        let _finite = super::super::decode::row(raw_kind, row, columns)?;
     }
     Ok(())
 }
