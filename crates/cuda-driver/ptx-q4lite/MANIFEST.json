@@ -19,7 +19,6 @@
   "sm120_gu_swiglu": "written for 80 dots a row (2560 wide); run with LELEKA_SM120_GU_SWIGLU=0",
   "sm120_down_sub16": "written for n_ff 640; run with LELEKA_SM120_DOWN_SUB16=0",
   "sm120_gdn_fused": "switch off by default; not parametrised",
-  "sm120_gr_down_fused": "switch off by default; not parametrised",
   "gdn_prefill_tc": "experimental switch, off by default; not parametrised"
  },
  "assets": [
@@ -659,6 +658,38 @@
     "--ftz=false"
    ],
    "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "sm120_gr_down_fused",
+   "file": "ptx-q4lite/sm120_gr_down_fused_q4lite.ptx",
+   "bytes": 179763,
+   "sha256": "ea4a584ebccf6c002f202534439e7ff035d4ac4e6fa0e999f563e7383e572b3e",
+   "sm86_file": "ptx-q4lite-sm86/sm120_gr_down_fused_q4lite.ptx",
+   "sm86_bytes": 179762,
+   "sm86_sha256": "f922f375c601683e6b42883413df0a5ba10bcfb6ff47d4ff6ff29366dafed3b1",
+   "sm86_key": "ea4a584ebccf6c002f202534439e7ff035d4ac4e6fa0e999f563e7383e572b3e",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 1,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
+   "source": "crates/cuda-driver/src/sm120_gr_down_fused.cu",
+   "source_derived": true,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": null
   },
   {
    "set": "q4_lite",

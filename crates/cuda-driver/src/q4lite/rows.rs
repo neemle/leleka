@@ -4,7 +4,7 @@
 
 use super::Row;
 
-pub(super) const ROWS: [Row; 25] = [
+pub(super) const ROWS: [Row; 26] = [
     row!(
         append_nul,
         "draft_commit",
@@ -144,6 +144,13 @@ pub(super) const ROWS: [Row; 25] = [
         "0b76676464fb2def53c1baa3a709fb9af16594aeeb285f399d06e09c5b4578a2",
         (4094, "84c1da5c3cd7d0907145ea4b79abbb152e252119b5029aa506b13b685f158cef"),
         (4093, "46d7e44b8c1864d4acf7a08a163bdf52b695b451c2472fe7afde31daa2532010")
+    ),
+    row!(
+        append_nul,
+        "sm120_gr_down_fused",
+        "c78e94959ab57a695f9c44d2bd5034e765c6f6b86eddb94ec3a3e7ff7fcf177f",
+        (179764, "ea4a584ebccf6c002f202534439e7ff035d4ac4e6fa0e999f563e7383e572b3e"),
+        (179763, "f922f375c601683e6b42883413df0a5ba10bcfb6ff47d4ff6ff29366dafed3b1")
     ),
     row!(
         stored_nul,

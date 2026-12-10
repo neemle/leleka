@@ -58,7 +58,8 @@ mod tests {
         assert!(all.attn_daily && all.gu_swiglu && all.down_sub16 && all.gdn_ab_unroll);
         let q4 = all.without(leleka_model_profile::QWEN4_35B.absent);
         assert!(!(q4.attn_daily || q4.gu_swiglu || q4.down_sub16 || q4.fused_gdn || q4.gdn_ab_unroll));
-        assert!(!q4.gr_down_fused && q4.combine_vec4);
+        // the q4_lite set has its own image of the fused hc split + down kernel (ptx-q4lite, 2048 wide)
+        assert!(q4.gr_down_fused && q4.combine_vec4);
     }
 
     #[test]

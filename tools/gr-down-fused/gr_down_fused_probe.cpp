@@ -20,9 +20,20 @@
 #include <string>
 #include <vector>
 
+// The model widths (build.sh passes the q4_lite ones, 2048 and 256; the default is Flash-Next).
+#ifndef PROBE_N
+#define PROBE_N 2560
+#endif
+#ifndef PROBE_LR
+#define PROBE_LR 320
+#endif
+constexpr int N = PROBE_N, LR = PROBE_LR, D = 4 * N;
+constexpr unsigned DOWN_BLOCKS = LR / 8 + 1, UP8_BLOCKS = N / 8, TILE_BYTES = (N / 2) * 4, TOKEN_BYTES = D * 4;
+
 #define CU(x) do { CUresult r_ = (x); if (r_ != CUDA_SUCCESS) { const char* s_ = nullptr; cuGetErrorString(r_, &s_); fprintf(stderr, "CUDA error %s at %s:%d: %s\n", #x, __FILE__, __LINE__, s_ ? s_ : "?"); exit(2); } } while (0)
 
 static int g_fail = 0;
+static double g_max_abs = 0.0;  // the largest |pair - fused| over every compared float
 static uint64_t g_rng = 0x9e3779b97f4a7c15ull;
 static uint32_t rnd() { g_rng ^= g_rng << 13; g_rng ^= g_rng >> 7; g_rng ^= g_rng << 17; return (uint32_t)(g_rng >> 16); }
 static float rndf() { return (float)(rnd() & 0xffffff) / 16777216.0f * 2.0f - 1.0f; }  // [-1, 1)
@@ -72,6 +83,10 @@ static bool same(const char* what, int t, int apply, int scale, const std::vecto
     bool fin = all_finite(a) && all_finite(b);
     size_t diff = 0;
     for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) diff += a[i] != b[i];
+    for (size_t i = 0; i + 4 <= std::min(a.size(), b.size()); i += 4) {
+        float x, y; memcpy(&x, &a[i], 4); memcpy(&y, &b[i], 4);
+        if (std::isfinite(x) && std::isfinite(y)) g_max_abs = std::max(g_max_abs, (double)fabsf(x - y));
+    }
     if (!eq || !fin) { printf("DIFF %s T=%d apply=%d scale=%d bytes=%zu differing_bytes=%zu finite=%d\n", what, t, apply, scale, a.size(), diff, (int)fin); ++g_fail; }
     return eq && fin;
 }
@@ -79,18 +94,18 @@ static bool same(const char* what, int t, int apply, int scale, const std::vecto
 struct State { Dev R, bo, inj, injo, lo, rs, mixed, xn; int T; };
 struct Weights { Dev norm, down, up, inject; };
 static void alloc_state(State& s, int T) {
-    s.T = T; s.R.alloc((size_t)T * 10240 * 4); s.bo.alloc((size_t)T * 2560 * 4); s.inj.alloc((size_t)T * 16); s.injo.alloc((size_t)T * 16); s.lo.alloc((size_t)T * 320 * 4);
-    s.rs.alloc((size_t)T * 16); s.mixed.alloc((size_t)T * 2560 * 4); s.xn.alloc((size_t)T * 10240 * 4);
+    s.T = T; s.R.alloc((size_t)T * D * 4); s.bo.alloc((size_t)T * N * 4); s.inj.alloc((size_t)T * 16); s.injo.alloc((size_t)T * 16); s.lo.alloc((size_t)T * LR * 4);
+    s.rs.alloc((size_t)T * 16); s.mixed.alloc((size_t)T * N * 4); s.xn.alloc((size_t)T * D * 4);
 }
 // the 114 words of GrMulti (original_verify_window_gr/assets.rs `multi_words`)
 static std::vector<uint64_t> multi_words(const State& s, const Weights& w, bool apply) {
     std::vector<uint64_t> words(114, 0);
     for (int k = 0; k < s.T; ++k) {
         uint64_t* a = &words[k * 14];
-        a[0] = s.R.p + (uint64_t)k * 10240 * 4; a[1] = a[0]; a[2] = apply ? 1 : 0;
-        a[3] = s.bo.p + (uint64_t)k * 2560 * 4; a[4] = s.inj.p + (uint64_t)k * 16; a[5] = w.norm.p; a[6] = w.down.p; a[7] = w.up.p; a[8] = w.inject.p;
+        a[0] = s.R.p + (uint64_t)k * D * 4; a[1] = a[0]; a[2] = apply ? 1 : 0;
+        a[3] = s.bo.p + (uint64_t)k * N * 4; a[4] = s.inj.p + (uint64_t)k * 16; a[5] = w.norm.p; a[6] = w.down.p; a[7] = w.up.p; a[8] = w.inject.p;
         float eps = 1e-6f; uint32_t eb; memcpy(&eb, &eps, 4); a[9] = eb;
-        a[10] = s.lo.p + (uint64_t)k * 320 * 4; a[11] = s.rs.p + (uint64_t)k * 16; a[12] = s.injo.p + (uint64_t)k * 16; a[13] = s.mixed.p + (uint64_t)k * 2560 * 4;
+        a[10] = s.lo.p + (uint64_t)k * LR * 4; a[11] = s.rs.p + (uint64_t)k * 16; a[12] = s.injo.p + (uint64_t)k * 16; a[13] = s.mixed.p + (uint64_t)k * N * 4;
     }
     words[112] = s.xn.p; words[113] = s.T;
     return words;
@@ -102,13 +117,13 @@ static void reset(State& dst, const State& base) {
 }
 
 struct Kernels { CUfunction split, down, up8, fused; };
-static unsigned down_shared(int T) { return 4u * (unsigned)std::min(T, 2) * 5120u; }
-static unsigned fused_shared(int T) { return (unsigned)std::min(T, 2) * 40960u; }
+static unsigned down_shared(int T) { return 4u * (unsigned)std::min(T, 2) * TILE_BYTES; }
+static unsigned fused_shared(int T) { return (unsigned)std::min(T, 2) * TOKEN_BYTES; }
 static void run_pair(const Kernels& k, int T, void** p) {
     launch(k.split, T, 4, 256, 0, p);
-    launch(k.down, 41, (T + 1) / 2, 256, down_shared(T), p);
+    launch(k.down, DOWN_BLOCKS, (T + 1) / 2, 256, down_shared(T), p);
 }
-static void run_fused(const Kernels& k, int T, void** p) { launch(k.fused, 41, (T + 1) / 2, 256, fused_shared(T), p); }
+static void run_fused(const Kernels& k, int T, void** p) { launch(k.fused, DOWN_BLOCKS, (T + 1) / 2, 256, fused_shared(T), p); }
 
 static double time_graph(const std::function<void(int)>& body, int nodes) {
     CUgraph g; CUgraphExec ge; CU(cuStreamBeginCapture(g_s, CU_STREAM_CAPTURE_MODE_THREAD_LOCAL));
@@ -135,20 +150,21 @@ int main(int argc, char** argv) {
     CU(cuStreamCreate(&g_s, CU_STREAM_NON_BLOCKING));
     CUmodule mChain = load_module(dir + "/chain_window.ptx"), mFused = load_module(dir + "/sm120_gr_down_fused.ptx");
     Kernels k{get_fn(mChain, "chain_gr_split"), get_fn(mChain, "chain_gr_down_t2w8_nb4"), get_fn(mChain, "chain_gr_up8"), get_fn(mFused, "leleka_gr_down_fused_t2w8")};
-    CU(cuFuncSetAttribute(k.fused, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 81920));
-    CU(cuFuncSetAttribute(k.down, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 81920));
+    printf("# widths n_embd=%d lr=%d\n", N, LR);
+    CU(cuFuncSetAttribute(k.fused, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, fused_shared(2)));
+    CU(cuFuncSetAttribute(k.down, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, fused_shared(2)));
 
     const int NS = 12;
     std::vector<Weights> W(NS);
     {
-        std::vector<float> nh(10240); for (auto& v : nh) v = 0.5f + fabsf(rndf());
-        std::vector<uint16_t> dh((size_t)320 * 10240), uh((size_t)10240 * 320), ih((size_t)4 * 10240);
+        std::vector<float> nh(D); for (auto& v : nh) v = 0.5f + fabsf(rndf());
+        std::vector<uint16_t> dh((size_t)LR * D), uh((size_t)D * LR), ih((size_t)4 * D);
         for (auto& v : dh) v = bf16_of(rndf() * 0.02f);
         for (auto& v : uh) v = bf16_of(rndf() * 0.2f);
         for (auto& v : ih) v = bf16_of(rndf() * 0.02f);
         for (int s = 0; s < NS; ++s) {
-            W[s].norm.alloc(10240 * 4); W[s].down.alloc(dh.size() * 2); W[s].up.alloc(uh.size() * 2); W[s].inject.alloc(ih.size() * 2);
-            W[s].norm.put(nh.data(), 10240 * 4); W[s].down.put(dh.data(), dh.size() * 2); W[s].up.put(uh.data(), uh.size() * 2); W[s].inject.put(ih.data(), ih.size() * 2);
+            W[s].norm.alloc(D * 4); W[s].down.alloc(dh.size() * 2); W[s].up.alloc(uh.size() * 2); W[s].inject.alloc(ih.size() * 2);
+            W[s].norm.put(nh.data(), D * 4); W[s].down.put(dh.data(), dh.size() * 2); W[s].up.put(uh.data(), uh.size() * 2); W[s].inject.put(ih.data(), ih.size() * 2);
         }
     }
     // scale 0: unit; 1: small activations; 2: a large dynamic range (every 7th element x 1e3, every 11th x 1e-3)
@@ -157,7 +173,7 @@ int main(int argc, char** argv) {
         for (int apply = 0; apply < 2; ++apply) {
             for (int sc = 0; sc < 3; ++sc) {
                 State base, a, b; alloc_state(base, T); alloc_state(a, T); alloc_state(b, T);
-                std::vector<float> rh((size_t)T * 10240), bh((size_t)T * 2560), ih((size_t)T * 4);
+                std::vector<float> rh((size_t)T * D), bh((size_t)T * N), ih((size_t)T * 4);
                 for (size_t i = 0; i < rh.size(); ++i) { rh[i] = rndf() * scales[sc]; if (sc == 2) { if (i % 7 == 0) rh[i] *= 1e3f; if (i % 11 == 0) rh[i] *= 1e-3f; } }
                 for (auto& v : bh) v = rndf() * (sc == 1 ? 1e-2f : 1.0f);
                 for (auto& v : ih) v = rndf() * 2;
@@ -165,8 +181,8 @@ int main(int argc, char** argv) {
                 reset(a, base); reset(b, base);
                 auto wa = multi_words(a, W[0], apply), wb = multi_words(b, W[0], apply);
                 void* pa[] = {wa.data()}; void* pb[] = {wb.data()};
-                run_pair(k, T, pa); launch(k.up8, 320, 1, 256, 0, pa);
-                run_fused(k, T, pb); launch(k.up8, 320, 1, 256, 0, pb);
+                run_pair(k, T, pa); launch(k.up8, UP8_BLOCKS, 1, 256, 0, pa);
+                run_fused(k, T, pb); launch(k.up8, UP8_BLOCKS, 1, 256, 0, pb);
                 CU(cuStreamSynchronize(g_s));
                 bool ok = same("lo", T, apply, sc, a.lo.get(), b.lo.get());
                 ok &= same("rs", T, apply, sc, a.rs.get(), b.rs.get());
@@ -186,7 +202,7 @@ int main(int argc, char** argv) {
     if (g_fail == 0) {
         for (int T = 1; T <= 8; ++T) {
             State s; alloc_state(s, T);
-            std::vector<float> rh((size_t)T * 10240); for (auto& v : rh) v = rndf() * 3; s.R.put(rh.data(), rh.size() * 4);
+            std::vector<float> rh((size_t)T * D); for (auto& v : rh) v = rndf() * 3; s.R.put(rh.data(), rh.size() * 4);
             std::vector<std::vector<uint64_t>> ws(NS);
             for (int i = 0; i < NS; ++i) ws[i] = multi_words(s, W[i], false);
             double pair = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; run_pair(k, T, p); }, 64);   // a node is the two launches
@@ -194,6 +210,6 @@ int main(int argc, char** argv) {
             printf("RESULT time T=%d pair_us=%.3f fused_us=%.3f\n", T, pair, fused);
         }
     }
-    printf("RESULT summary failures=%d\n", g_fail);
+    printf("RESULT summary failures=%d max_abs_diff=%g\n", g_fail, g_max_abs);
     return g_fail ? 1 : 0;
 }

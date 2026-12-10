@@ -46,7 +46,7 @@ impl SpecialisedKernel {
             Self::AttnDaily => "12 query heads per KV head",
             Self::GuSwiglu => "80 dots a row (2560 wide)",
             Self::DownSub16 => "an expert feed-forward width of 640",
-            Self::GdnFused => "2560-wide rows and 48 value heads (the host refuses any other width)",
+            Self::GdnFused => "2560-wide rows and 48 value heads",
             Self::GrDownFused => "2560-wide hyper-connection rows",
             Self::GdnPrefillTensorCore => "the Flash-Next GDN prefill widths",
         }
@@ -178,7 +178,6 @@ pub const QWEN4_35B: KernelSet = KernelSet {
         SpecialisedKernel::GuSwiglu,
         SpecialisedKernel::DownSub16,
         SpecialisedKernel::GdnFused,
-        SpecialisedKernel::GrDownFused,
         SpecialisedKernel::GdnPrefillTensorCore,
     ],
     cpu_expert_tier: false,

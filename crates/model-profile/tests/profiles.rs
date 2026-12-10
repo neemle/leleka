@@ -85,7 +85,7 @@ fn the_kernel_set_is_chosen_by_shape_and_generation_and_qwen4_is_blocked() {
     assert_eq!(FLASH_NEXT.require_device(8, 6), Ok(GpuGeneration::Sm86));
     assert!(matches!(FLASH_NEXT.require_device(8, 0), Err(KernelSetRefusal::Device { .. })));
     assert!(matches!(QWEN4_35B.require_device(12, 0), Err(KernelSetRefusal::Blocked { id: "qwen4-35b", .. })));
-    assert_eq!((FLASH_NEXT.absent.len(), QWEN4_35B.absent.len()), (0, 6));
+    assert_eq!((FLASH_NEXT.absent.len(), QWEN4_35B.absent.len()), (0, 5));
 }
 
 #[test]

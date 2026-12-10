@@ -20,7 +20,6 @@
     "sm120_gu_swiglu": "written for 80 dots a row (2560 wide); run with LELEKA_SM120_GU_SWIGLU=0",
     "sm120_down_sub16": "written for n_ff 640; run with LELEKA_SM120_DOWN_SUB16=0",
     "sm120_gdn_fused": "switch off by default; not parametrised",
-    "sm120_gr_down_fused": "switch off by default; not parametrised",
     "gdn_prefill_tc": "experimental switch, off by default; not parametrised"
    }
   }
@@ -415,6 +414,25 @@
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
    ],
    "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
+   "cu": "crates/cuda-driver/src/sm120_gr_down_fused.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [],
+   "derive": [
+    ["#include <stddef.h>\n", "#include <stddef.h>\n#include \"leleka_geometry.cuh\"\n", 1],
+    ["constexpr int N = 2560;", "constexpr int N = LK_N_EMBD;", 1],
+    ["constexpr int LR = 320;", "constexpr int LR = LK_HC_LR;", 1],
+    ["constexpr int H_TILE = 1280;", "constexpr int H_TILE = LK_N_EMBD / 2;", 1]
+   ]
   },
   {
    "ptx": "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx",
