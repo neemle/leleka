@@ -119,6 +119,7 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx, P> {
 mod tests;
 
 mod request_sampling;
+mod state_probe;
 use request_sampling::operator_line;
 mod ple_on_chain;
 mod run_window_steps;

@@ -132,8 +132,21 @@ where
                     eprintln!("DBG residual write err {e:?}");
                 }
                 self.trace_window_ladder(&dir, seq, start);
+                self.trace_window_arena(&dir, seq);
             }
             Err(e) => eprintln!("DBG residual err {e:?}"),
+        }
+    }
+    /// The MoE buffers the last layer left in the window arena (row 0): `mixed`, `shared`, `bo` are 2048 f32, `ids`
+    /// and `w` 8 values, `parts` 8 x 2048 f32; file `a_win<seq>_<name>.bin`. Qwen4 widths (the CPU reference reads them).
+    fn trace_window_arena(&mut self, dir: &std::ffi::OsString, seq: usize) {
+        for (name, bytes) in [("mixed", 8192), ("shared", 8192), ("bo", 8192), ("ids", 32), ("w", 32), ("parts", 65536)] {
+            if let Ok(raw) = self.verifier.window_arena_bytes(name, bytes) {
+                let path = std::path::Path::new(&dir).join(format!("a_win{seq:05}_{name}.bin"));
+                if let Err(e) = std::fs::write(&path, raw) {
+                    eprintln!("DBG arena write err {e:?}");
+                }
+            }
         }
     }
     fn trace_window_ladder(&mut self, dir: &std::ffi::OsString, seq: usize, start: impl std::fmt::Display) {

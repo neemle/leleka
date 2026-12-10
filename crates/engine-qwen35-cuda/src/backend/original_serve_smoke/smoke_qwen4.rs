@@ -86,14 +86,50 @@ fn stack_config() -> StackConfig {
         config.expert_tier.pcie_frac_set = true;
     }
     eprintln!("DBG qwen4: expert tier {:?}", config.expert_tier);
+    // LELEKA_Q4_STATE_DIR dumps the recurrent state of every request (see the host's state_probe)
+    config.settle_state = env::var_os("LELEKA_Q4_STATE_DIR").is_some();
     config
 }
 
+/// The requests of the run: `LELEKA_Q4_PROMPT_LIST` (requests separated by `;`, each `max_new:id,id,..` or
+/// `max_new:@text` with `\n` for a newline, the text tokenized with its special tokens), else the one request of
+/// `prompt_ids` with `LELEKA_Q4_MAX_NEW` new tokens. One load serves them all, each from a reset.
+fn requests(tokenizer: &Tokenizer) -> Vec<(usize, Vec<u32>)> {
+    let Ok(list) = env::var("LELEKA_Q4_PROMPT_LIST") else {
+        return vec![(env_or("LELEKA_Q4_MAX_NEW", 16), prompt_ids(tokenizer))];
+    };
+    list.split(';')
+        .filter(|item| !item.trim().is_empty())
+        .map(|item| {
+            let (count, ids) = item.split_once(':').expect("a request is max_new:id,id,..");
+            let ids = match ids.strip_prefix('@') {
+                Some(text) => tokenizer.encode(&text.replace("\\n", "\n"), true).expect("the prompt tokenizes"),
+                None => ids.split(',').map(|id| id.trim().parse().expect("a token id")).collect(),
+            };
+            (count.trim().parse().expect("max_new is a number"), ids)
+        })
+        .collect()
+}
+
+/// Every request of the run, one after the other.
+fn greedy_requests(stack: &mut super::OriginalServeStack<'_, '_>, (tokenizer, eos): (&Tokenizer, u32)) {
+    super::smoke_qwen4_probe::install();
+    for (number, (max_new, prompt)) in requests(tokenizer).into_iter().enumerate() {
+        super::smoke_qwen4_probe::set_request(number);
+        eprintln!("REQUEST {number}: {} prompt ids, {max_new} new", prompt.len());
+        greedy_request(stack, (tokenizer, eos), &prompt, max_new);
+    }
+}
+
 /// One greedy request over `prompt`; reports the ids, the text and the timing.
-fn greedy_request(stack: &mut super::OriginalServeStack<'_, '_>, (tokenizer, eos): (&Tokenizer, u32)) {
-    let prompt = prompt_ids(tokenizer);
+fn greedy_request(
+    stack: &mut super::OriginalServeStack<'_, '_>,
+    (tokenizer, eos): (&Tokenizer, u32),
+    prompt: &[u32],
+    max_new: usize,
+) {
     eprintln!("DBG qwen4: prompt ids ({}): {prompt:?}", prompt.len());
-    let (outcome, tokens) = collect(stack, &request(&prompt, env_or("LELEKA_Q4_MAX_NEW", 16), None, eos));
+    let (outcome, tokens) = collect(stack, &request(prompt, max_new, None, eos));
     eprintln!("DBG[{:.0}s] qwen4: outcome {outcome:?}", dbg_el());
     eprintln!("DBG qwen4: output ids ({}): {tokens:?}", tokens.len());
     report_timing(stack, "qwen4", tokens.len());
@@ -121,7 +157,7 @@ pub(super) fn run() {
     with_qwen4_context(env_or("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 28), |context| {
         let mut stack = open_stack(&binding, context, stack_config());
         eprintln!("DBG[{:.0}s] qwen4: stack open", dbg_el());
-        greedy_request(&mut stack, (&tokenizer, eos));
+        greedy_requests(&mut stack, (&tokenizer, eos));
         stack.close().expect("stack cleanup failed");
     });
 }

@@ -36,6 +36,8 @@ pub use native_asset::native_head_supported;
 use native_asset::sampler_asset;
 use native_asset::transport;
 mod head_owned;
+mod logits_probe;
+pub use logits_probe::{LogitsProbe, install_logits_probe};
 mod projection_commands;
 use projection_commands::projection_commands;
 mod dispatch;

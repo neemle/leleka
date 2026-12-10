@@ -55,6 +55,10 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
             lease_identity,
         })
     }
+    /// Diagnostic (`LELEKA_Q4_PREFILL_TAP`): row `index` of the residual R as it stands now, one `hc * n` host row.
+    pub(in crate::qwen_forward) fn tap_row(&mut self, index: usize) -> Result<Box<[f32]>> {
+        self.device.read_prompt_row(index).map_err(micro_driver_error)
+    }
     /// Read the real head row while retaining all physical R rows for MTP.
     /// The resulting final product is tied to this actual arena lease.
     pub(in crate::qwen_forward) fn preview_final(

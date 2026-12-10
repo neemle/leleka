@@ -84,6 +84,8 @@ mod smoke_main;
 use smoke_conv::*;
 mod smoke_coverage;
 mod smoke_qwen4;
+mod smoke_qwen4_ffn_ref;
+mod smoke_qwen4_probe;
 
 /// The first greedy run of Qwen4-35B on a device (no KAR archive, mapped experts, the converted draft pack, every
 /// routed expert on the GPU). Inputs and the recipe are in `smoke_qwen4.rs`.

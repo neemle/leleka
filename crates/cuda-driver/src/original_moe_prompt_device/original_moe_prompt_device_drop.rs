@@ -159,7 +159,54 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         let (mut commands, bo, t) = self.combine_commands()?;
         self.program.scan(&mut commands, ScanTarget::float32(bo, t * self.program.widths.n), 0)?;
         self.program.run(workspace, commands, &["MoE combine"])?;
+        self.tap_after_combine(bo);
         Ok(self.read.from_completed_block())
+    }
+    /// Diagnostic (`LELEKA_Q4_MOE_TAP=<dir>`): row 0 of the layer's MoE buffers after the combine, as
+    /// `m<layer seq>-<name>.bin`: `mixedhigh` / `mixedlow` (BF16 images of the FFN input), `ids`, `w`, `shared`
+    /// (before the scalar gate), `sg` (the scalar gate's logit), `dm` (the eight routed outputs), `slot` (their rows),
+    /// `bo`. A failed read leaves its file out.
+    fn tap_after_combine(&self, bo: BufferHandle) {
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let Some(directory) = std::env::var_os("LELEKA_Q4_MOE_TAP") else { return };
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let rows = self.read.lease();
+        let m = self.program.widths;
+        let ff = self.program.context.dims().ff;
+        let spans: [(&str, Result<BufferHandle>, usize); 11] = [
+            ("gu", phase(rows, "GU", m.used * 2 * ff * 4), m.used * 2 * ff * 4),
+            ("h", phase(rows, "H", m.used * ff * 4), m.used * ff * 4),
+            ("mixedhigh", common(rows, S::MixedHigh, m.n * 2), m.n * 2),
+            ("mixedlow", common(rows, S::MixedLow, m.n * 2), m.n * 2),
+            ("ids", phase(rows, "ids", m.used * 4), m.used * 4),
+            ("w", phase(rows, "w", m.used * 4), m.used * 4),
+            ("shared", phase(rows, "shared", m.n * 4), m.n * 4),
+            ("sg", phase(rows, "sg", 4), 4),
+            ("dm", phase(rows, "Dm", m.used * m.n * 4), m.used * m.n * 4),
+            ("slot", Ok(bo), 0),
+            ("bo", Ok(bo), m.n * 4),
+        ];
+        for (name, handle, bytes) in spans {
+            let raw = match name {
+                "slot" => self.slot_map.iter().take(m.used).flat_map(|v| v.to_le_bytes()).collect(),
+                _ => match handle.and_then(|h| self.read_tap_bytes(h, bytes)) {
+                    Ok(raw) => raw,
+                    Err(_) => continue,
+                },
+            };
+            let path = std::path::Path::new(&directory).join(format!("m{seq}-{name}.bin"));
+            let _ = std::fs::write(path, raw);
+        }
+    }
+    fn read_tap_bytes(&self, handle: BufferHandle, len: usize) -> Result<Vec<u8>> {
+        let mut raw = blank(len)?;
+        let context = self.program.context;
+        let guard = context.enter()?;
+        let copy = context.driver.api.copy_to(handle, &mut raw);
+        let wait = context.driver.api.synchronize();
+        let pop = guard.finish();
+        combine(combine(copy, wait), pop)?;
+        Ok(raw)
     }
     /// The slot_dev weighted combine kernel; also returns its output span and the row count.
     fn combine_commands(&self) -> Result<(Vec<Command>, BufferHandle, usize)> {
