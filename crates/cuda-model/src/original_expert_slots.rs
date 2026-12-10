@@ -253,3 +253,19 @@ impl OriginalExpertSlots {
         Ok((offset, self.bytes() - offset))
     }
 }
+
+#[cfg(test)]
+mod admits_every_expert_tests {
+    use super::OriginalExpertSlots;
+
+    #[test]
+    fn the_table_admits_every_expert_only_once_the_last_pair_has_a_slot() {
+        let mut table = OriginalExpertSlots::uniform(5, 2, 2, 64).unwrap();
+        for (layer, expert) in [(0, 0), (0, 1), (1, 1)] {
+            assert!(table.admit(layer, expert) >= 0);
+            assert!(!table.admits_every_expert(), "({layer}, {expert}) leaves a pair without a slot");
+        }
+        assert!(table.admit(1, 0) >= 0);
+        assert!(table.admits_every_expert());
+    }
+}

@@ -271,6 +271,18 @@ impl KvWindowInputs {
     pub fn whole_kv_fits(&self) -> bool {
         self.whole_kv_bytes.saturating_add(self.mandatory_bytes()) <= self.free_bytes
     }
+    /// Before the KV session takes any memory: the streamed window's KV of the launch context (`window`) must fit next
+    /// to what may not be staged, else the context is refused with the largest one that does. `allocate` checks again
+    /// once the session and the weights are placed; this one counts less (only the model files and the working
+    /// reserve), so it never refuses a context `allocate` would admit.
+    pub fn check_context(&self, window: &KvSpec, context_tokens: u64) -> Result<(), ContextTooLarge> {
+        let for_kv = self.free_bytes.saturating_sub(self.mandatory_bytes());
+        if context_tokens > window.max_tokens || window.vram_bytes(context_tokens) > for_kv {
+            let largest_tokens = window.largest_context(for_kv);
+            return Err(ContextTooLarge { requested_tokens: context_tokens, largest_tokens });
+        }
+        Ok(())
+    }
 }
 
 /// The residency the stack applies: the profile's mode (or the operator's test override) against the allocation.

@@ -86,22 +86,11 @@ fn placement_request(
 ) -> std::result::Result<PlacementRequest, ServeFailure> {
     let (serving, layers) = (binding.serving().geometry, binding.dims().qsa_layers() as u64);
     let footprint = config.kv_footprint(serving, layers as usize).ok_or(Error::InvalidDimension).map_err(at("kv"))?;
-    let (cells, cell) = (serving.cells() as u64, leleka_context::geometry::KV_CELL_BYTES as u64);
-    let placed = (footprint.vram_bytes + footprint.stage_bytes) as u64;
-    // the staging pool holds a cell and a page-table entry per token; every layer's page table one byte per token, and
-    // with the whole context on the card (`kv_resident` 0) every layer's cell and its 5 bytes of resolver state too
-    let per_layer = if config.kv_resident == 0 { cell + 1 + 5 } else { 1 };
-    let per_token = cell + 1 + per_layer * layers;
     Ok(PlacementRequest {
         prompt_tail_bytes,
-        kv: leleka_cuda_driver::KvSpec {
-            vram_fixed_bytes: placed.saturating_sub(per_token * cells),
-            vram_bytes_per_token: per_token,
-            host_bytes_per_token: cell * layers,
-            max_tokens: leleka_context::geometry::MAX_CELLS as u64,
-        },
-        kv_placed_bytes: placed,
-        context_tokens: cells,
+        kv: original_serve_residency::kv_spec(&footprint, layers),
+        kv_placed_bytes: (footprint.vram_bytes + footprint.stage_bytes) as u64,
+        context_tokens: serving.cells() as u64,
     })
 }
 

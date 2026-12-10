@@ -192,3 +192,23 @@ fn the_whole_kv_goes_on_the_card_first_when_it_fits_next_to_what_cannot_be_stage
     let needed = (edge.whole_kv_bytes + edge.mandatory_bytes()).div_ceil(MIB);
     assert!(qwen4_window(needed).whole_kv_fits() && !qwen4_window(needed - 1).whole_kv_fits());
 }
+
+#[test]
+fn a_context_whose_streamed_kv_cannot_fit_is_refused_before_anything_is_placed() {
+    // an 8 GB card: 256k fits in the streamed window next to the dense weights and the working reserve
+    assert_eq!(qwen4_window(7_600).check_context(&QWEN4_KV, 262_144), Ok(()));
+    // past the serving geometry: refused, naming the largest the card holds (capped at the geometry)
+    let past = qwen4_window(31_603).check_context(&QWEN4_KV, (1 << 20) + 1).unwrap_err();
+    assert_eq!((past.requested_tokens, past.largest_tokens), ((1 << 20) + 1, 1 << 20));
+    // a card that holds the dense weights and the reserve but not the window: refused with the largest that fits
+    let edge = qwen4_window(0);
+    let room = 300 * MIB;
+    let free_mib = (edge.mandatory_bytes() + QWEN4_KV.vram_fixed_bytes + room).div_ceil(MIB);
+    let tight = qwen4_window(free_mib).check_context(&QWEN4_KV, 1 << 20).unwrap_err();
+    let for_kv = qwen4_window(free_mib).free_bytes - edge.mandatory_bytes();
+    assert_eq!(tight.largest_tokens, QWEN4_KV.largest_context(for_kv));
+    assert!(tight.largest_tokens < 1 << 20 && tight.largest_tokens > 262_144);
+    assert_eq!(qwen4_window(free_mib).check_context(&QWEN4_KV, tight.largest_tokens), Ok(()));
+    // nothing left once the dense weights and the reserve are counted: no context at all
+    assert_eq!(qwen4_window(1_000).check_context(&QWEN4_KV, 262_144).unwrap_err().largest_tokens, 0);
+}

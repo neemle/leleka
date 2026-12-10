@@ -7,8 +7,9 @@
 use super::{
     Context, Error, ExpertTierConfig, ModelBinding, Result, driver_error, full_residency, original_cache_startup,
 };
+use leleka_context::geometry::{KV_CELL_BYTES, KvStreamFootprint, MAX_CELLS};
 use leleka_cuda_driver::{
-    Catalog, ExpertResidency, KV_RESIDENT_DEFAULT_CELLS, KvWindowInputs, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,
+    Catalog, ExpertResidency, KV_RESIDENT_DEFAULT_CELLS, KvSpec, KvWindowInputs, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,
 };
 
 const MIB: u64 = 1 << 20;
@@ -43,7 +44,39 @@ pub(in crate::qwen_forward) fn resident_cells(
         inputs.free_bytes / MIB,
         if whole { "every page on the card" } else { "the streamed window and the pinned host image" }
     ));
-    Ok(if whole { 0 } else { requested })
+    if whole {
+        return Ok(0);
+    }
+    // the context must fit at least in the streamed window, refused here before the KV session takes any memory
+    let window = window_kv_spec(binding, requested)?;
+    if let Err(refusal) = inputs.check_context(&window, binding.serving().geometry.cells() as u64) {
+        full_residency::note(&format!("expert placement refused: {refusal}"));
+        return Err(Error::InputAllocation);
+    }
+    Ok(requested)
+}
+
+/// The streamed KV of `resident_cells` per layer over the serving geometry, per token of the context.
+fn window_kv_spec(binding: &ModelBinding, resident_cells: usize) -> Result<KvSpec> {
+    let (serving, layers) = (binding.serving().geometry, binding.dims().qsa_layers());
+    let footprint = serving.kv_stream_footprint(resident_cells, layers).map_err(|_| Error::InvalidDimension)?;
+    Ok(kv_spec(&footprint, layers as u64))
+}
+
+/// What the KV session of `footprint` costs per token of the context: the staging pool holds a cell and a page-table
+/// entry per token; every layer's page table one byte per token, and with the whole context on the card
+/// (`resident_cells` 0) every layer's cell and its 5 bytes of resolver state too. The rest is fixed.
+pub(in crate::qwen_forward) fn kv_spec(footprint: &KvStreamFootprint, layers: u64) -> KvSpec {
+    let (cells, cell) = (footprint.cells as u64, KV_CELL_BYTES as u64);
+    let placed = (footprint.vram_bytes + footprint.stage_bytes) as u64;
+    let per_layer = if footprint.resident_cells == 0 { cell + 1 + 5 } else { 1 };
+    let per_token = cell + 1 + per_layer * layers;
+    KvSpec {
+        vram_fixed_bytes: placed.saturating_sub(per_token * cells),
+        vram_bytes_per_token: per_token,
+        host_bytes_per_token: cell * layers,
+        max_tokens: MAX_CELLS as u64,
+    }
 }
 
 fn measure(
