@@ -157,3 +157,19 @@ fn the_adaptive_tuning_travels_with_the_tier_config() {
     let outside = MapEnv::new().with("LELEKA_ADAPT_DECAY", "1.5");
     assert_eq!(ExpertTierConfig::from_source(&outside).map(|c| c.adapt_tuning.decay), Ok(0.7));
 }
+
+#[test]
+fn the_residency_mode_and_the_warm_pace_are_test_overrides_of_the_profile_that_fail_loudly() {
+    use leleka_cuda_driver::ExpertResidency::{All, Auto, Subset};
+    assert_eq!(read(&[]).map(|c| (c.residency_override, c.warm_rate_override_mib_s)), Ok((None, None)));
+    for (value, want) in [("auto", Auto), ("all", All), ("subset", Subset)] {
+        assert_eq!(read(&[("EXPERT_RESIDENCY", value)]).map(|c| c.residency_override), Ok(Some(want)), "{value:?}");
+    }
+    for value in ["", "ALL", "yes", "every"] {
+        assert!(read(&[("EXPERT_RESIDENCY", value)]).is_err(), "{value:?}");
+    }
+    assert_eq!(read(&[("WARM_MIB_S", "256")]).map(|c| c.warm_rate_override_mib_s), Ok(Some(256)));
+    for value in ["0", "-1", "x", ""] {
+        assert!(read(&[("WARM_MIB_S", value)]).is_err(), "{value:?}");
+    }
+}

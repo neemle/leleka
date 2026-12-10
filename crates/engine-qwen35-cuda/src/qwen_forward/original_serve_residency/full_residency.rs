@@ -110,3 +110,30 @@ fn note(text: &str) {
 pub(super) fn note_warmed(filled: usize, pacer: &Pacer) {
     note(&format!("expert residency: {filled} experts read from the mapped file at a paced rate, {}", pacer.summary()));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pacer_keeps_the_average_read_rate_at_or_below_the_rate() {
+        // 4 experts of 1 MiB at 100 MiB/s take at least 40 ms
+        let mut pacer = Pacer::new(100, vec![MIB]);
+        let started = Instant::now();
+        for _ in 0..4 {
+            pacer.paced(0);
+        }
+        assert!(started.elapsed() >= Duration::from_millis(36), "{:?}", started.elapsed());
+        assert!(pacer.summary().starts_with("0.00 GiB in 0."));
+    }
+
+    #[test]
+    fn a_pace_far_above_the_reads_never_sleeps() {
+        let mut pacer = Pacer::new(65_536, vec![MIB, 2 * MIB]);
+        let started = Instant::now();
+        for layer in [0, 1, 0, 1] {
+            pacer.paced(layer);
+        }
+        assert!(started.elapsed() < Duration::from_millis(20));
+    }
+}

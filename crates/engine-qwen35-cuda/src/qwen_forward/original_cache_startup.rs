@@ -365,4 +365,30 @@ mod per_layer_plan_tests {
         assert_eq!(plan.slots, 256 * 40);
         assert_eq!(plan.layers.as_ref().map(|(quota, _)| *quota), Some(256));
     }
+    fn qwen4_geometry(layer_bytes: Vec<usize>) -> Geometry {
+        let max_blob = *layer_bytes.iter().max().unwrap();
+        Geometry { shape: RoutedShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims()), layer_bytes, max_blob }
+    }
+    #[test]
+    fn the_everything_resident_set_is_every_pair_layer_by_layer_in_expert_order() {
+        let shape = RoutedShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        let all = OriginalRankedExperts::all(shape);
+        assert_eq!(all.pairs().len(), 40 * 256);
+        assert_eq!((all.pairs()[0], all.pairs()[255], all.pairs()[256]), ((0, 0), (0, 255), (1, 0)));
+        assert_eq!(all.pairs()[40 * 256 - 1], (39, 255));
+        assert_eq!(all.requested_slots() as usize, 40 * 256);
+    }
+    #[test]
+    fn every_expert_is_counted_in_a_slot_of_its_own_layers_size_and_the_tail_holds_the_prompt_bytes() {
+        let mut layer_bytes = vec![1_300_000usize; 40];
+        layer_bytes[1] = 1_000_000;
+        let geometry = qwen4_geometry(layer_bytes);
+        let aligned = |bytes: usize| align(bytes).unwrap();
+        let sum: usize = geometry.layer_bytes.iter().map(|&b| aligned(b)).sum();
+        assert_eq!(geometry.experts_bytes().unwrap(), sum * 256);
+        assert_eq!(geometry.tail_slots(0), 0);
+        // whole slots of the largest blob that cover the bytes, plus one spare for the rounding
+        assert_eq!(geometry.tail_slots(555 << 20), (555usize << 20).div_ceil(1_300_000) + 1);
+        assert!(geometry.tail_slots(555 << 20) * geometry.max_blob > 555 << 20);
+    }
 }
