@@ -37,6 +37,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             snapshot,
             first_materialized: 0,
             failed: false,
+            idle: false,
         })
     }
     /// Literal MtpDrafter::init handoff.  The shared-layout constructor owns
@@ -66,15 +67,27 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             snapshot,
             first_materialized: 0,
             failed: false,
+            idle: false,
         })
+    }
+    /// The ring stands on the target prefix: exactly, or, when the serve drafts nothing, anywhere on the same session
+    /// (the ring then never moves after the prompt).
+    fn stands_on(&self, origin: &TargetStepOrigin) -> bool {
+        if self.idle {
+            return self.origin.same_session(origin);
+        }
+        self.origin.same_prefix(origin) && (self.snapshot.next_position() as u64) >= origin.next_position()
+    }
+    /// Marks the policy of this serve as one that drafts nothing (an MTP chain of zero).
+    pub(in crate::qwen_forward) fn set_idle(&mut self, idle: bool) {
+        self.idle = idle;
     }
     pub(super) fn validate(&self, binding: &ModelBinding, origin: &TargetStepOrigin) -> Result<()> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
         if !self.binding.matches(&binding.identity())
-            || !self.origin.same_prefix(origin)
-            || (self.snapshot.next_position() as u64) < origin.next_position()
+            || !self.stands_on(origin)
             || self.first_materialized > self.snapshot.next_position()
         {
             crate::bringup_trace!(

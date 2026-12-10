@@ -14,6 +14,8 @@ pub(in crate::qwen_forward) struct OriginalDraftSession<'ctx> {
     snapshot: MtpInt8Snapshot,
     first_materialized: usize,
     failed: bool,
+    /// The serve policy drafts nothing: the ring is not advanced after the prompt, so it may stand behind the target.
+    idle: bool,
 }
 pub(in crate::qwen_forward) struct OriginalDraftCheckpoint {
     binding: BindingIdentity,

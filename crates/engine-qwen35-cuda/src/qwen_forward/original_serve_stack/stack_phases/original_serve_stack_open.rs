@@ -34,6 +34,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let ctx = OpenCtx { binding, context, config: &config, layout: prepared.layout };
         let verifier = (prepared.policies.verifier_max_t, prepared.policies.settings.coupled);
         let mut core = load_core(&ctx, shared, verifier)?;
+        core.draft.set_idle(prepared.policies.settings.max_drafts() == 0);
         let mut buffers = load_buffers(&ctx, &mut core)?;
         let tier = open_tier(&ctx, &core.moe, &mut buffers.arena)?;
         let this = Self::assemble(Assembly { binding, context, config, prepared, core, buffers, tier });

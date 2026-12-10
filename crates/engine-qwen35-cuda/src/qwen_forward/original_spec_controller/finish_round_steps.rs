@@ -166,7 +166,8 @@ impl OriginalSpecController {
         if let Some(e) = round.bookkeeping_error {
             return Err(e.into());
         }
-        if r.finished && !self.final_draft {
+        // The request ended, or the MTP chain is zero: nothing is drafted and the next window is the committed token.
+        if (r.finished && !self.final_draft) || self.config.mtp_t <= 1 {
             return Ok(None);
         }
         let (chain, floor, clamped) = round_chain(self.plan, &self.config, r.min_p, (round.position, round.accepted));
@@ -207,9 +208,7 @@ impl OriginalSpecController {
         let _adopt = crate::qwen_forward::original_serve_profile::span("round.adopt");
         let r = self.request.as_mut().ok_or(Error::IdentityMismatch)?;
         let drafts_after = next.as_ref().map_or(0, |b| b.produced());
-        if let Some(batch) = next {
-            r.drafts = batch;
-        }
+        r.drafts = next.unwrap_or_else(DraftBatch::empty);
         r.pending_draft = false;
         let ms = round_ms();
         if round.timed && !round.eos {
