@@ -85,9 +85,15 @@ pub(super) fn open_expert_cache<'ctx>(
     layout: PrefillLayoutOptions,
 ) -> std::result::Result<(Option<OriginalExpertCache<'ctx>>, Option<usize>), ServeFailure> {
     let mut loan = None;
-    let expert_cache = match open_tier_staged(binding, context, moe, config)? {
+    // the prompt path's working bytes: the empty tail a resident-everything cache keeps for its loan
+    let tail_bytes = match config.expert_tier.prefill_borrow {
+        true => prefill_bytes(layout).map_err(at("prefill bytes"))?,
+        false => 0,
+    };
+    let expert_cache = match open_tier_staged(binding, context, moe, (config, tail_bytes))? {
         Some((cache, filled)) => {
-            if config.expert_tier.prefill_borrow && config.expert_tier.profile.is_some() {
+            // a profile ranks the experts; so does the computed everything-resident set (`filled` of it)
+            if config.expert_tier.prefill_borrow && (config.expert_tier.profile.is_some() || filled > 0) {
                 loan =
                     original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
                         .map_err(at("expert-cache loan"))?;
@@ -107,9 +113,9 @@ fn open_tier_staged<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     moe: &MoeWeightCache<'ctx>,
-    config: &StackConfig,
+    (config, tail_bytes): (&StackConfig, usize),
 ) -> std::result::Result<Option<(OriginalExpertCache<'ctx>, usize)>, ServeFailure> {
-    let tier = (&config.expert_tier, config.capacity);
+    let tier = (&config.expert_tier, config.capacity, tail_bytes);
     Ok(staged!(
         &config.memory,
         "expert tier (VRAM slots + profile fill)",

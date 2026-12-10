@@ -31,6 +31,14 @@ impl OriginalRankedExperts {
     pub(crate) fn is_empty(&self) -> bool {
         self.pairs.is_empty()
     }
+    /// Every routed expert of the model, layer by layer in expert order: the rank of a placement that keeps them all
+    /// (the order follows the file, so the load reads it forwards).
+    pub(crate) fn all(shape: RoutedShape) -> Self {
+        let pairs: Vec<(u16, u16)> =
+            (0..shape.layers).flat_map(|layer| (0..shape.experts).map(move |expert| (layer as u16, expert as u16))).collect();
+        let requested_slots = pairs.len() as u32;
+        Self { pairs, requested_slots }
+    }
 }
 
 // (layers, experts, requested slots, pair count) of a STRP header that matches the binding.
@@ -65,16 +73,19 @@ pub(crate) struct OriginalCacheOptions {
     pub prefill_capacity: usize,
     pub prefill_borrow: bool,
     pub per_layer: bool,
+    /// Bytes of empty slots appended after the profile's slots for the prompt path to borrow, so a loan never takes a
+    /// resident expert's slot (0: none).
+    pub tail_bytes: usize,
 }
 /// The model's routed layers and the bytes of one routed expert of each (its gate, up and down together).
 #[derive(Clone)]
-struct Geometry {
-    shape: RoutedShape,
-    layer_bytes: Vec<usize>,
-    max_blob: usize,
+pub(crate) struct Geometry {
+    pub(crate) shape: RoutedShape,
+    pub(crate) layer_bytes: Vec<usize>,
+    pub(crate) max_blob: usize,
 }
 impl Geometry {
-    fn from_binding(binding: &ModelBinding) -> Result<Self> {
+    pub(crate) fn from_binding(binding: &ModelBinding) -> Result<Self> {
         let shape = binding.routed_shape();
         if binding.layer_count() as usize != shape.layers {
             return Err(Error::InvalidDimension);
@@ -94,6 +105,15 @@ impl Geometry {
             return Err(Error::InvalidDimension);
         }
         Ok(Self { shape, layer_bytes, max_blob })
+    }
+    /// The bytes of every routed expert of the model, each in a slot of its own layer's size.
+    pub(crate) fn experts_bytes(&self) -> Result<usize> {
+        let layers = self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
+        layers.checked_mul(self.shape.experts).ok_or(Error::Overflow)
+    }
+    /// The empty slots (of the largest blob, with one spare for the rounding) that hold `bytes`.
+    pub(crate) fn tail_slots(&self, bytes: usize) -> usize {
+        if bytes == 0 { 0 } else { bytes.div_ceil(self.max_blob) + 1 }
     }
 }
 /// `layers`: the per-layer plan (`--expert-cache-per-layer` on a native pack, generate.cpp ~6333): `quota` slots of

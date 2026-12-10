@@ -8,6 +8,7 @@ use super::{
     OriginalExpertCache, OriginalRankedExperts, Rc, ResidentExpertBankSpan, Result, SpanCache, VANILLA_FREE_FLOOR_MIB,
     VERIFIER_ASSEMBLY_MIB, driver_error, original_cache_startup,
 };
+use super::full_residency;
 use leleka_cuda_driver::RefillBatchOptions;
 use leleka_memory::MemoryServices;
 
@@ -19,7 +20,7 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     moe: &MoeWeightCache<'ctx>,
-    (config, prefill_capacity): (&ExpertTierConfig, usize),
+    (config, prefill_capacity, prompt_tail_bytes): (&ExpertTierConfig, usize, usize),
     memory: &MemoryServices,
 ) -> Result<Option<(OriginalExpertCache<'ctx>, usize)>> {
     config.validate()?;
@@ -27,14 +28,25 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
         return Ok(None);
     }
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
-    let profile = read_profile(config, binding)?;
+    let mut profile = read_profile(config, binding)?;
+    let mut pacer = None;
+    if profile.is_none() {
+        // no ranked profile: the computed default may keep every routed expert resident (`full_residency`)
+        if let Some(resident) = full_residency::choose(binding, context, config, prompt_tail_bytes)? {
+            (profile, pacer) = (Some(resident.ranked), Some(resident.pacer));
+        }
+    }
     warn_decode_headroom(config);
-    let options = cache_options(config, profile.is_some(), prefill_capacity)?;
+    let mut options = cache_options(config, profile.is_some(), prefill_capacity)?;
+    options.tail_bytes = if pacer.is_some() { prompt_tail_bytes } else { 0 };
     // The MTP head is bound before the cache in this stack: nothing pending to reserve for it.
     let Some(mut cache) = original_cache_startup::open(binding, context, options, profile.as_ref(), 0)? else {
         return Ok(None);
     };
-    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()), memory)?;
+    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()), memory, pacer.as_mut())?;
+    if let Some(pacer) = &pacer {
+        full_residency::note_warmed(filled, pacer);
+    }
     Ok(Some((cache, filled)))
 }
 /// Fills the opened cache from a non-empty profile and pins the complement within the resident budget.
@@ -44,9 +56,10 @@ fn fill_and_pin<'ctx>(
     (bank, cache): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, &mut OriginalExpertCache<'ctx>),
     (config, profile): (&ExpertTierConfig, Option<&OriginalRankedExperts>),
     memory: &MemoryServices,
+    pacer: Option<&mut full_residency::Pacer>,
 ) -> Result<usize> {
     let Some(profile) = profile.filter(|p| !p.is_empty()) else { return Ok(0) };
-    let filled = fill_from_profile(binding, moe, bank, cache, profile)?;
+    let filled = fill_from_profile(binding, moe, bank, cache, (profile, pacer))?;
     if config.resident_budget_gib > 0.0 && bank.pageable() {
         pin_resident_complement(memory, bank, cache, profile, config.resident_budget_gib)?;
     }
@@ -82,6 +95,7 @@ fn cache_options(
         prefill_capacity,
         prefill_borrow: config.prefill_borrow && has_profile,
         per_layer: config.per_layer,
+        tail_bytes: 0,
     })
 }
 /// Fills the opened cache from the profile (ranked order, blocking) and reads slot 0 back; returns the slots filled.
@@ -90,9 +104,9 @@ fn fill_from_profile<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     bank: &Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>,
     cache: &mut OriginalExpertCache<'ctx>,
-    profile: &OriginalRankedExperts,
+    (profile, pacer): (&OriginalRankedExperts, Option<&mut full_residency::Pacer>),
 ) -> Result<usize> {
-    let filled = fill_ranked(binding, moe, bank, cache, profile)?;
+    let filled = fill_ranked(binding, moe, bank, cache, (profile, pacer))?;
     if filled > 0 {
         let (layer, expert) = profile.pairs()[0];
         let slot = usize::try_from(cache.slot_of(usize::from(layer), usize::from(expert)))
@@ -107,7 +121,7 @@ fn fill_ranked<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     bank: &Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>,
     cache: &mut OriginalExpertCache<'ctx>,
-    profile: &OriginalRankedExperts,
+    (profile, mut pacer): (&OriginalRankedExperts, Option<&mut full_residency::Pacer>),
 ) -> Result<usize> {
     let mut filled = 0usize;
     let per_layer = cache.per_layer_admission();
@@ -123,6 +137,9 @@ fn fill_ranked<'ctx>(
         let spans = moe.original_expert_spans(binding, u32::from(layer), u32::from(expert))?;
         cache.fill_slot_blocking(slot as usize, Rc::clone(bank), spans).map_err(|e| driver_error(&e))?;
         filled += 1;
+        if let Some(pacer) = pacer.as_deref_mut() {
+            pacer.paced(usize::from(layer));
+        }
     }
     Ok(filled)
 }

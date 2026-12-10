@@ -2,6 +2,7 @@
 
 use crate::geometry::Geometry;
 use crate::kernel_set::{GpuGeneration, KernelSet, KernelSetRefusal};
+use crate::placement::Placement;
 use serde::Deserialize;
 use std::fmt;
 
@@ -101,6 +102,9 @@ pub struct ModelProfile {
     #[serde(default)]
     pub model: Option<ModelFiles>,
     pub host: HostSelector,
+    /// Where the routed experts live and how fast the resident set is read at load. Absent: the kernel set's values.
+    #[serde(default)]
+    pub placement: Option<Placement>,
     /// Built-in id of the host profile that places and tunes the engine on such a host.
     #[serde(default)]
     pub host_profile: Option<String>,
@@ -145,6 +149,11 @@ impl ModelProfile {
         }
     }
 
+    /// The placement this profile asks for: its own section, else the kernel set's compiled values.
+    pub fn placement(&self) -> Result<Placement, ProfileError> {
+        Ok(self.placement.unwrap_or(self.compiled_kernel_set()?.placement))
+    }
+
     fn validate(&self) -> Result<(), ProfileError> {
         let model = self.model.as_ref();
         let checks = [
@@ -154,6 +163,7 @@ impl ModelProfile {
             ("host.vram_mib_max", (1..=MAX_VRAM_MIB).contains(&self.host.vram_mib_max)),
             ("host.ram_gib_min", self.host.ram_gib_min <= MAX_RAM_GIB),
             ("host_profile", self.host_profile.as_deref().is_none_or(is_id)),
+            ("placement", self.placement.is_none_or(|placement| placement.in_bounds())),
             ("model.shards", model.is_none_or(|model| shards_in_bounds(&model.shards))),
             ("model.ngram", model.is_none_or(|model| ngram_in_bounds(&model.ngram))),
             ("model.ngram_table", model.is_none_or(|model| forms_in_bounds(&model.ngram_table))),

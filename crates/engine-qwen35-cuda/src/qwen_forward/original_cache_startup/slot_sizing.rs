@@ -106,8 +106,28 @@ pub(super) fn size_plan(
     }
     if let Some(profile) = profile.filter(|p| !p.is_empty() && !options.per_layer && slots > 0) {
         size_by_profile(context, profile, (&geometry, slots, reserve), &mut plan)?;
+        append_tail(context, (&geometry, options.tail_bytes, reserve), &mut plan)?;
     }
     Ok(plan)
+}
+
+/// The empty slots after the profile's slots that the prompt path borrows (`tail_bytes`), as many as the room left
+/// after the reserve holds: a loan then takes no resident expert's slot.
+fn append_tail(
+    context: &Context<'_>,
+    (geometry, tail_bytes, reserve): (&Geometry, usize, usize),
+    plan: &mut Plan,
+) -> Result<()> {
+    let wanted = geometry.tail_slots(tail_bytes);
+    if wanted == 0 || plan.sizes.is_empty() {
+        return Ok(());
+    }
+    let left = room(context)?.saturating_sub(reserve).saturating_sub(plan.bytes()?);
+    for _ in 0..wanted.min(left / align(geometry.max_blob)?) {
+        plan.sizes.push(geometry.max_blob);
+    }
+    plan.slots = plan.sizes.len();
+    Ok(())
 }
 
 /// The fixed facts of the open-and-squeeze retry.

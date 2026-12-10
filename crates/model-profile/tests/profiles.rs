@@ -1,6 +1,6 @@
 use leleka_model_profile::{
-    Catalog, FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MeasuredHost, ModelProfile,
-    NgramTableForm, ProfileError, QWEN4_35B, TensorLayout,
+    Catalog, ExpertResidency, FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MeasuredHost,
+    ModelProfile, NgramTableForm, ProfileError, QWEN4_35B, TensorLayout,
 };
 
 const FLASH_NEXT_PROFILE: &str = include_str!("../profiles/flash-next-sm120-32g.yaml");
@@ -135,4 +135,30 @@ fn the_qwen4_pins_are_those_of_the_published_file_headers() {
     assert_eq!(model.ngram.head_offsets()[..3], [0, 10_000_019, 20_000_098]);
     assert_eq!(model.ngram.head_offsets()[15], 150_002_747);
     assert_eq!(model.tensor_layout, TensorLayout::Merged);
+}
+
+#[test]
+fn every_shipped_profile_states_the_placement_its_kernel_set_compiles_in() {
+    for profile in Catalog::shipped().profiles() {
+        let stated = profile.placement.expect("a shipped profile states its placement");
+        assert_eq!(stated, profile.compiled_kernel_set().unwrap().placement, "{}", profile.id);
+        assert_eq!(profile.placement().unwrap(), stated);
+    }
+    // Flash-Next keeps today's hot subset; only Qwen4 lets the fit check keep every expert resident
+    assert_eq!(FLASH_NEXT.placement.expert_residency, ExpertResidency::Subset);
+    assert_eq!(QWEN4_35B.placement.expert_residency, ExpertResidency::Auto);
+}
+
+#[test]
+fn a_placement_section_is_bounded_and_strict() {
+    for (from, to) in [
+        ("warm_rate_mib_s: 1024", "warm_rate_mib_s: 0"),
+        ("safety_margin_mib: 512", "safety_margin_mib: 999999"),
+        ("expert_residency: auto", "expert_residency: everything"),
+        ("expert_residency: auto", "expert_residency: auto
+  path: x"),
+    ] {
+        let text = include_str!("../profiles/qwen4-35b-sm120-32g.yaml").replace(from, to);
+        assert!(ModelProfile::parse(&text).is_err(), "{to}");
+    }
 }

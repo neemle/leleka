@@ -54,3 +54,8 @@ host:
   vram_mib_max: 24000
   ram_gib_min: 22
 host_profile: rtx3080-16g
+# Where the routed experts live: today's hot subset with staging (the fit check never applies).
+placement:
+  expert_residency: subset
+  safety_margin_mib: 512
+  warm_rate_mib_s: 1024

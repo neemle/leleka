@@ -133,6 +133,10 @@ pub(crate) struct ExpertTierConfig {
     /// 100k+ prompt
     /// replaces a good starting set with a worse one.
     pub(crate) seed_max_rows: usize,
+    /// Test override of the profile's `placement.expert_residency` (`LELEKA_ORIGINAL_SERVE_EXPERT_RESIDENCY`).
+    pub(crate) residency_override: Option<leleka_cuda_driver::ExpertResidency>,
+    /// Test override of the profile's `placement.warm_rate_mib_s` (`LELEKA_ORIGINAL_SERVE_WARM_MIB_S`).
+    pub(crate) warm_rate_override_mib_s: Option<u32>,
 }
 /// VRAM the per-request verifier (bank, canonical GDN image, window graphs, commit graph) takes at the start of a
 /// decode phase,
@@ -308,6 +312,7 @@ mod source_spans;
 #[cfg(test)]
 mod strata_pcie_auto_tests;
 pub(super) use source_spans::source_spans;
+mod full_residency;
 mod open_tier;
 pub(in crate::qwen_forward) use open_tier::loan_slots;
 pub(in crate::qwen_forward) use open_tier::open_tier;

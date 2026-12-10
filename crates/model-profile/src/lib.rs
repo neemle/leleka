@@ -11,6 +11,7 @@ pub mod dims;
 pub mod draft_pack;
 pub mod geometry;
 pub mod kernel_set;
+pub mod placement;
 pub mod profile;
 mod yaml;
 
@@ -22,6 +23,7 @@ pub use kernel_set::{
     FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED,
     QWEN4_35B, SpecialisedKernel,
 };
+pub use placement::{ExpertResidency, Fit, FitInputs, FitItem, Placement, Residency, decide, fit};
 pub use profile::{
     ExpertForm, HostSelector, ModelFiles, ModelProfile, NgramHash, NgramTableForm, ProfileError, Shard, TensorLayout,
 };

@@ -106,6 +106,8 @@ impl ExpertTierConfig {
             seed_usage: 0.0,
             seed_decay: 1.0,
             seed_max_rows: 0,
+            residency_override: None,
+            warm_rate_override_mib_s: None,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -127,6 +129,7 @@ impl ExpertTierConfig {
             || !self.pcie_frac.is_finite()
             || !(0.0..=1.0).contains(&self.pcie_frac)
             || self.adapt_swaps > 4096
+            || self.warm_rate_override_mib_s == Some(0)
             || !self.resident_budget_gib.is_finite()
             || self.resident_budget_gib < 0.0
     }
@@ -178,6 +181,17 @@ impl ExpertTierConfig {
         self.profile = env.get_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
         if let Some(v) = serve_var(env, "EXPERT_PER_LAYER") {
             self.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
+        }
+        if let Some(v) = serve_var(env, "EXPERT_RESIDENCY") {
+            self.residency_override = Some(match v.as_str() {
+                "auto" => leleka_cuda_driver::ExpertResidency::Auto,
+                "all" => leleka_cuda_driver::ExpertResidency::All,
+                "subset" => leleka_cuda_driver::ExpertResidency::Subset,
+                _ => return Err(Error::InvalidDimension),
+            });
+        }
+        if let Some(v) = serve_var(env, "WARM_MIB_S") {
+            self.warm_rate_override_mib_s = Some(v.parse().map_err(|_| Error::InvalidDimension)?);
         }
         read_number(env, "VRAM_RESERVE_MIB", &mut self.reserve_mib)?;
         read_number(env, "DECODE_RESERVE_MIB", &mut self.decode_reserve_mib)
