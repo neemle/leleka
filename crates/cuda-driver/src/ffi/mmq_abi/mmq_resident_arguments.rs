@@ -184,12 +184,13 @@ impl MmqFixupArguments {
 impl MmqOriginalSwigluArguments {
     pub(crate) fn new(gu: BufferHandle, hidden: BufferHandle, rows: u32) -> Self {
         let owner = Owned::new();
-        // SAFETY: literal Original split-GU float kernel, fixed n_ff640 and
+        let ff = i64::from(crate::mmq::resident::original_group::GroupWidths::active().ff());
+        // SAFETY: Original split-GU float kernel, n_ff of the active kernel set and
         // interleaved=false, stable pointer/pointer/i64/i64/bool ABI.
         unsafe {
             let s = &mut *owner.0.as_ptr();
             s.addresses[..2].copy_from_slice(&[gu.0, hidden.0]);
-            s.wide[..2].copy_from_slice(&[i64::from(rows), 640]);
+            s.wide[..2].copy_from_slice(&[i64::from(rows), ff]);
             s.integers[0] = 0;
             s.parameters[0] = (&raw mut s.addresses[0]).cast();
             s.parameters[1] = (&raw mut s.addresses[1]).cast();

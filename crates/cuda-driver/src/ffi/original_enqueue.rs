@@ -140,7 +140,8 @@ mod platform {
                 (*f, (words.div_ceil(256), 1, 1), (256, 1), 0, (1..=209715200).contains(words), a.parameters())
             }
             Command::Swiglu(f, rows, a) => {
-                let grid = (rows.saturating_mul(640).div_ceil(256), 1, 1);
+                let ff = crate::mmq::resident::original_group::GroupWidths::active().ff();
+                let grid = (rows.saturating_mul(ff).div_ceil(256), 1, 1);
                 (*f, grid, (256, 1), 0, (1..=81920).contains(rows), a.parameters())
             }
             Command::Quantize(f, l, a) => {
