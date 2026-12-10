@@ -9,7 +9,8 @@ use crate::model_binding::weight_binding::BoundLayer;
 use crate::qwen_forward::gr::GrRole;
 use crate::qwen_forward::prompt_device_rows::PromptDeviceRead;
 
-/// Diagnostic (`LELEKA_Q4_PREFILL_TAP=<dir>`): the first rows of the residual R as it enters `index` (PLE applied), as
+/// Diagnostic (`LELEKA_Q4_PREFILL_TAP=<dir>`, every layer with `LELEKA_Q4_PREFILL_TAP_ALL`, else layer 1 only): the
+/// first rows of the residual R as it enters `index` (PLE applied), as
 /// `<dir>/p<seq>-enter-L<index>-row<r>.f32`; the decode window's ladder frame `2 * index` is the same point.
 fn tap_entering_layer<'w, 'arena, 'loan, 'ctx>(
     carrier: Carrier<'w, 'arena, 'loan, 'ctx>,
@@ -17,19 +18,32 @@ fn tap_entering_layer<'w, 'arena, 'loan, 'ctx>(
 ) -> Carrier<'w, 'arena, 'loan, 'ctx> {
     static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let Some(directory) = std::env::var_os("LELEKA_Q4_PREFILL_TAP") else { return carrier };
-    let Carrier::Plain(mut rows) = carrier else { return carrier };
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    for row in 0..4usize {
-        match rows.tap_row(row) {
-            Ok(values) => {
-                let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
-                let path = std::path::Path::new(&directory).join(format!("p{seq}-enter-L{index}-row{row}.f32"));
-                std::fs::write(&path, bytes).unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
+    let write = |row: usize, values: Box<[f32]>| {
+        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
+        let path = std::path::Path::new(&directory).join(format!("p{seq}-enter-L{index}-row{row}.f32"));
+        std::fs::write(&path, bytes).unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
+    };
+    match carrier {
+        Carrier::Plain(mut rows) => {
+            for row in 0..4usize {
+                match rows.tap_row(row) {
+                    Ok(values) => write(row, values),
+                    Err(_) => break,
+                }
             }
-            Err(_) => break,
+            Carrier::Plain(rows)
+        }
+        Carrier::Normed(mut rows) => {
+            for row in 0..4usize {
+                match rows.tap_row(row) {
+                    Ok(values) => write(row, values),
+                    Err(_) => break,
+                }
+            }
+            Carrier::Normed(rows)
         }
     }
-    Carrier::Plain(rows)
 }
 
 /// One validation of the current row state, timed on its own.
@@ -68,7 +82,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             layer.kind()
         );
         let carrier = if index == 1 { self.apply_ple_rows(binding, dense, txn, carrier)? } else { carrier };
-        let carrier = if index == 1 { tap_entering_layer(carrier, index) } else { carrier };
+        let tap_every_layer = std::env::var_os("LELEKA_Q4_PREFILL_TAP_ALL").is_some();
+        let carrier = if index == 1 || tap_every_layer { tap_entering_layer(carrier, index) } else { carrier };
         let mut read = self.read_attention(binding, dense, carrier, index)?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} attn-read ok", crate::qwen_forward::original_serve_stack::dbg_el());
         validated(|| read.validate_original_rows(binding, dense))?;

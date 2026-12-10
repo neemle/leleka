@@ -173,7 +173,8 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         let rows = self.read.lease();
         let m = self.program.widths;
         let ff = self.program.context.dims().ff;
-        let spans: [(&str, Result<BufferHandle>, usize); 11] = [
+        let spans: [(&str, Result<BufferHandle>, usize); 12] = [
+            ("mixed", common(rows, S::Mixed, m.n * 4), m.n * 4),
             ("gu", phase(rows, "GU", m.used * 2 * ff * 4), m.used * 2 * ff * 4),
             ("h", phase(rows, "H", m.used * ff * 4), m.used * ff * 4),
             ("mixedhigh", common(rows, S::MixedHigh, m.n * 2), m.n * 2),
