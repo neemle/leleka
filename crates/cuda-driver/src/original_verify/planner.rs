@@ -194,17 +194,16 @@ impl<'p> Planner<'p> {
     }
     pub(crate) fn combine(&self, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
         let knobs = self.moe_knobs();
-        if self.policy.resident_only {
-            // every routed product is a VRAM hit: the combine reads them where the groups wrote them
-            return moe::plan_combine_from(self.arena, &self.geo, &knobs, (rows, batched), "hit_out");
-        }
+        // every routed product of a resident-only window is a VRAM hit: the combine reads them where the groups wrote
+        // them
+        let source = if self.policy.resident_only { "hit_out" } else { "parts" };
         if self.combine_head.combine_vec4 {
-            let site = CombineSite { rows, batched, native_combine: knobs.native_combine };
+            let site = CombineSite { rows, batched, native_combine: knobs.native_combine, source };
             if let Some(launches) = combine_head::plan_combine_vec4(self.arena, &self.geo, site)? {
                 return Ok(launches);
             }
         }
-        moe::plan_combine(self.arena, &self.geo, &knobs, rows, batched)
+        moe::plan_combine_from(self.arena, &self.geo, &knobs, (rows, batched), source)
     }
 }
 

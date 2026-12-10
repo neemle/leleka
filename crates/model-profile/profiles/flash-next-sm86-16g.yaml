@@ -61,3 +61,6 @@ placement:
   warm_rate_mib_s: 1024
   kv_quant: int8
   context_tokens: 262144
+# How a decode window is recorded: today's single stream.
+decode:
+  side_streams: false

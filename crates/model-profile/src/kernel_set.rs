@@ -1,6 +1,7 @@
 //! The kernel sets of this binary. The shape here is a property of compiled kernels, not a setting. A set that is not
 //! ready (no kernels for any generation, or a named blocker) is refused by every load.
 
+use crate::decode::DecodeSwitches;
 use crate::geometry::{Geometry, ShapeMismatch};
 use crate::placement::{ExpertResidency, KvQuant, Placement};
 use serde::Deserialize;
@@ -32,9 +33,24 @@ pub enum SpecialisedKernel {
     AttnDaily,
     GuSwiglu,
     DownSub16,
+    /// The `sm120_gdn_fused` module: the fused GDN step (`FUSED_GDN`) and the unrolled a/b (`GDN_AB_UNROLL`).
     GdnFused,
     GrDownFused,
     GdnPrefillTensorCore,
+}
+
+impl SpecialisedKernel {
+    /// The widths the kernel is written for: why a set of another shape lacks it.
+    pub const fn written_for(self) -> &'static str {
+        match self {
+            Self::AttnDaily => "12 query heads per KV head",
+            Self::GuSwiglu => "80 dots a row (2560 wide)",
+            Self::DownSub16 => "an expert feed-forward width of 640",
+            Self::GdnFused => "2560-wide rows and 48 value heads (the host refuses any other width)",
+            Self::GrDownFused => "2560-wide hyper-connection rows",
+            Self::GdnPrefillTensorCore => "the Flash-Next GDN prefill widths",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,6 +65,8 @@ pub struct KernelSet {
     pub cpu_expert_tier: bool,
     /// Where the routed experts live by default for this model: the compiled value of the profile's `placement`.
     pub placement: Placement,
+    /// How a decode window is recorded by default for this model: the compiled value of the profile's `decode`.
+    pub decode: DecodeSwitches,
     /// Why a set whose kernels exist still cannot serve a model.
     pub blocker: Option<&'static str>,
 }
@@ -133,6 +151,7 @@ pub const FLASH_NEXT: KernelSet = KernelSet {
         kv_quant: KvQuant::Int8,
         context_tokens: 262_144,
     },
+    decode: DecodeSwitches::OFF,
     blocker: None,
 };
 
@@ -171,6 +190,8 @@ pub const QWEN4_35B: KernelSet = KernelSet {
         kv_quant: KvQuant::Int8,
         context_tokens: 262_144,
     },
+    // side streams: paired A/B on the 5090 (STRA-409), identical tokens, see the profile's decode section
+    decode: DecodeSwitches { side_streams: true },
     blocker: Some(
         "the host tables follow the model, but the native CPU expert tier, the fixed 512-expert routers and the \
          grouped MMQ launches are still Flash-Next only, and nothing has run on a device",

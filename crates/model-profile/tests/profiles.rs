@@ -1,5 +1,5 @@
 use leleka_model_profile::{
-    Catalog, ExpertResidency, FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MeasuredHost,
+    Catalog, DecodeSwitches, ExpertResidency, FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MeasuredHost,
     ModelProfile, NgramTableForm, ProfileError, QWEN4_35B, TensorLayout,
 };
 
@@ -147,6 +147,22 @@ fn every_shipped_profile_states_the_placement_its_kernel_set_compiles_in() {
     // Flash-Next keeps today's hot subset; only Qwen4 lets the fit check keep every expert resident
     assert_eq!(FLASH_NEXT.placement.expert_residency, ExpertResidency::Subset);
     assert_eq!(QWEN4_35B.placement.expert_residency, ExpertResidency::Auto);
+}
+
+#[test]
+fn every_shipped_profile_states_the_decode_switches_its_kernel_set_compiles_in() {
+    for profile in Catalog::shipped().profiles() {
+        let stated = profile.decode.expect("a shipped profile states its decode switches");
+        assert_eq!(stated, profile.compiled_kernel_set().unwrap().decode, "{}", profile.id);
+        assert_eq!(profile.decode().unwrap(), stated);
+    }
+    // Flash-Next records as before; Qwen4 runs the side streams (paired A/B on the 5090, identical tokens)
+    assert_eq!(FLASH_NEXT.decode, DecodeSwitches::OFF);
+    assert!(QWEN4_35B.decode.side_streams);
+    let text = include_str!("../profiles/qwen4-35b-sm120-32g.yaml");
+    for (from, to) in [("side_streams: true", "side_streams: 1"), ("side_streams: true", "side_streams: true\n  x: 1")] {
+        assert!(ModelProfile::parse(&text.replace(from, to)).is_err(), "{to}");
+    }
 }
 
 #[test]

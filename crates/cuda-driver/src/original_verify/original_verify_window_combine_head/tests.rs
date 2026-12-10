@@ -13,7 +13,7 @@ fn arena() -> LayoutMap {
     LayoutMap::new(BASE, test_geometry())
 }
 fn site(begin: usize, end: usize, batched: bool) -> CombineSite {
-    CombineSite { rows: Rows { begin, end, group: 0 }, batched, native_combine: true }
+    CombineSite { rows: Rows { begin, end, group: 0 }, batched, native_combine: true, source: "parts" }
 }
 fn at(m: &LayoutMap, name: &str, offset: usize) -> u64 {
     BASE + (m.layout.span(name).unwrap().offset + offset) as u64

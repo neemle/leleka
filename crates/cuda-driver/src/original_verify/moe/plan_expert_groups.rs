@@ -250,7 +250,9 @@ pub(crate) fn plan_hit_add(arena: Arena<'_>, g: &OriginalVerifyGeometry, rows: R
 
 /// The MoE combine of a group. `batched` is the recorder's `dec_batch && n > 1 && native_combine`: ONE
 /// `native_moe_combine_multi` launch (`grid.y` = token). Otherwise `moe_combine_parts` per row:
-/// `native_moe_combine` (same kernel, one token) or the legacy double-precision `moe_combine`.
+/// `native_moe_combine` (same kernel, one token) or the legacy double-precision `moe_combine`. The planner calls
+/// `plan_combine_from` with the source it chose; the tests pin this form.
+#[cfg(test)]
 pub(crate) fn plan_combine(
     arena: Arena<'_>,
     g: &OriginalVerifyGeometry,

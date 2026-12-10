@@ -2,6 +2,7 @@
 
 use crate::geometry::Geometry;
 use crate::kernel_set::{GpuGeneration, KernelSet, KernelSetRefusal};
+use crate::decode::DecodeSwitches;
 use crate::placement::Placement;
 use serde::Deserialize;
 use std::fmt;
@@ -105,6 +106,9 @@ pub struct ModelProfile {
     /// Where the routed experts live and how fast the resident set is read at load. Absent: the kernel set's values.
     #[serde(default)]
     pub placement: Option<Placement>,
+    /// How a decode window is recorded. Absent: the kernel set's values.
+    #[serde(default)]
+    pub decode: Option<DecodeSwitches>,
     /// Built-in id of the host profile that places and tunes the engine on such a host.
     #[serde(default)]
     pub host_profile: Option<String>,
@@ -152,6 +156,11 @@ impl ModelProfile {
     /// The placement this profile asks for: its own section, else the kernel set's compiled values.
     pub fn placement(&self) -> Result<Placement, ProfileError> {
         Ok(self.placement.unwrap_or(self.compiled_kernel_set()?.placement))
+    }
+
+    /// The decode switches this profile asks for: its own section, else the kernel set's compiled values.
+    pub fn decode(&self) -> Result<DecodeSwitches, ProfileError> {
+        Ok(self.decode.unwrap_or(self.compiled_kernel_set()?.decode))
     }
 
     fn validate(&self) -> Result<(), ProfileError> {

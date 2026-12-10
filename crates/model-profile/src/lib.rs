@@ -7,6 +7,7 @@
 //! kernels, paths or environment.
 
 pub mod catalog;
+pub mod decode;
 pub mod dims;
 pub mod draft_pack;
 pub mod geometry;
@@ -16,6 +17,7 @@ pub mod profile;
 mod yaml;
 
 pub use catalog::{Catalog, MeasuredHost};
+pub use decode::DecodeSwitches;
 pub use dims::Dims;
 pub use draft_pack::{DRAFT_DENSE_TENSORS, DraftKind, DraftShape, DraftTensor};
 pub use geometry::{Geometry, ShapeMismatch};

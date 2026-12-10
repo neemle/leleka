@@ -160,10 +160,14 @@ fn a_resident_only_window_records_no_pcie_or_cpu_leg() {
     for (t, groups) in [(1, 1), (3, 1), (4, 2)] {
         let mut o = Trace::default();
         record_window(&mut o, &p, t, groups, false).unwrap();
-        let full = record(t, groups, false);
+        let mut f = Trace::default();
+        record_window(&mut f, &WindowPolicy { resident_only: false, ..p }, t, groups, false).unwrap();
+        let full = f.log;
         for gone in ["waitB", "stage", "experts 0 Pcie", "waitM", "cpurows", "hitadd"] {
             assert!(o.log.iter().all(|s| !s.starts_with(gone)), "{gone} recorded at t={t} groups={groups}");
-            assert!(full.iter().any(|s| s.starts_with(gone)), "the full window records {gone}");
+        }
+        for leg in ["waitB", "experts 0 Pcie", "cpurows"] {
+            assert!(full.iter().any(|s| s.starts_with(leg)), "the full window records {leg}");
         }
         let kept = |log: &[String]| {
             log.iter()

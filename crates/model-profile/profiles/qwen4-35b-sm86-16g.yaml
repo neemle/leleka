@@ -58,3 +58,6 @@ placement:
   warm_rate_mib_s: 1024
   kv_quant: int8
   context_tokens: 262144
+# How a decode window is recorded: the side streams are sm_120 kernels, so a 12.x card only takes this switch.
+decode:
+  side_streams: true
