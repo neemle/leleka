@@ -112,21 +112,6 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
             Some(prior) => Some(PlePrior::from_original_verified(prior, rows, read_ple_history(self.ple_history)?)?),
             None => None,
         };
-        if let Some(directory) = super::state_probe::directory() {
-            let settle = super::state_probe::next_settle();
-            for slot in 0..gdn.len() {
-                if let (Some(before), Some(after)) = (base.gdn[slot].as_ref(), gdn[slot].as_ref()) {
-                    super::state_probe::dump(&directory, settle, &format!("L{slot}-base-state"), before.values());
-                    super::state_probe::dump(&directory, settle, &format!("L{slot}-base-hist"), before.history());
-                    super::state_probe::dump(&directory, settle, &format!("L{slot}-after-state"), after.values());
-                    super::state_probe::dump(&directory, settle, &format!("L{slot}-after-hist"), after.history());
-                }
-            }
-            if let (Some(before), Some(after)) = (base.ple.as_ref(), ple.as_ref()) {
-                super::state_probe::dump(&directory, settle, "ple-base", before.history());
-                super::state_probe::dump(&directory, settle, "ple-after", after.history());
-            }
-        }
         self.session.publish_original_resident_state(gdn, ple)
     }
     /// The recurrent GDN priors of the GDN layers, advanced by `rows` from the verifier's canonical image.

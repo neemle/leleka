@@ -42,10 +42,6 @@ pub(super) fn gather_rows(
         }
         output.extend_from_slice(&decoded);
     }
-    // diagnostic (Qwen4 self-consistency runs): zero rows switch the PLE block's contribution off in every path
-    if std::env::var_os("LELEKA_Q4_PLE_ZERO").is_some() {
-        output.iter_mut().for_each(|value| *value = 0.0);
-    }
     Ok(output.into_boxed_slice())
 }
 pub(in super::super) fn binding_error(error: InputBindingError) -> Error {

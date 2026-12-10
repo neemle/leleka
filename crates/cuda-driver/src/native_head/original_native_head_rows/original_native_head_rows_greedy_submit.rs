@@ -192,7 +192,6 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
             self.rearm_finite_verdict()?;
         }
         self.commands.borrow_mut().clear();
-        self.probe_completed_logits(pos0)?;
         if head_sampling && sampling_needed(&params, history.is_some()) {
             self.sample_on_stream(stream, sampling)?;
         }

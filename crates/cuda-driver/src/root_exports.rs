@@ -209,10 +209,10 @@ pub use crate::mtp_dense_kv::{
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use crate::native_head::{
-    LogitsProbe, NativeEmbedFlight, NativeHeadDispatch, NativeHeadFlight, NativeHeadPayload,
-    NativeHeadProjectionFlight, NativeHeadSampling, NativeHeadSelection, OriginalNativeEmbed, OriginalNativeEmbedRows,
-    OriginalNativeHead, OriginalNativeHeadGraphResources, OriginalNativeHeadRows, install_logits_probe,
-    native_embed_supported, native_head_row_bytes, native_head_supported,
+    NativeEmbedFlight, NativeHeadDispatch, NativeHeadFlight, NativeHeadPayload, NativeHeadProjectionFlight,
+    NativeHeadSampling, NativeHeadSelection, OriginalNativeEmbed, OriginalNativeEmbedRows, OriginalNativeHead,
+    OriginalNativeHeadGraphResources, OriginalNativeHeadRows, native_embed_supported, native_head_row_bytes,
+    native_head_supported,
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use crate::original_file_expert_source::{

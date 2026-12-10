@@ -114,18 +114,6 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let bytes = read_device_bytes(bank.physical.context, span, bytes_len)?;
         Ok((t, bank.staged.position, decode_f32s(&bytes, bytes_len / 4)?))
     }
-    /// Bring-up diagnostic: the first `bytes` of the arena span `name` as the last completed window left it (the
-    /// buffers of the last layer: `mixed`, `ids`, `w`, `shared`, `parts`, `bo`). Read-only; the same completion guard.
-    pub fn window_arena_bytes(&self, name: &str, bytes: usize) -> Result<Vec<u8>> {
-        self.require_completed_window()?;
-        let bank = self.bank()?;
-        let s = bank.physical.layout.span(name)?;
-        if bytes > s.bytes {
-            return Err(Error::InvalidSize);
-        }
-        let span = arena_span(bank, s.offset, bytes)?;
-        read_device_bytes(bank.physical.context, span, bytes)
-    }
     /// Bring-up diagnostic: the `dbg_ladder` frames (96 x rows x hc*n f32, frame = 2*layer + half) of the last
     /// completed window, `None` when the region was not laid out (LELEKA_TRACE_LADDER unset at bank creation).
     pub fn window_ladder_rows(&self) -> Result<Option<Vec<f32>>> {
