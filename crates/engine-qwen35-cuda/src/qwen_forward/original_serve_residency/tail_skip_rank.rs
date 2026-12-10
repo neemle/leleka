@@ -108,7 +108,7 @@ impl ExpertTierConfig {
             seed_max_rows: 0,
             residency_override: None,
             warm_rate_override_mib_s: None,
-            context_tokens_override: None,
+            model_profile: None,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -131,7 +131,6 @@ impl ExpertTierConfig {
             || !(0.0..=1.0).contains(&self.pcie_frac)
             || self.adapt_swaps > 4096
             || self.warm_rate_override_mib_s == Some(0)
-            || self.context_tokens_override == Some(0)
             || !self.resident_budget_gib.is_finite()
             || self.resident_budget_gib < 0.0
     }
@@ -201,9 +200,7 @@ impl ExpertTierConfig {
         if let Some(v) = serve_var(env, "WARM_MIB_S") {
             self.warm_rate_override_mib_s = Some(v.parse().map_err(|_| Error::InvalidDimension)?);
         }
-        if let Some(v) = serve_var(env, "CONTEXT_TOKENS") {
-            self.context_tokens_override = Some(v.parse().map_err(|_| Error::InvalidDimension)?);
-        }
+        self.model_profile = env.get_os("LELEKA_ORIGINAL_SERVE_MODEL_PROFILE").map(PathBuf::from);
         Ok(())
     }
     fn read_pcie(&mut self, env: &impl EnvSource) -> Result<()> {

@@ -11,7 +11,8 @@ use super::{
     Context, Error, ExpertTierConfig, ModelBinding, OriginalRankedExperts, Result, driver_error, original_cache_startup,
 };
 use leleka_cuda_driver::{
-    Allocation, Budget, ExpertResidency, KvSpec, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Residency, allocate_experts, decide,
+    Allocation, Budget, Catalog, ExpertResidency, KvSpec, MeasuredHost, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Placement,
+    Residency, allocate_experts, decide,
 };
 use std::time::{Duration, Instant};
 
@@ -59,6 +60,27 @@ pub(in crate::qwen_forward) struct Request {
     /// What the KV session costs per token of the context, and the VRAM it holds already (at the serving geometry).
     pub(in crate::qwen_forward) kv: KvSpec,
     pub(in crate::qwen_forward) kv_placed_bytes: u64,
+    /// The context the user chose at launch (the serving context's cells the KV session was sized for).
+    pub(in crate::qwen_forward) context_tokens: u64,
+}
+
+/// The placement values of the model on this host: the operator's profile file, else the shipped profile of the kernel
+/// set that suits the measured host (compute capability, VRAM, RAM), else the kernel set's compiled values.
+fn profile_placement(binding: &ModelBinding, context: &Context<'_>, config: &ExpertTierConfig) -> Result<Placement> {
+    let mut catalog = Catalog::shipped();
+    if let Some(path) = &config.model_profile {
+        let text = std::fs::read_to_string(path).map_err(|_| Error::InputRead)?;
+        catalog.add(&text).map_err(|_| Error::InvalidDimension)?;
+    }
+    let facts = leleka_memory::HostFacts::probe(&leleka_memory_os::HostProc::default());
+    let host = MeasuredHost {
+        compute_capability: context.compute_capability().map_err(|e| driver_error(&e))?,
+        vram_mib: (context.memory_info().map_err(|e| driver_error(&e))?.1 / MIB) as u32,
+        ram_gib: (facts.effective_total().unwrap_or(0) >> 30) as u32,
+    };
+    let placement = catalog.placement_for(binding.serving().kernel_set, &[], host);
+    note(&format!("expert placement profile: {placement:?} for {host:?}"));
+    Ok(placement)
 }
 
 /// `Some` when the tier keeps a computed set of routed experts resident: the profile's mode (or the operator's test
@@ -70,14 +92,14 @@ pub(super) fn choose(
     config: &ExpertTierConfig,
     request: Request,
 ) -> Result<Option<Resident>> {
-    let placement = binding.serving().kernel_set.placement;
+    let placement = profile_placement(binding, context, config)?;
     let mode = config.residency_override.unwrap_or(placement.expert_residency);
     if !computed_placement_applies(mode, config) {
         return Ok(None);
     }
     let geometry = original_cache_startup::Geometry::from_binding(binding)?;
     let slot_bytes = geometry.slot_bytes()?;
-    let budget = measure((binding, context), config, request, (&geometry, &slot_bytes))?;
+    let budget = measure((&placement, context), config, request, (&geometry, &slot_bytes))?;
     let allocation = allocate_experts(&budget).map_err(|refusal| {
         note(&format!("expert placement refused: {refusal}"));
         Error::InputAllocation
@@ -120,12 +142,11 @@ fn verdict(decision: Residency, allocation: &Allocation) -> &'static str {
 /// What the device and the bound model say: the free VRAM under the context budget, the KV already placed and what the
 /// profile asks of it, and the bytes of the experts, the prompt tail and the staging blobs.
 fn measure<'a>(
-    (binding, context): (&ModelBinding, &Context<'_>),
+    (placement, context): (&Placement, &Context<'_>),
     config: &ExpertTierConfig,
     request: Request,
     (geometry, slot_bytes): (&original_cache_startup::Geometry, &'a [u64]),
 ) -> Result<Budget<'a>> {
-    let placement = binding.serving().kernel_set.placement;
     let free = original_cache_startup::usable_room(
         context.memory_info().map_err(|e| driver_error(&e))?.0,
         context.budget_bytes(),
@@ -137,7 +158,7 @@ fn measure<'a>(
         free_mib: mib(free),
         kv_placed_mib,
         kv: request.kv,
-        context_tokens: u64::from(config.context_tokens_override.unwrap_or(placement.context_tokens)),
+        context_tokens: request.context_tokens,
         weights_and_buffers_mib: mib(context.allocated_bytes()).saturating_sub(kv_placed_mib),
         layer_slot_bytes: slot_bytes,
         experts_per_layer: geometry.shape.experts,

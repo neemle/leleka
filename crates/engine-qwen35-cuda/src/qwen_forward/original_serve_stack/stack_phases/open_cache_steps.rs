@@ -96,9 +96,10 @@ fn placement_request(
             vram_fixed_bytes: placed.saturating_sub(per_token * cells),
             vram_bytes_per_token: per_token,
             host_bytes_per_token: cell * layers,
-            max_tokens: cells,
+            max_tokens: leleka_context::geometry::MAX_CELLS as u64,
         },
         kv_placed_bytes: placed,
+        context_tokens: cells,
     })
 }
 

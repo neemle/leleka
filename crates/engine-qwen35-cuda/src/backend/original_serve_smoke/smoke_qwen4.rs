@@ -48,7 +48,7 @@ fn binding_and_tokenizer() -> (ModelBinding, Tokenizer, u32) {
     )
     .expect("the model's tokenizer builds");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("the header names the EOS");
-    let serving = ServingContext::trained().with_kernel_set(&QWEN4_35B);
+    let serving = qwen4_serving();
     let settings = std::sync::Arc::new(crate::settings::Settings::from_environment());
     let served = ServedArtifact::new(artifact, serving, settings);
     let mut binding = ModelBinding::from_artifact_with_pinned_mtp(
@@ -134,12 +134,23 @@ fn greedy_request(
     outcome.expect("the greedy request failed");
 }
 
+/// The serving context of the launch: the KV session is sized for `LELEKA_SMOKE_CONTEXT_TOKENS` (the user's context
+/// option; default the profile's `placement.context_tokens`), admitted as the backend start admits it.
+fn qwen4_serving() -> ServingContext {
+    let tokens = env_or("LELEKA_SMOKE_CONTEXT_TOKENS", QWEN4_35B.placement.context_tokens);
+    let budget = env_or::<u64>("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 28) << 30;
+    match crate::serving::admit_context_tokens(tokens, budget) {
+        Ok(serving) => serving.with_kernel_set(&QWEN4_35B),
+        Err(refusal) => panic!("a context of {tokens} tokens is not served: {refusal}"),
+    }
+}
+
 /// A bounded Context on device 0 that runs the kernels of Qwen4-35B (the context selects the module images of the
 /// process: `create_context` alone would select Flash-Next's), runs `body` on it and closes it.
 fn with_qwen4_context<R>(budget_gib: usize, body: impl FnOnce(&Rc<leleka_cuda_driver::Context<'_>>) -> R) -> R {
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
-    let serving = ServingContext::trained().with_kernel_set(&QWEN4_35B);
+    let serving = qwen4_serving();
     let context = Rc::new(device.create_context_serving(budget_gib << 30, serving).expect("bounded Context"));
     let result = body(&context);
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");

@@ -38,8 +38,8 @@ pub use leleka_cuda_model::{
 use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_context};
 pub use leleka_model_profile::{Dims, FLASH_NEXT, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED, QWEN4_35B};
 pub use leleka_model_profile::{
-    Allocation, Budget, ContextTooLarge, ExpertResidency, KvSpec, Residency, allocate as allocate_experts, decide,
-    placement_order,
+    Allocation, Budget, Catalog, ContextTooLarge, ExpertResidency, KvSpec, MeasuredHost, Placement, Residency,
+    allocate as allocate_experts, decide, placement_order,
 };
 
 // STRA-338: the plain `pub use` re-exports of the crate root live in `root_exports.rs`.

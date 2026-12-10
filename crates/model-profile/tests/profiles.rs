@@ -164,3 +164,25 @@ fn a_placement_section_is_bounded_and_strict() {
         assert!(ModelProfile::parse(&text).is_err(), "{to}");
     }
 }
+
+#[test]
+fn the_placement_comes_from_the_profile_that_suits_the_host_and_the_operators_file_wins() {
+    let host = MeasuredHost { compute_capability: (12, 0), vram_mib: 32_607, ram_gib: 125 };
+    let shipped = Catalog::shipped();
+    assert_eq!(shipped.placement_for(&QWEN4_35B, &[], host), QWEN4_35B.placement);
+    assert_eq!(shipped.placement_for(&FLASH_NEXT, &[], host).expert_residency, ExpertResidency::Subset);
+    let mut operator = Catalog::shipped();
+    let text = include_str!("../profiles/qwen4-35b-sm120-32g.yaml")
+        .replace("safety_margin_mib: 512", "safety_margin_mib: 1024")
+        .replace("context_tokens: 262144", "context_tokens: 524288");
+    operator.add(&text).unwrap();
+    let chosen = operator.placement_for(&QWEN4_35B, &[], host);
+    assert_eq!((chosen.safety_margin_mib, chosen.context_tokens), (1024, 524_288));
+    // another host class takes its own profile; a host no profile suits keeps the compiled values
+    let laptop = MeasuredHost { compute_capability: (8, 6), vram_mib: 16_384, ram_gib: 32 };
+    assert_eq!(operator.placement_for(&QWEN4_35B, &[], laptop), QWEN4_35B.placement);
+    let tiny = MeasuredHost { compute_capability: (8, 6), vram_mib: 4_096, ram_gib: 8 };
+    assert_eq!(operator.placement_for(&QWEN4_35B, &[], tiny), QWEN4_35B.placement);
+    // digests that the profile does not pin skip it
+    assert_eq!(operator.placement_for(&QWEN4_35B, &["00"], host), QWEN4_35B.placement);
+}

@@ -13,6 +13,9 @@ impl Api {
     pub(crate) fn mmq_capabilities(&self) -> Result<u32> {
         Err(Error::UnsupportedPlatform)
     }
+    pub(crate) fn compute_capability(&self) -> Result<(i32, i32)> {
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn load_mmq(&self, kind: u32) -> Result<ModuleHandle> {
         let _ = crate::mmq::asset(kind);
         Err(Error::UnsupportedPlatform)

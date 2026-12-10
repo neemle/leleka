@@ -27,6 +27,21 @@ impl Api {
         }
         Ok((free, total))
     }
+    /// `(major, minor)` of the device of the current context.
+    pub(crate) fn compute_capability(&self) -> Result<(i32, i32)> {
+        let library = &self._library;
+        let get = symbol!(library, c"cuCtxGetDevice", unsafe extern "C" fn(*mut c_int) -> CuResult);
+        let attr =
+            symbol!(library, c"cuDeviceGetAttribute", unsafe extern "C" fn(*mut c_int, c_int, CuDevice) -> CuResult);
+        let (mut device, mut major, mut minor) = (0, 0, 0);
+        // SAFETY: fixed optional Driver ABI, owner context current, valid outputs; 75/76 are the capability selectors.
+        unsafe {
+            check("cuCtxGetDevice", get(&mut device))?;
+            check("cuDeviceGetAttribute", attr(&mut major, 75, device))?;
+            check("cuDeviceGetAttribute", attr(&mut minor, 76, device))?;
+        }
+        Ok((major, minor))
+    }
     pub(crate) fn mmq_capabilities(&self) -> Result<u32> {
         let library = &self._library;
         let get = symbol!(library, c"cuCtxGetDevice", unsafe extern "C" fn(*mut c_int) -> CuResult);

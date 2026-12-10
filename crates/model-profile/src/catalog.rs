@@ -1,7 +1,8 @@
 //! The profiles a process can choose from: the shipped ones and the operator's files, and the choice by model digest
 //! and measured host.
 
-use crate::kernel_set::GpuGeneration;
+use crate::kernel_set::{GpuGeneration, KernelSet};
+use crate::placement::Placement;
 use crate::profile::{ModelProfile, ProfileError};
 
 /// The profile files shipped with the binary, for a host with no profile directory.
@@ -50,15 +51,26 @@ impl Catalog {
 
     /// The profile for this model on this host.
     pub fn select(&self, digests: &[&str], host: MeasuredHost) -> Option<&ModelProfile> {
-        let (major, minor) = host.compute_capability;
-        let generation = GpuGeneration::of_compute_capability(major, minor)?;
-        self.profiles.iter().filter(|profile| pins(profile, digests)).find(|profile| {
-            let wanted = profile.host;
-            wanted.gpu_generation == generation
-                && (wanted.vram_mib_min..=wanted.vram_mib_max).contains(&host.vram_mib)
-                && host.ram_gib >= wanted.ram_gib_min
-        })
+        self.profiles.iter().filter(|profile| pins(profile, digests)).find(|profile| suits(profile, host))
     }
+
+    /// The placement of a model of `set` on this host: the first profile (the operator's before the shipped ones) of
+    /// the kernel set that suits the host and, when `digests` are known, pins them; the kernel set's compiled values
+    /// when none does.
+    pub fn placement_for(&self, set: &KernelSet, digests: &[&str], host: MeasuredHost) -> Placement {
+        let wanted = |profile: &&ModelProfile| {
+            profile.kernel_set == set.id && (digests.is_empty() || pins(profile, digests)) && suits(profile, host)
+        };
+        self.profiles.iter().find(wanted).and_then(|profile| profile.placement().ok()).unwrap_or(set.placement)
+    }
+}
+
+fn suits(profile: &ModelProfile, host: MeasuredHost) -> bool {
+    let (major, minor) = host.compute_capability;
+    let wanted = profile.host;
+    GpuGeneration::of_compute_capability(major, minor) == Some(wanted.gpu_generation)
+        && (wanted.vram_mib_min..=wanted.vram_mib_max).contains(&host.vram_mib)
+        && host.ram_gib >= wanted.ram_gib_min
 }
 
 fn pins(profile: &ModelProfile, digests: &[&str]) -> bool {

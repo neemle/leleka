@@ -40,6 +40,11 @@ impl Context<'_> {
         // CurrentGuard verifies the popped identity and poisons on pop failure.
         combine(query, guard.finish())
     }
+    /// `(major, minor)` compute capability of this context's device.
+    pub fn compute_capability(&self) -> Result<(i32, i32)> {
+        let guard = self.enter()?;
+        combine(self.driver.api.compute_capability(), guard.finish())
+    }
     pub(super) fn enter(&self) -> Result<CurrentGuard<'_, '_>> {
         if self.poisoned.get() {
             return Err(Error::ContextPoisoned);
