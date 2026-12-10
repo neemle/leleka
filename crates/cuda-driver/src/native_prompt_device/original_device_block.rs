@@ -2,8 +2,8 @@
 //! block, with final-row readback and finite checks; plus Context entry points for the prompt device and PLE history.
 
 use super::{
-    Context, Error, GrNativeProfile, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
-    OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, OriginalPromptRows, PleBf16Mode, RESERVE, Result, S, bytes, combine,
+    Context, Error, GrNativeProfile, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceResidual,
+    OriginalPleHistory, OriginalPromptDevice, OriginalPromptRows, PleBf16Mode, RESERVE, Result, S, bytes, combine,
     encode,
 };
 
@@ -50,12 +50,6 @@ impl<'ctx> Context<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         Ok(())
-    }
-}
-impl OriginalDeviceNormedResidual<'_, '_, '_, '_> {
-    /// Diagnostic (`LELEKA_Q4_PREFILL_TAP`): row `index` of the residual R under the pending norm.
-    pub fn read_prompt_row(&mut self, index: usize) -> Result<Box<[f32]>> {
-        self.residual.read_prompt_row(index)
     }
 }
 impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {

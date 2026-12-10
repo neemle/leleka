@@ -235,10 +235,6 @@ pub(in super::super) fn produce_original_qsa<'arena, 'loan, 'ctx>(
     Ok(block)
 }
 impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx> {
-    /// Diagnostic (`LELEKA_Q4_PREFILL_TAP`): row `index` of the residual R as it stands now, one `hc * n` host row.
-    pub(in crate::qwen_forward) fn tap_row(&mut self, index: usize) -> Result<Box<[f32]>> {
-        self.device.read_prompt_row(index).map_err(micro_driver_error)
-    }
     pub(in crate::qwen_forward) fn validate_original_rows(
         &mut self,
         binding: &ModelBinding,
