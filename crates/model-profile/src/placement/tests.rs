@@ -50,8 +50,8 @@ fn qwen4_on_32_gib_at_256k_keeps_every_expert_resident() {
     assert!(allocation.is_complete(), "{allocation}");
     assert_eq!(allocation.experts_resident, 40 * 256);
     assert_eq!(decide(ExpertResidency::Auto, &allocation), Residency::Computed(10_240));
-    // the KV of 256k tokens at int8: 598 MiB in VRAM, 2,520 MiB pinned on the host
-    assert_eq!((allocation.kv_mib, allocation.kv_host_mib), (598, 2_520));
+    // the KV of 256k tokens at int8: 599 MiB in VRAM, 2,640 MiB pinned on the host
+    assert_eq!((allocation.kv_mib, allocation.kv_host_mib), (599, 2_640));
     assert!(allocation.left_mib > 0);
 }
 
@@ -70,7 +70,7 @@ fn qwen4_on_32_gib_at_1m_keeps_every_expert_resident_when_the_geometry_admits_1m
     let allocation = allocate(&qwen4(&slots, 24_378, 1 << 20)).unwrap();
     assert!(allocation.is_complete(), "{allocation}");
     // 1M tokens: 1.4 GiB of VRAM and 10.3 GiB of pinned host copy, for the record
-    assert_eq!((allocation.kv_mib, allocation.kv_host_mib), (1_414, 10_560));
+    assert_eq!((allocation.kv_mib, allocation.kv_host_mib), (1_399, 10_560));
 }
 
 #[test]
@@ -105,21 +105,21 @@ fn qwen4_on_16_gib_at_1m_holds_fewer_experts_because_the_bigger_kv_comes_first()
 #[test]
 fn a_context_whose_kv_alone_does_not_fit_is_refused_naming_the_largest_that_does() {
     let slots = qwen4_slots();
-    // 2.3 GiB free: the working reserve (1,000 + 512 + 555 + 83 MiB) leaves ~165 MiB for KV, under the fixed 331 MiB
-    let none = allocate(&qwen4(&slots, 2_300, 262_144)).unwrap_err();
+    // 1.5 GiB free: the working reserve (1,000 + 512 + 555 + 83 MiB) leaves no room for the KV
+    let none = allocate(&qwen4(&slots, 1_500, 262_144)).unwrap_err();
     assert_eq!(none.largest_tokens, 0);
-    // 3 GiB free: the largest context that fits is computed from the room, and that context is accepted
-    let tight = allocate(&qwen4(&slots, 3_072, 1 << 20)).unwrap_err();
+    // 2.8 GiB free: the largest context that fits is computed from the room, and that context is accepted
+    let tight = allocate(&qwen4(&slots, 2_800, 1 << 20)).unwrap_err();
     assert!(tight.largest_tokens > 0 && tight.largest_tokens < 1 << 20, "{tight}");
-    let accepted = allocate(&qwen4(&slots, 3_072, tight.largest_tokens)).unwrap();
+    let accepted = allocate(&qwen4(&slots, 2_800, tight.largest_tokens)).unwrap();
     assert!(accepted.experts_resident <= 40, "{accepted}");
-    assert!(allocate(&qwen4(&slots, 3_072, tight.largest_tokens + 4096)).is_err());
+    assert!(allocate(&qwen4(&slots, 2_800, tight.largest_tokens + 4096)).is_err());
 }
 
 #[test]
 fn a_card_that_holds_no_expert_after_the_kv_and_the_reserve_leaves_the_operator_in_charge() {
     let slots = qwen4_slots();
-    let allocation = allocate(&qwen4(&slots, 2_700, 262_144)).unwrap();
+    let allocation = allocate(&qwen4(&slots, 2_150, 262_144)).unwrap();
     assert_eq!(allocation.experts_resident, 0, "{allocation}");
     assert_eq!(decide(ExpertResidency::Auto, &allocation), Residency::Operator);
 }
@@ -154,7 +154,7 @@ fn the_order_of_a_complete_set_follows_the_file_and_a_partial_set_goes_round_rob
 fn the_budget_line_prints_every_figure_and_nothing_wraps() {
     let slots = qwen4_slots();
     let line = allocate(&qwen4(&slots, 24_378, 262_144)).unwrap().to_string();
-    for part in ["KV 598 MiB in VRAM (+2520 MiB pinned host) for 262144 tokens, int8", "experts resident 10240/10240", "free 24378 MiB"] {
+    for part in ["KV 599 MiB in VRAM (+2640 MiB pinned host) for 262144 tokens, int8", "experts resident 10240/10240", "free 24378 MiB"] {
         assert!(line.contains(part), "{part}: {line}");
     }
     let broken = Budget { prompt_tail_bytes: u64::MAX, ..qwen4(&slots, 24_378, 262_144) };
