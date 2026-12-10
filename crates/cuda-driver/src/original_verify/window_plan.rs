@@ -88,8 +88,9 @@ pub fn schedule(groups: usize, layers: usize) -> Vec<Step> {
 
 /// Staging blobs per window group: a split window halves the 16 staged blobs.
 pub const STAGING_BLOBS: usize = 16;
-pub const fn staging_blobs_per_group(groups: usize) -> usize {
-    if groups == 2 { STAGING_BLOBS / 2 } else { STAGING_BLOBS }
+/// `staging_blobs` is the window's staging (`OriginalVerifyGeometry::staging_blobs`; `STAGING_BLOBS` for Flash-Next).
+pub const fn staging_blobs_per_group(groups: usize, staging_blobs: usize) -> usize {
+    if groups == 2 { staging_blobs / 2 } else { staging_blobs }
 }
 
 /// Word offsets (int32 units) inside ONE group's GPU plan block, exactly the
@@ -334,7 +335,7 @@ mod tests {
 
     #[test]
     fn staging_is_split_between_the_two_groups() {
-        assert_eq!(staging_blobs_per_group(1), 16);
-        assert_eq!(staging_blobs_per_group(2), 8);
+        assert_eq!(staging_blobs_per_group(1, STAGING_BLOBS), 16);
+        assert_eq!(staging_blobs_per_group(2, STAGING_BLOBS), 8);
     }
 }

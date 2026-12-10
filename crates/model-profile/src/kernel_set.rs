@@ -43,6 +43,9 @@ pub struct KernelSet {
     pub compiled_for: &'static [GpuGeneration],
     /// The specialised kernels this set lacks: their switches stay off whatever the environment says.
     pub absent: &'static [SpecialisedKernel],
+    /// Whether the native CPU expert tier serves the routed experts the GPU tiers do not take. A set without it must
+    /// stage every missed expert of a window over PCIe.
+    pub cpu_expert_tier: bool,
     /// Why a set whose kernels exist still cannot serve a model.
     pub blocker: Option<&'static str>,
 }
@@ -118,6 +121,7 @@ pub const FLASH_NEXT: KernelSet = KernelSet {
     },
     compiled_for: &[GpuGeneration::Sm86, GpuGeneration::Sm120],
     absent: &[],
+    cpu_expert_tier: true,
     blocker: None,
 };
 
@@ -147,6 +151,7 @@ pub const QWEN4_35B: KernelSet = KernelSet {
         SpecialisedKernel::GrDownFused,
         SpecialisedKernel::GdnPrefillTensorCore,
     ],
+    cpu_expert_tier: false,
     blocker: Some(
         "the host tables follow the model, but the native CPU expert tier, the fixed 512-expert routers and the \
          grouped MMQ launches are still Flash-Next only, and nothing has run on a device",

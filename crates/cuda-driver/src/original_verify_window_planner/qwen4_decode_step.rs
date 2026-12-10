@@ -12,7 +12,8 @@ use crate::original_verify::{OriginalVerifyExtent, OriginalVerifyGeometry};
 const LAYERS: usize = 40;
 
 fn geometry() -> OriginalVerifyGeometry {
-    let extent = OriginalVerifyExtent { max_t: 8, max_cells: 4096, max_expert_blob: 1 << 21 };
+    let staging_blobs = OriginalVerifyExtent::staging_blobs_of(&crate::QWEN4_35B, 8);
+    let extent = OriginalVerifyExtent { max_t: 8, max_cells: 4096, max_expert_blob: 1 << 21, staging_blobs };
     OriginalVerifyGeometry::of_model(crate::QWEN4_35B.geometry.dims(), extent)
 }
 

@@ -14,7 +14,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
     }
     /// Staging blobs of this group (`staging_cap`: 16, or 8 in a split window).
     pub fn staging_capacity(&self) -> usize {
-        staging_blobs_per_group(self.groups)
+        staging_blobs_per_group(self.groups, self.bank.geometry().staging_blobs)
     }
     /// Whether the PCIe copies of this group have landed (flag B reached this group's ring value): a read of one
     /// mapped host word, for the share controller to see which leg of a layer finishes last.

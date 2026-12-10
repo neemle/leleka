@@ -1,6 +1,8 @@
 //! Literal Verifier::init count/carve. Spans describe bytes, never completion.
+use super::gpu_plan::MAX_PCIE_FETCHES;
+use super::window_plan::STAGING_BLOBS;
 use crate::{Error, Result};
-use leleka_model_profile::{Dims, KERNEL_SETS};
+use leleka_model_profile::{Dims, KERNEL_SETS, KernelSet};
 #[derive(Clone, Copy, Debug)]
 pub struct OriginalVerifyGeometry {
     pub max_t: usize,
@@ -25,6 +27,8 @@ pub struct OriginalVerifyGeometry {
     pub max_cells: usize,
     pub vocabulary: usize,
     pub max_expert_blob: usize,
+    /// Experts of one window layer that may be staged over PCIe, whole window.
+    pub staging_blobs: usize,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct OriginalVerifySpan {
@@ -54,6 +58,15 @@ pub struct OriginalVerifyExtent {
     pub max_t: usize,
     pub max_cells: usize,
     pub max_expert_blob: usize,
+    pub staging_blobs: usize,
+}
+impl OriginalVerifyExtent {
+    /// The staging blobs of a window of `max_t` rows over `set`: 16 where the CPU tier takes the rest of the misses,
+    /// else every expert the rows can route (at most the PCIe fetch bound), as no other tier can serve a miss.
+    pub fn staging_blobs_of(set: &KernelSet, max_t: usize) -> usize {
+        let k = set.geometry.experts_used as usize;
+        if set.cpu_expert_tier { STAGING_BLOBS } else { (max_t * k).clamp(STAGING_BLOBS, MAX_PCIE_FETCHES) }
+    }
 }
 impl OriginalVerifyGeometry {
     /// The window geometry of a model of these widths.
@@ -80,6 +93,7 @@ impl OriginalVerifyGeometry {
             max_cells: extent.max_cells,
             vocabulary: d.vocabulary,
             max_expert_blob: extent.max_expert_blob,
+            staging_blobs: extent.staging_blobs,
         }
     }
     /// Sparse attention layers (every fourth) of the window.
@@ -95,7 +109,10 @@ impl OriginalVerifyGeometry {
         9 * self.hc * self.n
     }
     pub fn validate(self) -> Result<()> {
-        let extent_bad = !(2..=8).contains(&self.max_t) || self.bad_cells() || self.bad_expert_blob();
+        let extent_bad = !(2..=8).contains(&self.max_t)
+            || self.bad_cells()
+            || self.bad_expert_blob()
+            || !(1..=MAX_PCIE_FETCHES).contains(&self.staging_blobs);
         if extent_bad || !self.is_compiled_shape() {
             return Err(Error::InvalidQwenShape);
         }
@@ -103,7 +120,12 @@ impl OriginalVerifyGeometry {
     }
     /// Whether kernels of exactly this model shape are compiled in. The vocabulary is a launch argument.
     fn is_compiled_shape(&self) -> bool {
-        let extent = OriginalVerifyExtent { max_t: self.max_t, max_cells: self.max_cells, max_expert_blob: 16 };
+        let extent = OriginalVerifyExtent {
+            max_t: self.max_t,
+            max_cells: self.max_cells,
+            max_expert_blob: 16,
+            staging_blobs: self.staging_blobs,
+        };
         KERNEL_SETS.iter().any(|set| self.model_words() == Self::of_model(set.geometry.dims(), extent).model_words())
     }
     fn model_words(&self) -> [usize; 17] {
@@ -293,7 +315,7 @@ fn moe_rows(g: &OriginalVerifyGeometry, d: &Derived) -> [SpanRow; 15] {
         ("hit_dst", t * g.k, 4),
         ("hit_count", 4, 4),
         ("plan", 2 * (d.plan_i32 + 16), 4),
-        ("staging", 16 * g.max_expert_blob, 1),
+        ("staging", g.staging_blobs * g.max_expert_blob, 1),
         ("hit_xq", t * (g.n / 32) * 34, 1),
         ("hit_xs", t * (g.n / 32), 4),
         ("nat_xq", t * (g.n / 32) * 36, 1),
@@ -335,3 +357,6 @@ fn mapped_bytes(g: &OriginalVerifyGeometry, plan_i32: usize) -> [usize; 15] {
         plan_i32 * 4 * 2 + 64,
     ]
 }
+
+#[cfg(test)]
+mod staging_tests;

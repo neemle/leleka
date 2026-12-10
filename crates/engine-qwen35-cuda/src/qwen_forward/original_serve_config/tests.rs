@@ -135,13 +135,13 @@ fn request_params_map_field_for_field() {
 fn geometry_and_prefill_carve_close_for_the_selected_capacities_and_contexts() {
     for max_t in [2usize, 6, 8] {
         for cells in [262_144usize, 524_288] {
-            let g = verify_geometry(max_t, cells, &blobs()).unwrap();
+            let g = verify_geometry((max_t, cells), &blobs(), 16).unwrap();
             assert_eq!((g.max_t, g.max_cells, g.vocabulary), (max_t, cells, 248_320));
             assert!(g.max_expert_blob >= 2_000_000);
         }
     }
-    assert!(verify_geometry(1, 262_144, &blobs()).is_err(), "Verifier::init refuses a one-row window");
-    assert!(verify_geometry(9, 262_144, &blobs()).is_err());
+    assert!(verify_geometry((1, 262_144), &blobs(), 16).is_err(), "Verifier::init refuses a one-row window");
+    assert!(verify_geometry((9, 262_144), &blobs(), 16).is_err());
     for capacity in [256usize, 1024, 8192] {
         let options = prefill_layout_options(capacity, 262_144, &blobs());
         let layout = options.carve().expect("carve");
