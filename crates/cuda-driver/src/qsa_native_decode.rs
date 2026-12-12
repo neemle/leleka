@@ -5,6 +5,16 @@ use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, checked};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 pub const QSA_NATIVE_DECODE_BYTES: usize = 53_899_268; //52,326,400B scratch +1,572,864B output +4B status
+/// The split-K scratch, the merge grid (24 heads), the 6144-float query row and the finiteness scan of this decode are the
+/// Flash-Next sizes. On another kernel set (Qwen4-35B has 16 heads) the merge would read partials of heads that do not exist
+/// and take the rows at the wrong stride, so the decode refuses by name; the serving paths of Qwen4 do not run it (STRA-414).
+fn native_decode_geometry(dims: leleka_model_profile::Dims) -> Result<()> {
+    if dims.heads == leleka_model_profile::FLASH_NEXT.geometry.dims().heads {
+        Ok(())
+    } else {
+        Err(Error::InvalidDriverValue("QSA native decode is built for the Flash-Next head count only"))
+    }
+}
 pub struct QsaNativeDecode<'ctx> {
     context: &'ctx Context<'ctx>,
     output: Option<DeviceBuffer<'ctx>>,
@@ -130,6 +140,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
     ) -> Result<QsaNativeDecodeCompletion<'loan, 'ctx>> {
         let t = inputs.t;
         self.validate()?;
+        native_decode_geometry(self.context.dims())?;
         w.validate_context(self.context)?;
         kv.validate_context(self.context)?;
         kv.validate_snapshot(snapshot)?;
@@ -367,3 +378,15 @@ fn load_decode_module(c: &Context<'_>) -> Result<Module> {
 
 mod resident_decode;
 pub use resident_decode::OriginalQsaResidentDecodeCompletion;
+
+#[cfg(test)]
+mod native_decode_geometry_tests {
+    use super::native_decode_geometry;
+    use leleka_model_profile::{FLASH_NEXT, QWEN4_35B};
+
+    #[test]
+    fn the_decode_runs_on_the_flash_next_heads_and_refuses_the_other_kernel_sets_by_name() {
+        assert!(native_decode_geometry(FLASH_NEXT.geometry.dims()).is_ok());
+        assert!(native_decode_geometry(QWEN4_35B.geometry.dims()).is_err());
+    }
+}
