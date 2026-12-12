@@ -2,6 +2,7 @@
 //! function; the submission and the checks stay in `qsa_prompt_index_workspace.rs`.
 
 use super::{A, Arguments, CAP, Error, Launch, QsaPromptIndexWorkspace, Result, ffi, max_blocks};
+use crate::qsa_prompt_index::query_rows::QueryRows;
 use leleka_cuda_model::serving_context::ServingContext;
 
 /// A launch of `qsa_late.cu`: (position in `commands` it runs before, grid, entry, block, arguments).
@@ -196,12 +197,14 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let n = io.t as usize;
         plan.norm_rope(io, io.out[0], io.gamma[1], [2, 256, 512])?;
         plan.scan(io, io.out[0], n * 512, 0)?;
+        // the query rows of the kernel set the program runs on (16 heads on Qwen4-35B, 24 on Flash-Next)
+        let rows = QueryRows::of(plan.serving.kernel_set.geometry.dims());
         plan.push(
-            Launch::Split((n * 6144) as u32),
+            Launch::Split(rows.words(n) as u32),
             vec![A::Address(io.qfull), A::Address(io.out[2]), A::I64(io.t as i64)],
         )?;
-        plan.norm_rope(io, io.out[2], io.gamma[0], [24, 256, 6144])?;
-        plan.scan(io, io.out[2], n * 6144, 1)?;
+        plan.norm_rope(io, io.out[2], io.gamma[0], rows.norm_rope_shape())?;
+        plan.scan(io, io.out[2], rows.words(n), 1)?;
         plan.norm_rope(io, io.iq, io.gamma[2], [4, 128, 512])?;
         plan.scan(io, io.iq, n * 512, 2)
     }

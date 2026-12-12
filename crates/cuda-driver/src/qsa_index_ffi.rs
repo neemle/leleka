@@ -182,6 +182,11 @@ pub(crate) enum Launch {
     DecodeRms(u32),
     DecodeRope(u32),
 }
+/// A decode norm/rope runs over the 2 key heads, the 4 index heads or the query heads of one of the kernel sets.
+fn decode_widths_allowed(heads: u32) -> bool {
+    [2usize, 4].contains(&(heads as usize))
+        || leleka_model_profile::KERNEL_SETS.iter().any(|set| set.geometry.dims().heads == heads as usize)
+}
 impl Launch {
     /// The launches whose kernels carry the ROPE-ARGS trailing arguments.
     fn carries_rope(self) -> bool {
@@ -203,7 +208,8 @@ impl Launch {
                     return Err(Error::InvalidQwenShape);
                 }
             }
-            Self::DecodeRms(n) | Self::DecodeRope(n) if ![2, 4, 24].contains(&n) => {
+            // the key (2) and index (4) heads, and the query heads of a kernel set
+            Self::DecodeRms(n) | Self::DecodeRope(n) if !decode_widths_allowed(n) => {
                 return Err(Error::InvalidQwenShape);
             }
             _ => {}

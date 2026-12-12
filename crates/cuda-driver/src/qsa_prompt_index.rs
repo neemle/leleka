@@ -56,6 +56,8 @@ pub use index_rows::{QsaChunkRows, QsaIndexPrior};
 
 mod device_index;
 
+mod query_rows;
+
 mod prompt_device;
 pub(crate) use prompt_device::kv_stage_spans_of;
 pub use prompt_device::{
