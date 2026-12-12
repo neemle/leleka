@@ -105,7 +105,9 @@ mod tests {
 
     #[test]
     fn a_smaller_context_is_served_with_its_own_cell_count() {
-        for (tokens, cells) in [(131_072u32, 131_072usize), (70_001, 70_004), (65_536, 65_536), (32_768, 65_536), (1, 65_536)] {
+        for (tokens, cells) in
+            [(131_072u32, 131_072usize), (70_001, 70_004), (65_536, 65_536), (32_768, 65_536), (1, 65_536)]
+        {
             let serving = admit_context_tokens(tokens, 1).unwrap();
             assert_eq!(serving.geometry.cells(), cells, "{tokens}");
             assert!(!serving.rope_is_scaled(), "{tokens}");

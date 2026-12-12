@@ -48,7 +48,8 @@ fn a_smaller_launch_context_shrinks_the_kv_and_leaves_more_experts_resident_on_a
     let slots = qwen4_slots();
     // the same card: what the KV session of a context does not take is free, the rest of the placed items is equal
     let at = |context_tokens: u64| {
-        let (placed, whole) = (QWEN4_KV.vram_bytes(context_tokens).div_ceil(MIB), QWEN4_KV.vram_bytes(262_144).div_ceil(MIB));
+        let (placed, whole) =
+            (QWEN4_KV.vram_bytes(context_tokens).div_ceil(MIB), QWEN4_KV.vram_bytes(262_144).div_ceil(MIB));
         let budget = Budget { kv_placed_mib: placed, ..qwen4(&slots, 8_591 + (whole - placed), context_tokens) };
         allocate(&budget).unwrap()
     };
