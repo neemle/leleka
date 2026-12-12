@@ -1,10 +1,9 @@
 //! Load phases that read the pinned sources: verify the shards, bind the artifact and the selected input providers.
 use super::{
     BackendError, InferenceMode, InheritedKarArchive, InputBindingError, InputResultKar, KAR_MTP_PROFILE,
-    KarExpertSource, LoadEnv, LoadPhase, ModelBinding, NativeBackendConfig, PolicyFlags, Qwen4ExpArtifact,
-    RuntimeConfig, SHARD0, SHARD1, ServedArtifact, Tokenizer, VerifiedGgufFile, VerifiedSources, invalid,
-    kar_mtp_requested, load_failure, selected_binding_failure, unsupported, unsupported_dynamic,
-    verify_sources_parallel,
+    KarExpertSource, LoadEnv, LoadPhase, ModelBinding, ModelPins, NativeBackendConfig, PolicyFlags, Qwen4ExpArtifact,
+    RuntimeConfig, ServedArtifact, Tokenizer, VerifiedGgufFile, VerifiedSources, invalid, kar_mtp_requested,
+    load_failure, selected_binding_failure, unsupported, unsupported_dynamic, verify_sources_parallel,
 };
 use leleka_model_format::gguf::kernel_set_refusal;
 use leleka_model_format::qwen4exp::ProvisionalExpertSource;
@@ -74,7 +73,10 @@ fn open_shard0(config: &NativeBackendConfig, prefetched: Option<&mut VerifiedSou
     if flags.streamed_spill {
         return captured_shard0(config, false);
     }
-    VerifiedGgufFile::open_with(&config.shard0, SHARD0, &config.verification).map(|shard| (shard, None)).map_err(|_| ())
+    let pinned = ModelPins::of_shard0(&config.shard0).shard0;
+    VerifiedGgufFile::open_with(&config.shard0, &pinned, &config.verification)
+        .map(|shard| (shard, None))
+        .map_err(|_| ())
 }
 
 // Borrow metadata only from the operator's actual owned sealed archive.
@@ -82,10 +84,11 @@ fn open_shard0(config: &NativeBackendConfig, prefetched: Option<&mut VerifiedSou
 // original whole SHA/index failure order still determines model validity.
 fn captured_shard0(config: &NativeBackendConfig, incremental: bool) -> Shard0 {
     let (path, observation) = (&config.shard0, capture_observation(config));
+    let pinned = ModelPins::of_shard0(path).shard0;
     let opened = if incremental {
-        Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental(path, SHARD0, observation)
+        Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental(path, &pinned, observation)
     } else {
-        Qwen4ExpArtifact::open_shard0_with_expert_capture(path, SHARD0, observation)
+        Qwen4ExpArtifact::open_shard0_with_expert_capture(path, &pinned, observation)
     };
     opened.map(|(shard, capture)| (shard, Some(capture))).map_err(|_| ())
 }
@@ -93,7 +96,10 @@ fn captured_shard0(config: &NativeBackendConfig, incremental: bool) -> Shard0 {
 fn open_shard1(config: &NativeBackendConfig, prefetched: Option<&mut VerifiedSources>) -> Result<VerifiedGgufFile, ()> {
     match prefetched {
         Some(sources) => std::mem::replace(&mut sources.shard1, Err(String::new())).map_err(|_| ()),
-        None => VerifiedGgufFile::open_with(&config.shard1, SHARD1, &config.verification).map_err(|_| ()),
+        None => {
+            let pinned = ModelPins::of_shard0(&config.shard0).shard1;
+            VerifiedGgufFile::open_with(&config.shard1, &pinned, &config.verification).map_err(|_| ())
+        }
     }
 }
 

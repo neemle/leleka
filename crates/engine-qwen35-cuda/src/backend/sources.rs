@@ -1,8 +1,8 @@
 //! Verification of the pinned sources (shards, KAR archive, ranked profile) at load time.
 use super::{
-    BackendError, Clock, Digest, InheritedKarArchive, InputBindingError, NativeBackendConfig,
-    RANKED_EXPERT_PROFILE_BYTES, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource, SHARD0, SHARD1, Sha256,
-    SystemClock, VerifiedGgufFile, exhausted, invalid,
+    BackendError, Clock, Digest, InheritedKarArchive, InputBindingError, ModelPins, NativeBackendConfig,
+    RANKED_EXPERT_PROFILE_BYTES, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource, Sha256, SystemClock,
+    VerifiedGgufFile, exhausted, invalid,
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 use leleka_model_format::weight_source::{BackingKind, FileWeightSource, WeightError, WeightSource};
@@ -20,7 +20,9 @@ pub(super) type InputResultKar = Result<leleka_model_format::kar::VerifiedKarPle
 
 fn verify_shard1(config: &NativeBackendConfig, clock: &impl Clock) -> Result<VerifiedGgufFile, String> {
     let started = clock.now();
-    let result = VerifiedGgufFile::open_with(&config.shard1, SHARD1, &config.verification).map_err(|e| e.to_string());
+    let pins = ModelPins::of_shard0(&config.shard0);
+    let result =
+        VerifiedGgufFile::open_with(&config.shard1, &pins.shard1, &config.verification).map_err(|e| e.to_string());
     crate::load_clock::span("shard1_sha256_and_index", started);
     result
 }
@@ -42,6 +44,7 @@ pub(super) fn verify_sources_parallel(
     clock: &(impl Clock + Sync),
 ) -> VerifiedSources {
     let begun = clock.now();
+    let pins = ModelPins::of_shard0(&config.shard0);
     let result = std::thread::scope(|scope| {
         let shard1 = scope.spawn(|| verify_shard1(config, clock));
         let kar = config
@@ -51,7 +54,7 @@ pub(super) fn verify_sources_parallel(
             .map(|archive| scope.spawn(move || verify_kar_archive(archive, &config.verification, clock)));
         let started = clock.now();
         let shard0 =
-            VerifiedGgufFile::open_with(&config.shard0, SHARD0, &config.verification).map_err(|e| e.to_string());
+            VerifiedGgufFile::open_with(&config.shard0, &pins.shard0, &config.verification).map_err(|e| e.to_string());
         crate::load_clock::span("shard0_sha256_and_index", started);
         VerifiedSources {
             shard0,

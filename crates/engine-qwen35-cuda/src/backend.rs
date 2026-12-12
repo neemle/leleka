@@ -55,6 +55,8 @@ use std::{
 };
 mod config;
 pub use config::*;
+mod model_pins;
+pub use model_pins::*;
 mod spawn;
 use spawn::*;
 #[cfg(feature = "preview-path")]

@@ -191,10 +191,8 @@ pub const QWEN4_35B: KernelSet = KernelSet {
     },
     // paired A/Bs on the 5090 (STRA-409), identical tokens, see the profile's decode section
     decode: DecodeSwitches { side_streams: true, chain_gr: true },
-    blocker: Some(
-        "the host tables follow the model, but the native CPU expert tier, the fixed 512-expert routers and the \
-         grouped MMQ launches are still Flash-Next only, and nothing has run on a device",
-    ),
+    // the set has run on the 5090 and on the 3080 (STRA-409, identical tokens): nothing blocks it
+    blocker: None,
 };
 
 pub const KERNEL_SETS: [&KernelSet; 2] = [&FLASH_NEXT, &QWEN4_35B];
