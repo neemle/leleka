@@ -3,7 +3,7 @@
 
 use crate::kernel_set::{GpuGeneration, KernelSet};
 use crate::placement::Placement;
-use crate::profile::{ModelProfile, ProfileError};
+use crate::profile::{ModelProfile, NgramTableForm, ProfileError};
 use crate::while_working::WhileWorking;
 
 /// The profile files shipped with the binary, for a host with no profile directory.
@@ -43,6 +43,13 @@ impl Catalog {
 
     pub fn profiles(&self) -> &[ModelProfile] {
         &self.profiles
+    }
+
+    /// Whether a profile of the kernel set `id` pins a KAR form of the model's n-gram table. A model with none reads
+    /// its PLE rows from the GGUF shard.
+    pub fn pins_kar_ngram_table(&self, id: &str) -> bool {
+        let models = self.profiles.iter().filter(|p| p.kernel_set == id).filter_map(|p| p.model.as_ref());
+        models.flat_map(|model| &model.ngram_table).any(|form| matches!(form, NgramTableForm::Kar { .. }))
     }
 
     /// The first profile that pins these shard digests (hex, in shard order).

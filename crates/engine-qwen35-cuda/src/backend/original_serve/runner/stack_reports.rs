@@ -2,9 +2,8 @@
 //! log line and the offline capture of served requests.
 
 use super::{
-    Admission, BackendError, ErrorCode, ForwardError, GenerationRequest, GpuProbe, LoadPhase, Ordering,
-    ModelBinding, OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PrefixTail,
-    ServeFailure, Shared,
+    Admission, BackendError, ErrorCode, ForwardError, GenerationRequest, GpuProbe, LoadPhase, ModelBinding, Ordering,
+    OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PrefixTail, ServeFailure, Shared,
     StackConfig, Usage, exhausted, invalid, load_failure,
 };
 

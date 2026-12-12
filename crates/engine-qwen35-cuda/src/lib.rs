@@ -28,6 +28,7 @@ pub use leleka_engine_core::prefix_cache;
 pub mod experimental;
 pub(crate) mod host_profile;
 pub(crate) mod memory_governor;
+pub(crate) mod ple_source;
 #[cfg_attr(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")), allow(dead_code))]
 pub(crate) mod serve_meta;
 pub mod serve_tuning;

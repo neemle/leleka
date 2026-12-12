@@ -4,9 +4,13 @@ use super::{
     OriginalServeOptions, OwnerExecution, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource, invalid,
     invalid_dynamic, original_serve, spawn_backend_configured, unsupported,
 };
+use crate::ple_source::gguf_ple_admitted;
+use leleka_cuda_driver::{FLASH_NEXT, KernelSet};
+use leleka_model_format::gguf::header_kernel_set;
+use std::path::Path;
 
-/// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): pure over the
-/// configuration and the build's asset probe. `Auto` picks the Original path only when it can start;
+/// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): decided from the
+/// configuration, the model the header of shard 0 declares and the build's asset probe. `Auto` picks the Original path only when it can start;
 /// `Original` returns a precise refusal instead of falling back; `Preview` never starts it. The caller
 /// spawns the matching backend (`spawn_backend_original_serve`, or its own preview chain).
 pub fn original_serve_choice(
@@ -18,13 +22,18 @@ pub fn original_serve_choice(
         kar_staged: config.kar_ple_source.is_some(),
         mtp: config.mtp_source.is_some(),
         kar_expert: config.kar_expert_source.is_some(),
-        gguf_ple: crate::settings::Settings::from_environment().serve.gguf_ple,
+        gguf_ple: gguf_ple_admitted(&crate::settings::Settings::from_environment(), kernel_set_of(&config.shard0)),
         experimental: !config.experimental.is_off(),
         context_tokens: config.context_tokens,
     };
     // The probe is only consulted when the mode could select the Original path.
     let unsealed = if mode == OriginalServeMode::Preview { Vec::new() } else { original_serve::current_unsealed() };
     refuse_without_preview(original_serve::choose(mode, &facts, &unsealed)?)
+}
+/// The kernels of the model at `shard0`; a header that cannot be read keeps Flash-Next, and the digest verification
+/// refuses that file on its own.
+fn kernel_set_of(shard0: &Path) -> &'static KernelSet {
+    header_kernel_set(shard0).unwrap_or(&FLASH_NEXT)
 }
 /// With the `preview-path` feature every choice stands.
 #[cfg(feature = "preview-path")]

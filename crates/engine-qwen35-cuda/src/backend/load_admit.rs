@@ -5,6 +5,7 @@ use super::{
     experimental_modes, invalid, load_failure, original_serve, unsupported, validate_kar_selection, validate_load,
     validate_mtp_selection,
 };
+use crate::ple_source::gguf_ple_admitted;
 use std::io::Write;
 
 /// Refuse what cannot be served, before any model byte is read. Returns the experimental plan, if any,
@@ -23,7 +24,7 @@ pub(super) fn admit_load(
     }
     refuse_kar_experts_with_mtp(env.config, requested)?;
     let plan = plan_experimental(env.config)?;
-    let gguf_ple = gguf_ple_load(env.config, requested, env.settings);
+    let gguf_ple = gguf_ple_load(env, requested);
     check_original_gate(env, requested, plan.is_some(), gguf_ple)?;
     check_execution_gates(env, requested, gguf_ple)?;
     validate_selection(env.config, requested)?;
@@ -55,18 +56,14 @@ fn plan_experimental(config: &NativeBackendConfig) -> Result<Option<experimental
         .map_err(|e| load_failure(LoadPhase::Config, experimental_error(e)))
 }
 
-// EXPERIMENTAL (LELEKA_ORIGINAL_SERVE_GGUF_PLE=1, profile rtx5090-32g-gguf-ple): the native-PLE MTP load is a
-// valid Original-serve load, only with no KAR source configured
-fn gguf_ple_load(
-    config: &NativeBackendConfig,
-    requested: &RuntimeConfig,
-    settings: &crate::settings::Settings,
-) -> bool {
+// The native-PLE MTP load is a valid Original-serve load where the GGUF shard is an admitted PLE source
+// (`gguf_ple_admitted`), only with no KAR source configured
+fn gguf_ple_load(env: &LoadEnv<'_>, requested: &RuntimeConfig) -> bool {
     matches!(&requested.inference_mode,
             InferenceMode::ExperimentalMtp { profile_id } if profile_id == NATIVE_MTP_PROFILE)
-        && settings.serve.gguf_ple
-        && config.kar_ple_source.is_none()
-        && config.kar_ple_inherited.is_none()
+        && gguf_ple_admitted(env.settings, env.serving.kernel_set)
+        && env.config.kar_ple_source.is_none()
+        && env.config.kar_ple_inherited.is_none()
 }
 
 fn check_original_gate(

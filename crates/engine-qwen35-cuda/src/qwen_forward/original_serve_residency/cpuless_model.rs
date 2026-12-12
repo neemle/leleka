@@ -52,7 +52,10 @@ impl ExpertTierConfig {
                 self.cpu_leg_switch(memory)?
             ),
         };
-        Some(format!("{} has no CPU expert kernels, so the GPU must compute every routed expert; {reason}", kernel_set.id))
+        Some(format!(
+            "{} has no CPU expert kernels, so the GPU must compute every routed expert; {reason}",
+            kernel_set.id
+        ))
     }
 
     /// The switch that would hand a missed expert to the CPU, if one is set.
