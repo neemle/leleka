@@ -14,6 +14,7 @@
   "leleka-deploy",
   "leleka-memory",
   "leleka-memory-os",
+  "leleka-host-power",
   "leleka-runtime-client",
   "leleka-gateway-text",
   "leleka-gateway-domain",

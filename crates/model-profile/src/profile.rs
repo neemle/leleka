@@ -4,6 +4,7 @@ use crate::geometry::Geometry;
 use crate::kernel_set::{GpuGeneration, KernelSet, KernelSetRefusal};
 use crate::decode::DecodeSwitches;
 use crate::placement::Placement;
+use crate::while_working::WhileWorking;
 use serde::Deserialize;
 use std::fmt;
 
@@ -109,6 +110,9 @@ pub struct ModelProfile {
     /// How a decode window is recorded. Absent: the kernel set's values.
     #[serde(default)]
     pub decode: Option<DecodeSwitches>,
+    /// What the host is asked to keep up while model work runs; absent: nothing beyond staying out of sleep.
+    #[serde(default)]
+    pub while_working: WhileWorking,
     /// Built-in id of the host profile that places and tunes the engine on such a host.
     #[serde(default)]
     pub host_profile: Option<String>,

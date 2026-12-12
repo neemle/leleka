@@ -198,7 +198,12 @@ fn run_candidate<'d>(
     owners: &mut AdaptiveOwners<'d>,
     (tokenizer, eos): (&Tokenizer, u32),
 ) -> fivecase_runtime::FiveCaseReport {
-    let shared = Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) };
+    let shared = Shared {
+        ready: AtomicBool::new(true),
+        shutdown: AtomicBool::new(false),
+        active: Mutex::new(None),
+        activity: crate::backend::platform_activity(),
+    };
     let mut inputs = Inputs {
         binding,
         output: &owners.output,

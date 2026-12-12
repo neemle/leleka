@@ -14,6 +14,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
 leleka-backend-api = { path = "../backend-api" }
 leleka-engine-core = { path = "../engine-core" }
+leleka-host-power = { path = "../host-power" }
 leleka-tokenizer = { path = "../tokenizer" }
 leleka-model-format = { path = "../model-format" }
 leleka-quant-core = { path = "../quant-core" }

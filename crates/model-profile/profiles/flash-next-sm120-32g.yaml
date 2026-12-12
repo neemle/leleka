@@ -65,3 +65,7 @@ placement:
 decode:
   side_streams: false
   chain_gr: false
+# While a load or a request runs the machine is always kept from sleeping. Setting this true also holds the screen on,
+# which BLOCKS THE IDLE LOCK for as long as work runs. It does not stop a GPU power cap.
+while_working:
+  keep_display_on_and_block_idle_lock: false

@@ -8,15 +8,25 @@ use super::{
     SyncSender, exhausted, invalid, load_reply_timeout, mpsc, original_serve, unavailable, unsupported,
     validate_handle, validate_kar_selection, validate_load, validate_mtp_selection, validate_request,
 };
+use leleka_engine_core::host_activity::{HostActivity, WorkHold};
 
 pub(super) struct Active {
     pub(super) id: String,
     pub(super) cancel: Arc<AtomicBool>,
+    /// The host is kept awake as long as the request is the active one.
+    pub(super) _awake: WorkHold,
 }
 pub(super) struct Shared {
     pub(super) ready: AtomicBool,
     pub(super) shutdown: AtomicBool,
     pub(super) active: Mutex<Option<Active>>,
+    /// Keeps the host awake while a load or a request is in flight.
+    pub(super) activity: Arc<HostActivity>,
+}
+
+/// The host activity of this system's power requests.
+pub(super) fn platform_activity() -> Arc<HostActivity> {
+    HostActivity::new(leleka_host_power::platform_power_requests())
 }
 pub(super) struct Proxy {
     pub(super) tx: SyncSender<Command>,
@@ -65,6 +75,14 @@ impl Proxy {
             return Err(invalid("generation request was already accepted"));
         }
         Ok(())
+    }
+    /// Make this request the active one, the host kept awake with it; the flag cancels it.
+    pub(super) fn mark_active(&self, id: &str) -> Result<Arc<AtomicBool>, BackendError> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let awake = self.shared.activity.hold();
+        *self.shared.active.lock().map_err(|_| unavailable("native owner state unavailable"))? =
+            Some(Active { id: id.to_owned(), cancel: Arc::clone(&cancel), _awake: awake });
+        Ok(cancel)
     }
     pub(super) fn idle(&self) -> Result<(), BackendError> {
         if self.shared.shutdown.load(Ordering::Acquire) {
@@ -169,6 +187,7 @@ impl Backend for Proxy {
         // A KAR expert archive (and overlay) is hashed whole during Load, after
         // the base shards, so it gets the same cold-load budget as KAR/MTP files.
         let timeout = load_reply_timeout(&config.inference_mode, self.kar_experts_configured);
+        let _awake = self.shared.activity.hold();
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Load(model, config, tx))?;
         self.wait_with_timeout(rx, timeout)
@@ -179,10 +198,8 @@ impl Backend for Proxy {
         request: GenerationRequest,
     ) -> Result<GenerationStream, BackendError> {
         self.admit_generation(model, &request)?;
-        let cancel = Arc::new(AtomicBool::new(false));
-        *self.shared.active.lock().map_err(|_| unavailable("native owner state unavailable"))? =
-            Some(Active { id: request.request_id.clone(), cancel: Arc::clone(&cancel) });
         let id = request.request_id.clone();
+        let cancel = self.mark_active(&id)?;
         let (tx, rx) = mpsc::sync_channel(1);
         if let Err(error) = self.send(Command::Generate(model.clone(), request, cancel, tx)) {
             clear_active(&self.shared);
@@ -217,6 +234,7 @@ impl Backend for Proxy {
         if RECONFIGURING.swap(true, Ordering::AcqRel) {
             return Err(exhausted("a reconfiguration is already running"));
         }
+        let _awake = self.shared.activity.hold();
         let (tx, rx) = mpsc::sync_channel(1);
         let result = self
             .send(Command::Reconfigure(settings_json.to_owned(), tx))
@@ -244,6 +262,8 @@ impl Drop for OwnerGuard {
         self.0.ready.store(false, Ordering::Release);
         self.0.shutdown.store(true, Ordering::Release);
         cancel_active(&self.0);
+        // The owner is gone, so is its work; the handle may live on for long.
+        clear_active(&self.0);
     }
 }
 pub(super) struct ActiveGuard<'a>(pub(super) &'a Shared);

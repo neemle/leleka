@@ -5,7 +5,8 @@ use leleka_memory::MemoryServices;
 use super::{
     Arc, AtomicBool, Backend, BackendError, Command, ErrorCode, EvaluationExecution, EvaluationObserver, INSTANCE,
     MODE_DIGEST, Mutex, NativeBackendConfig, Ordering, OwnerExecution, OwnerGuard, OwnerThread, PolicyFlags, Proxy,
-    QUEUE, RecentIds, ServingContext, Shared, SyncSender, invalid, kar_expert_mode_digest, mpsc, thread, unavailable,
+    QUEUE, RecentIds, ServingContext, Shared, SyncSender, invalid, kar_expert_mode_digest, mpsc, platform_activity,
+    thread, unavailable,
 };
 
 /// The configuration limits every native spawn checks before any thread or CUDA owner exists, and the serving
@@ -89,8 +90,12 @@ pub(super) fn spawn_backend_configured(
 ) -> Result<Box<dyn Backend>, BackendError> {
     let serving = admit_native_resources(&config)?;
     let (tx, rx) = mpsc::sync_channel(QUEUE);
-    let shared =
-        Arc::new(Shared { ready: AtomicBool::new(false), shutdown: AtomicBool::new(false), active: Mutex::new(None) });
+    let shared = Arc::new(Shared {
+        ready: AtomicBool::new(false),
+        shutdown: AtomicBool::new(false),
+        active: Mutex::new(None),
+        activity: platform_activity(),
+    });
     let facts = proxy_facts(&config, &selection);
     // The memory services of this engine: one governor, installed by the first Load, shared by every owner below.
     let memory = MemoryServices::new();

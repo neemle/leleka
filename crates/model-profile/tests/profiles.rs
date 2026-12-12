@@ -205,3 +205,18 @@ fn the_placement_comes_from_the_profile_that_suits_the_host_and_the_operators_fi
     // digests that the profile does not pin skip it
     assert_eq!(operator.placement_for(&QWEN4_35B, &["00"], host), QWEN4_35B.placement);
 }
+
+#[test]
+fn the_display_is_held_on_only_when_the_operators_profile_says_so() {
+    let host = MeasuredHost { compute_capability: (8, 6), vram_mib: 16_384, ram_gib: 32 };
+    let mut catalog = Catalog::shipped();
+    assert!(catalog.profiles().iter().all(|profile| profile.while_working == Default::default()));
+    assert_eq!(catalog.while_working_for(&QWEN4_35B, &[], host), Default::default());
+    let shipped = include_str!("../profiles/qwen4-35b-sm86-16g.yaml");
+    let switch = "keep_display_on_and_block_idle_lock: false";
+    for bad in ["keep_display_on_and_block_idle_lock: 1", "keep_screen_on: true"] {
+        assert!(ModelProfile::parse(&shipped.replace(switch, bad)).is_err(), "{bad}");
+    }
+    catalog.add(&shipped.replace(switch, "keep_display_on_and_block_idle_lock: true")).unwrap();
+    assert!(catalog.while_working_for(&QWEN4_35B, &[], host).keep_display_on_and_block_idle_lock);
+}

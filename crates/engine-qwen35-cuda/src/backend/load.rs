@@ -7,8 +7,11 @@ use super::{
     close_context, close_weights, experimental_modes, launch_original, load_weights, new_conversations,
     open_checked_context, open_driver, original_serve, probe_experimental_plan, serve_commands, start_governor,
 };
+use crate::host_profile::{OPERATOR_PROFILE_VARIABLE, keeps_display_on};
+use crate::settings::EnvSource;
 use leleka_cuda_driver::Context;
 use leleka_model_format::gguf::header_kernel_set;
+use std::path::PathBuf;
 
 /// Everything one Load needs from its owner thread.
 #[derive(Clone, Copy)]
@@ -49,10 +52,18 @@ pub(super) fn serve_load(
     let (bound, identity) = bind_model(env, &requested, model)?;
     let driver = open_driver()?;
     let context = open_checked_context(env, &driver, governed, &bound.binding)?;
+    apply_while_working(env, &bound, &context);
     if let Some(options) = env.original {
         return launch_original(env, options, Announcement { identity, requested: &requested }, bound, context);
     }
     serve_preview(env, Announcement { identity, requested: &requested }, &bound, context, experimental_plan.as_ref())
+}
+
+/// The profile of this host may ask to keep the screen on while work runs; that covers the rest of this Load too.
+fn apply_while_working(env: &LoadEnv<'_>, bound: &Bound, context: &Context<'_>) {
+    let operator_file = env.settings.env().get_os(OPERATOR_PROFILE_VARIABLE).map(PathBuf::from);
+    let wanted = keeps_display_on(bound.binding.serving().kernel_set, operator_file.as_deref(), context);
+    env.shared.activity.keep_display_on_while_working(wanted);
 }
 
 /// The preview (Rust-native) serve path of a Load that is not the Original serve: the experimental probe, then the

@@ -2,8 +2,8 @@
 //! Forced inputs are public IDs; no expected model tensors or invented state.
 use super::combined_changed_boundary_proof::rig::Owners;
 use super::{
-    AtomicBool, EvaluationExecution, FinishReason, Generation, GenerationSink, ModelBinding, MtpContinuation, Mutex,
-    Shared, SystemClock, Tokenizer, generate_mtp_resume,
+    AtomicBool, EvaluationExecution, FinishReason, Generation, GenerationSink, ModelBinding, MtpContinuation, Shared,
+    SystemClock, Tokenizer, generate_mtp_resume, platform_activity,
 };
 #[cfg(feature = "preview-path")]
 use super::{
@@ -268,7 +268,8 @@ pub(super) fn check_on_loaded<'ctx>(
     let dense = &*dense;
     let PrefixSessions { resumed: resumed_session, fresh: fresh_session } = sessions;
     assert_loaded_preconditions(binding, [&*resumed_session, &*fresh_session]);
-    let shared = Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) };
+    let shared =
+        Shared { ready: true.into(), shutdown: false.into(), active: None.into(), activity: platform_activity() };
     let mut inputs =
         Inputs { binding, output, kar, moe, dense, tokenizer, shared, cancel: AtomicBool::new(false), eos };
     let expected = reference_observation(&mut inputs, resumed_session, fresh_session);

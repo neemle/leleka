@@ -1,6 +1,7 @@
 //! Rendering and sampling side of telemetry: turns the recorded state and one measurement into the JSON document
 //! and runs the Sampler thread that measures the host once a period and publishes it; stops on drop.
 
+use super::power_cap::watched;
 use super::{
     Arc, AtomicBool, Cache, Clock, Context, Cpu, CpuReading, Document, Duration, GpuProbe, Instant, LiveRequest,
     Measured, NanGuard, Ordering, PUBLISHED, Phase, ProcSource, Ram, Rates, SETTINGS, STATE, Sampler, Spec, State,
@@ -199,7 +200,7 @@ fn sample_until_stopped(
             at: now,
             now_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
             uptime_s: now.saturating_duration_since(began).as_secs(),
-            gpu: gpu_probe.as_ref().and_then(|probe| probe()),
+            gpu: gpu_probe.as_ref().and_then(|probe| probe()).map(watched),
             meminfo: procfs::parse_meminfo(&src.read("/proc/meminfo").unwrap_or_default()),
             status: procfs::parse_status(&src.read("/proc/self/status").unwrap_or_default()),
             cores,

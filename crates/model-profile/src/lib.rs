@@ -14,6 +14,7 @@ pub mod geometry;
 pub mod kernel_set;
 pub mod placement;
 pub mod profile;
+pub mod while_working;
 mod yaml;
 
 pub use catalog::{Catalog, MeasuredHost};
@@ -32,3 +33,4 @@ pub use placement::{
 pub use profile::{
     ExpertForm, HostSelector, ModelFiles, ModelProfile, NgramHash, NgramTableForm, ProfileError, Shard, TensorLayout,
 };
+pub use while_working::WhileWorking;

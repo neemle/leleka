@@ -7,6 +7,7 @@
 
 use std::fmt::Write;
 
+use leleka_obs::throttle::THROTTLE_REASONS;
 use serde_json::Value;
 
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
@@ -30,10 +31,6 @@ struct Series {
 
 /// The phase the engine reports, as a one-hot gauge (`idle`, `prefill`, `decode`).
 const PHASES: [&str; 3] = ["idle", "prefill", "decode"];
-
-/// NVML `nvmlClocksThrottleReason*` bits that cost speed.
-const THROTTLE_REASONS: [(u64, &str); 5] =
-    [(0x4, "sw_power_cap"), (0x8, "hw_slowdown"), (0x20, "sw_thermal"), (0x40, "hw_thermal"), (0x80, "hw_power_brake")];
 
 #[cfg(test)]
 mod tests;

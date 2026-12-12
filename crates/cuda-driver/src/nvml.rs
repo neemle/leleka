@@ -17,6 +17,16 @@ pub struct NvmlSample {
     pub pcie_rx_kb_s: Option<u32>,
     /// `nvmlClocksThrottleReason*` bit mask.
     pub throttle_reasons: Option<u64>,
+    pub power_limits: NvmlPowerLimits,
+}
+
+/// The board's power limits in watts, as far as the driver reports them. Read only: nothing here sets a limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NvmlPowerLimits {
+    /// The limit the driver enforces now.
+    pub enforced_w: Option<f64>,
+    pub default_w: Option<f64>,
+    pub max_w: Option<f64>,
 }
 
 /// A reusable handle to NVML's device `index`; `None` when the library, the symbols or the device are missing.
@@ -34,7 +44,7 @@ impl Nvml {
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[allow(unsafe_code)]
 mod imp {
-    use super::NvmlSample;
+    use super::{NvmlPowerLimits, NvmlSample};
     use libc::{c_int, c_uint, c_void};
 
     type Init = unsafe extern "C" fn() -> c_int;
@@ -60,6 +70,7 @@ mod imp {
     type GetName = unsafe extern "C" fn(*mut c_void, *mut std::ffi::c_char, c_uint) -> c_int;
     type GetPcie = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c_int;
     type GetThrottle = unsafe extern "C" fn(*mut c_void, *mut u64) -> c_int;
+    type GetLimitRange = unsafe extern "C" fn(*mut c_void, *mut c_uint, *mut c_uint) -> c_int;
     const NVML_CLOCK_SM: c_uint = 1;
     const NVML_CLOCK_MEM: c_uint = 2;
     const NVML_PCIE_UTIL_TX_BYTES: c_uint = 0;
@@ -77,6 +88,7 @@ mod imp {
         temperature: Option<GetTemperature>,
         pcie: Option<GetPcie>,
         throttle: Option<GetThrottle>,
+        limits: LimitQueries,
         name: Option<String>,
     }
 
@@ -103,6 +115,26 @@ mod imp {
         pcie: Option<GetPcie>,
         throttle: Option<GetThrottle>,
         get_name: Option<GetName>,
+    }
+
+    /// The power-limit queries, each optional: a driver or board may not answer one of them.
+    struct LimitQueries {
+        enforced: Option<GetPower>,
+        default: Option<GetPower>,
+        range: Option<GetLimitRange>,
+    }
+
+    fn load_limit_queries(library: *mut c_void) -> LimitQueries {
+        // SAFETY: each transmute names the documented NVML C signature of the symbol it loads.
+        unsafe {
+            let milliwatts = |name| symbol(library, name).map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
+            LimitQueries {
+                enforced: milliwatts(c"nvmlDeviceGetEnforcedPowerLimit"),
+                default: milliwatts(c"nvmlDeviceGetPowerManagementDefaultLimit"),
+                range: symbol(library, c"nvmlDeviceGetPowerManagementLimitConstraints")
+                    .map(|p| std::mem::transmute::<*mut c_void, GetLimitRange>(p)),
+            }
+        }
     }
 
     fn open_library() -> *mut c_void {
@@ -179,6 +211,7 @@ mod imp {
                 temperature: symbols.temperature,
                 pcie: symbols.pcie,
                 throttle: symbols.throttle,
+                limits: load_limit_queries(library),
                 name,
             })
         }
@@ -199,7 +232,7 @@ mod imp {
                 mem_util_pct: utilization.memory,
                 vram_used_mib: memory.used >> 20,
                 vram_total_mib: memory.total >> 20,
-                power_w: self.power_w(),
+                power_w: self.watts(self.power),
                 sm_clock_mhz: self.clock_mhz(NVML_CLOCK_SM),
                 temp_c: self.temp_c(),
                 name: self.name.clone(),
@@ -207,11 +240,29 @@ mod imp {
                 pcie_tx_kb_s: self.pcie_kb_s(NVML_PCIE_UTIL_TX_BYTES),
                 pcie_rx_kb_s: self.pcie_kb_s(NVML_PCIE_UTIL_RX_BYTES),
                 throttle_reasons: self.throttle_reasons(),
+                power_limits: self.power_limits(),
             })
         }
 
-        fn power_w(&self) -> Option<f64> {
-            self.power.and_then(|f| {
+        fn power_limits(&self) -> NvmlPowerLimits {
+            NvmlPowerLimits {
+                enforced_w: self.watts(self.limits.enforced),
+                default_w: self.watts(self.limits.default),
+                max_w: self.max_limit_w(),
+            }
+        }
+
+        fn max_limit_w(&self) -> Option<f64> {
+            self.limits.range.and_then(|f| {
+                let (mut least, mut most): (c_uint, c_uint) = (0, 0);
+                // SAFETY: a valid device handle and two correctly typed out-parameters.
+                (unsafe { f(self.device, &mut least, &mut most) } == 0).then(|| f64::from(most) / 1000.0)
+            })
+        }
+
+        /// One of the queries that answer in milliwatts.
+        fn watts(&self, query: Option<GetPower>) -> Option<f64> {
+            query.and_then(|f| {
                 let mut milliwatts: c_uint = 0;
                 // SAFETY: a valid device handle and a correctly typed out-parameter.
                 (unsafe { f(self.device, &mut milliwatts) } == 0).then(|| f64::from(milliwatts) / 1000.0)
