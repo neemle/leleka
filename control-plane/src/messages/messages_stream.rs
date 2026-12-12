@@ -17,12 +17,14 @@ struct Blocks<'a> {
     sender: &'a mpsc::Sender<Event>,
     index: usize,
     active: bool,
+    in_progress_seen: bool,
 }
 
 impl Blocks<'_> {
     async fn event(&mut self, e: &Value) -> Step {
         match e["type"].as_str() {
             Some("response.created") => self.message_start(e).await,
+            Some("response.in_progress") => self.still_in_progress().await,
             Some("response.output_text.delta") => self.text_delta(e).await,
             Some("response.output_text.done") => self.text_done(e).await,
             Some("response.output_item.done") if e["item"]["type"] == "function_call" => self.tool_call(e).await,
@@ -35,6 +37,15 @@ impl Blocks<'_> {
     async fn message_start(&mut self, e: &Value) -> Step {
         let start = json!({"type":"message_start","message":message(&e["response"],true)?});
         send(self.sender, start).await?;
+        NEXT
+    }
+
+    /// The native stream says `response.in_progress` again while it is silent: the protocol's `ping`. The first one
+    /// only opens the stream.
+    async fn still_in_progress(&mut self) -> Step {
+        if std::mem::replace(&mut self.in_progress_seen, true) {
+            send(self.sender, json!({"type":"ping"})).await?;
+        }
         NEXT
     }
 
@@ -96,7 +107,7 @@ impl Blocks<'_> {
 
 pub(super) async fn adapt(body: &mut Body, sender: &mpsc::Sender<Event>) -> Result<(), &'static str> {
     let mut reader = NativeEvents::new(body);
-    let mut blocks = Blocks { sender, index: 0, active: false };
+    let mut blocks = Blocks { sender, index: 0, active: false, in_progress_seen: false };
     loop {
         let e = tokio::select! {_=sender.closed()=>return Ok(()),e=reader.next()=>e?};
         if blocks.event(&e).await?.is_break() {

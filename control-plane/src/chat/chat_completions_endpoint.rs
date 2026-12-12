@@ -152,6 +152,7 @@ struct Adapter<'a> {
     include_usage: bool,
     base: Option<Value>,
     calls: i32,
+    in_progress_seen: bool,
 }
 
 impl Adapter<'_> {
@@ -172,6 +173,15 @@ impl Adapter<'_> {
         let delta = json!({"role":"assistant","content":""});
         self.push(&value, delta, Value::Null).await?;
         self.base = Some(value);
+        Ok(())
+    }
+
+    /// The native stream says `response.in_progress` again while it is silent: a chunk with an empty delta. The first
+    /// one only opens the stream.
+    async fn still_in_progress(&mut self) -> Result<(), &'static str> {
+        if std::mem::replace(&mut self.in_progress_seen, true) {
+            self.push(self.base()?, json!({}), Value::Null).await?;
+        }
         Ok(())
     }
 
@@ -210,6 +220,7 @@ impl Adapter<'_> {
     async fn on_event(&mut self, event: &Value) -> Result<bool, &'static str> {
         match event["type"].as_str() {
             Some("response.created") => self.created(event).await.map(|()| false),
+            Some("response.in_progress") => self.still_in_progress().await.map(|()| false),
             Some("response.output_text.delta") => self.text_delta(event).await.map(|()| false),
             Some("response.output_item.done") if event["item"]["type"] == "function_call" => {
                 self.tool_call(event).await.map(|()| false)
@@ -227,7 +238,7 @@ pub(super) async fn adapt(
     include_usage: bool,
 ) -> Result<(), &'static str> {
     let mut reader = NativeEvents::new(body);
-    let mut adapter = Adapter { sender, include_usage, base: None, calls: 0 };
+    let mut adapter = Adapter { sender, include_usage, base: None, calls: 0, in_progress_seen: false };
     loop {
         let event = tokio::select! { _=sender.closed()=>return Ok(()), event=reader.next()=>event? };
         if adapter.on_event(&event).await? {

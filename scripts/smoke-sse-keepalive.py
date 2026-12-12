@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual idle HTTP SSE, terminal parity and cancellation on isolated CPU workers."""
+"""Actual idle HTTP SSE heartbeats, terminal parity and cancellation on isolated CPU workers."""
 from concurrent.futures import ThreadPoolExecutor
 import http.client
 import importlib.util
@@ -19,6 +19,15 @@ def load(name, filename):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def is_heartbeat(kind, event):
+    """The event a silent stream of this surface sends: one the client counts as activity and otherwise ignores."""
+    if kind == 'chat':
+        return event['choices'][0]['delta'] == {} and event['choices'][0]['finish_reason'] is None
+    if kind == 'messages':
+        return event == {'type': 'ping'}
+    return event['type'] == 'response.in_progress'
 
 
 def check(binary, kind, fixture, replay):
@@ -86,16 +95,18 @@ while True:
             try: return json.loads(r.read())
             finally: conn.close()
 
-        def until_comment(r):
+        def until_heartbeat(r):
             started = time.monotonic()
             body = bytearray()
             while True:
                 line = r.readline()
-                assert line, (kind, 'stream ended before idle comment')
+                assert line, (kind, 'stream ended before a heartbeat')
                 body.extend(line)
                 assert len(body) < 65536, (kind, 'unexpected prefill output')
-                if line.startswith(b':'):
-                    assert line.strip() == b': keep-alive', line
+                assert time.monotonic() - started < 22, (kind, 'only comments in a silent interval')
+                # The opening events come at once; what follows a silence is the heartbeat. A comment may precede it.
+                if line.startswith(b'data:') and time.monotonic() - started > 5:
+                    assert is_heartbeat(kind, json.loads(line[5:])), (kind, line)
                     assert r.readline() == b'\n'
                     body.extend(b'\n')
                     assert 13 <= time.monotonic() - started < 22, (kind, 'idle interval')
@@ -116,7 +127,7 @@ while True:
                 pid = (root / 'pid').read_text()
                 conn, r = open_request('POST', path, {**response, 'stream': True})
                 assert r.getheader('Content-Type').startswith('text/event-stream')
-                before = until_comment(r)
+                before = until_heartbeat(r)
                 assert 'output_text.delta' not in before and 'content_block_delta' not in before
                 (root / 'release').touch()
                 body = before + r.read().decode()  # Must end, not keep ticking after terminal.
@@ -137,7 +148,7 @@ while True:
                     assert ''.join(e.get('delta', {}).get('text', '') for e in events) == 'A'
                 (root / 'release').unlink()
                 conn, r = open_request('POST', path, {**response, 'stream': True})
-                until_comment(r)
+                until_heartbeat(r)
                 conn.sock.shutdown(socket.SHUT_RDWR)
                 r.close()
                 conn.close()
@@ -160,7 +171,7 @@ while True:
                 wires = (root / 'wire').read_text().splitlines()
                 assert len(wires) == 3 and wires[0] == wires[1] == wires[2]
                 assert (root / 'pid').read_text() == pid
-                print(f'{kind}: idle comment, exact output/GEN parity, terminal EOF, disconnect and same-worker reuse passed')
+                print(f'{kind}: idle heartbeat, exact output/GEN parity, terminal EOF, disconnect and same-worker reuse passed')
             finally:
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGTERM)

@@ -114,6 +114,18 @@ def semantic(response):
     return result
 
 
+def check_opening(events):
+    """One `response.created`; a silent stream repeats its opening `response.in_progress`, renumbered only."""
+    require(len(events) >= 3 and events[0]['type'] == 'response.created'
+            and events[1]['type'] == 'response.in_progress', 'missing SSE opening lifecycle')
+    opening = dict(events[1], sequence_number=None)
+    require([e['type'] for e in events].count('response.created') == 1
+            and all(dict(e, sequence_number=None) == opening for e in events if e['type'] == 'response.in_progress'),
+            'repeated SSE opening lifecycle')
+    require(all(e['response']['status'] == 'in_progress' and e['response']['output'] == []
+                for e in events[:2]), 'invalid opening response state')
+
+
 def verify_sse(body):
     # Native SSE uses named JSON events; refuse incomplete final frames and [DONE]
     # aliases. Save raw evidence before validation so failures remain inspectable.
@@ -129,12 +141,7 @@ def verify_sse(body):
         require(names == [event['type']], 'SSE event name mismatch')
         require(type(event['sequence_number']) is int and event['sequence_number'] == len(events), 'noncontiguous SSE sequence')
         events.append(event)
-    require(len(events) >= 3 and events[0]['type'] == 'response.created'
-            and events[1]['type'] == 'response.in_progress', 'missing SSE opening lifecycle')
-    require([e['type'] for e in events if e['type'] in ('response.created', 'response.in_progress')]
-            == ['response.created', 'response.in_progress'], 'repeated SSE opening lifecycle')
-    require(all(e['response']['status'] == 'in_progress' and e['response']['output'] == []
-                for e in events[:2]), 'invalid opening response state')
+    check_opening(events)
     terminals = [e for e in events if e['type'] in ('response.completed', 'response.failed', 'response.incomplete')]
     require(len(terminals) == 1 and terminals[0] is events[-1]
             and terminals[0]['type'] == 'response.completed', 'missing, repeated or failed SSE terminal')
