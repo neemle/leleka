@@ -37,13 +37,13 @@ exec 9>>/dev/shm/q4-gpu.lock
 log "waiting for /dev/shm/q4-gpu.lock"
 flock 9
 log "holding /dev/shm/q4-gpu.lock"
-if pgrep -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >/dev/null; then
-  echo "refusing to start: a stack process of this user is already running" >&2; pgrep -a -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >&2; exit 3
+if pgrep -u "$USER" -f '/leleka-(inference|api|daemon) ' >/dev/null; then
+  echo "refusing to start: a stack process of this user is already running" >&2; pgrep -a -u "$USER" -f '/leleka-(inference|api|daemon) ' >&2; exit 3
 fi
 if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then
   echo "refusing to start: something else already uses the GPU" >&2; nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader >&2; exit 3
 fi
-for p in 18766 18080 8081; do
+for p in 18766 18080 8081 8082; do
   if ss -ltn "sport = :$p" 2>/dev/null | grep -q LISTEN; then echo "port $p is in use" >&2; exit 3; fi
 done
 umask 077
@@ -70,7 +70,7 @@ chmod 600 "$KEYFILE"
 { echo "arm=$ARM cap_s=$CAP_S context=$CONTEXT gpu_budget=$GPU_BUDGET effort=$EFFORT started=$(date -u +%FT%TZ)"; env | grep -E '^LELEKA_(SPEC|ORIGINAL_SERVE|LOG)' | sort; } >"$OUT/arm.txt"
 sha256sum "$BIN"/leleka-* | tee "$OUT/binaries.sha256" >/dev/null
 
-PID_INF= PID_DAE= PID_API= PID_SAMPLER=
+PID_INF= PID_DAE= PID_API= PID_SAMPLER= PID_PROXY=
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 stop_one() { # name pid grace
   local name=$1 pid=$2 grace=$3
@@ -82,11 +82,12 @@ stop_one() { # name pid grace
 cleanup() {
   log "shutting down"
   [ -n "$PID_SAMPLER" ] && kill "$PID_SAMPLER" 2>/dev/null
+  [ -n "$PID_PROXY" ] && kill "$PID_PROXY" 2>/dev/null
   stop_one leleka-api "$PID_API" 30
   stop_one leleka-daemon "$PID_DAE" 30
   stop_one leleka-inference "$PID_INF" 120
   sleep 2
-  pgrep -a -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' | sed 's/^/LEFT OVER: /'
+  pgrep -a -u "$USER" -f '/leleka-(inference|api|daemon) ' | sed 's/^/LEFT OVER: /'
   nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader | sed 's/^/GPU APP LEFT: /'
 }
 trap cleanup EXIT
@@ -149,7 +150,12 @@ WS=$OUT/workspace
 export CODEX_HOME=$OUT/codex-home E2E_API_KEY
 E2E_API_KEY=$(cat "$KEYFILE")
 rm -rf "$WS" "$CODEX_HOME"; mkdir -p "$WS" "$CODEX_HOME"; chmod 700 "$CODEX_HOME"
-sed -e "s|@MODEL@|qwen4-35b|" -e "s|@BASE_URL@|http://127.0.0.1:8081|" -e "s|@EFFORT@|$EFFORT|" "$HERE/config.toml.tmpl" >"$CODEX_HOME/config.toml"
+sed -e "s|@MODEL@|qwen4-35b|" -e "s|@BASE_URL@|http://127.0.0.1:8082|" -e "s|@EFFORT@|$EFFORT|" "$HERE/config.toml.tmpl" >"$CODEX_HOME/config.toml"
+# every request body of the session is kept byte for byte (OUT/bodies), so a failed request can be replayed against leleka-api
+python3 -u "$HERE/record_proxy.py" 8082 8081 "$OUT/bodies" >"$OUT/record-proxy.log" 2>&1 9>&- &
+PID_PROXY=$!
+sleep 1
+alive "$PID_PROXY" || { log "record proxy died"; cat "$OUT/record-proxy.log"; exit 6; }
 "$CODEX_BIN" --version | tee "$OUT/codex-version.txt"
 sha256sum "$HERE/prompt-hrms.txt" "$HERE/prompt-hrms-phase2.txt" "$HERE/hrms_acceptance.py" "$HERE/hrms_acceptance_phase2.py" "$HERE/hrms_driver.py" >"$OUT/harness.sha256"
 log "Codex session starts (cap ${CAP_S}s)"
