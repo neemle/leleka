@@ -3,8 +3,9 @@
 //! Every `eprintln!("DBG ...")` / `eprintln!("PROBE ...")` in the production code of `leleka-engine-qwen35-cuda` and
 //! `leleka-cuda-driver` must be silent unless somebody asked for it: through `bringup_trace!` (`LELEKA_BRINGUP_TRACE`),
 //! or under a dedicated opt-in switch of its own (`LELEKA_SERVE_PROFILE`, `LELEKA_SPEC_TRACE`, `LELEKA_SEED_TRACE`,
-//! `LELEKA_TRACE_PLE`, ...), which the print has to sit behind within a few lines. Test-only modules (the `#[ignore]`d
-//! GPU smokes, whose output is their evidence) are exempt.
+//! `LELEKA_TRACE_PLE`, `LELEKA_TRACE_DRIVER_ERRORS` through `driver_errors_traced()`, ...), which the print has to sit
+//! behind within a few lines. Test-only modules (the `#[ignore]`d GPU smokes, whose output is their evidence) are
+//! exempt.
 //!
 //! This reads the sources; it does not execute anything and needs no GPU. It exists so that a new unguarded `DBG` line
 //! cannot slip into a release unnoticed (the review that gated the existing ones is).
@@ -16,6 +17,8 @@ use std::{
 /// A print counts as guarded when one of these appears on its line or within [`LOOKBACK`] lines above it.
 const GUARDS: &[&str] = &[
     "bringup_trace",
+    // LELEKA_TRACE_DRIVER_ERRORS (or LELEKA_BRINGUP_TRACE): off unless set, `leleka-cuda-model/src/bringup_trace.rs`
+    "driver_errors_traced",
     "diagnostics.",
     "enabled()",
     "stats_enabled",
