@@ -174,7 +174,8 @@ fn tier_split(
     sink: &OriginalVerifyCpuSink<'_, '_>,
     cache: &OriginalExpertCache<'_>,
 ) -> leleka_cuda_driver::Result<GroupSplit> {
-    let group = RoutedGroup::new(ids, K, sink.plan_capacity());
+    let shape = crate::model_binding::weight_binding::RoutedShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
+    let group = RoutedGroup::new(ids, shape, sink.plan_capacity());
     split_group(group, |e| cache.resident_slot(LAYER, e as usize), 0, sink.staging_capacity())
         .map_err(|_| leleka_cuda_driver::Error::InvalidQwenShape)
 }

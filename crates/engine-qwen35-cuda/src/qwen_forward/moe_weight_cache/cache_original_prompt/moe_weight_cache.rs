@@ -33,7 +33,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         mtp_pack_experts: bool,
     ) -> Result<Self> {
         let capacity = u32::try_from(options.capacity).map_err(|_| Error::InvalidDimension)?;
-        if !(1..=8192).contains(&capacity) || binding.layer_count() != 48 {
+        if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidDimension);
         }
         crate::bringup_trace!("DBG arena: start capacity={capacity}");
@@ -125,10 +125,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 
     /// Start (`true`: zeroed counts) or stop collecting the prompt chunks' routed rows per (layer, expert).
-    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, on: bool, decay: f32) {
-        self.prompt_routing = on.then(|| (vec![0f32; 48 * 512], decay));
+    /// `entries` is the table length (`RoutedShape::table_len`); `None` stops.
+    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, entries: Option<usize>, decay: f32) {
+        self.prompt_routing = entries.map(|entries| (vec![0f32; entries], decay));
     }
-    /// The counts collected since `capture_prompt_routing(true)` (`layer * 512 + expert`), capture off afterwards.
+    /// The counts collected since `capture_prompt_routing(Some(..))` (`layer * experts + expert`), capture off
+    /// afterwards.
     pub(in crate::qwen_forward) fn take_prompt_routing(&mut self) -> Option<Vec<f32>> {
         self.prompt_routing.take().map(|(counts, _)| counts)
     }
@@ -156,11 +158,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         expert: u32,
     ) -> Result<[ResidentExpertBankSpan; 3]> {
         let bank = self.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?;
-        if layer >= 48 || expert >= 512 {
+        if layer >= binding.layer_count() || expert >= binding.expert_count() {
             return Err(Error::InvalidExpert);
         }
-        let selected = std::array::from_fn(|i| (expert + i as u32) % 512);
-        let bound = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+        let bound = binding.moe_expert_weights_leading(layer, expert).map_err(binding_error)?;
         let members = [(&bound, 0)];
         binding.with_moe_routed_source(&members, binding_error, |source| {
             let operation = Self::expert_source_spans(binding, bank, source, layer, expert);
@@ -202,8 +203,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         binding: &ModelBinding,
         layer: LayerId,
     ) -> Result<[MoeWeightDescriptor; 4]> {
-        let weights =
-            binding.moe_expert_weights(layer.get(), std::array::from_fn(|i| i as u32)).map_err(binding_error)?;
+        let weights = binding.moe_expert_weights_first(layer.get()).map_err(binding_error)?;
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
@@ -234,7 +234,7 @@ fn shared_descriptors(
         binding.moe_weight_descriptor(weights, shared, MoeMatrixRole::Down).map_err(binding_error)?,
         binding.moe_shared_scalar_descriptor(weights).map_err(binding_error)?,
     ];
-    crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys)?;
+    crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys, binding.dims())?;
     if keys.iter().any(|key| key.layer != layer.get()) {
         return Err(Error::IdentityMismatch);
     }

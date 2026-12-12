@@ -1,11 +1,11 @@
 //! The verification `Workspace`: fixed device owners (three state buffers, readout, finite guard, per-row operands)
 //! for one verify round. Admits a lease, lends layers and rows out, takes them back and records verified rows.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    ActiveLease, BindingIdentity, COUNTS, Cell, Context, DEVICE_BYTES, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart,
-    GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, LayerId, LayerStorage, PoolRow, RESERVE, Rc, RefCell, Result,
-    SLOTS, STATE_ELEMENTS, TargetStepOrigin, VALUES, VerifiedRow, Weak, Workspace, allocate, driver_error,
-    validate_values,
+    ActiveLease, BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart, GdnPrior,
+    GdnStateFiniteGuard, LayerId, LayerStorage, PoolRow, ROWS_PER_LAYER, RESERVE, Rc, RefCell, Result, TargetStepOrigin,
+    VerifiedRow, Weak, Workspace, allocate, counts, device_bytes, driver_error, slots, validate_values, GdnShape,
 };
 
 impl<'ctx> Workspace<'ctx> {
@@ -14,7 +14,7 @@ impl<'ctx> Workspace<'ctx> {
         context: &'ctx Context<'ctx>,
         failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
-        let needed = DEVICE_BYTES.checked_add(RESERVE).ok_or(Error::Overflow)?;
+        let needed = device_bytes(shape_of(context)).checked_add(RESERVE).ok_or(Error::Overflow)?;
         if context.allocated_bytes().checked_add(needed).is_none_or(|v| v > context.budget_bytes())
             || context.memory_info().map_err(driver_error)?.0 < needed
         {
@@ -48,10 +48,11 @@ impl<'ctx> Workspace<'ctx> {
     }
     // The slot tables, whose bounded metadata is charged separately to host admission.
     fn reserve_slot_tables(&mut self) -> Result<()> {
-        self.operands.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
-        self.ready.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
-        self.operands.resize_with(SLOTS, || [None, None, None, None]);
-        self.ready.resize_with(SLOTS, || None);
+        let slots = slots(shape_of(self.context));
+        self.operands.try_reserve_exact(slots).map_err(|_| Error::InputAllocation)?;
+        self.ready.try_reserve_exact(slots).map_err(|_| Error::InputAllocation)?;
+        self.operands.resize_with(slots, || [None, None, None, None]);
+        self.ready.resize_with(slots, || None);
         // Actual capacities are bounded metadata charged separately to host admission.
         let metadata = self.metadata_bytes()?;
         if metadata > 1024 * 1024 {
@@ -63,9 +64,9 @@ impl<'ctx> Workspace<'ctx> {
         self.reserve_slot_tables()?;
         self.allocate_operands()?;
         for state in &mut self.states {
-            *state = Some(allocate(self.context, STATE_ELEMENTS)?);
+            *state = Some(allocate(self.context, shape_of(self.context).state)?);
         }
-        self.readout = Some(allocate(self.context, VALUES)?);
+        self.readout = Some(allocate(self.context, shape_of(self.context).values)?);
         self.guard = Some(self.context.gdn_state_finite_guard().map_err(driver_error)?);
         if self.context.memory_info().map_err(driver_error)?.0 < RESERVE {
             return Err(Error::InputAllocation);
@@ -74,7 +75,7 @@ impl<'ctx> Workspace<'ctx> {
     }
     fn allocate_operands(&mut self) -> Result<()> {
         for slot in &mut self.operands {
-            for (buffer, count) in slot.iter_mut().zip(COUNTS) {
+            for (buffer, count) in slot.iter_mut().zip(counts(shape_of(self.context))) {
                 *buffer = Some(allocate(self.context, count)?);
             }
         }
@@ -134,7 +135,8 @@ impl<'ctx> Workspace<'ctx> {
                     .and_then(|bytes| n.checked_add(bytes))
             })
             .and_then(|n| {
-                n.checked_add(SLOTS * (std::mem::size_of::<VerifiedRow>() + 2 * std::mem::size_of::<usize>()))
+                let row = std::mem::size_of::<VerifiedRow>() + 2 * std::mem::size_of::<usize>();
+                n.checked_add(slots(shape_of(self.context)) * row)
             })
             .and_then(|n| {
                 n.checked_add(
@@ -155,12 +157,12 @@ impl<'ctx> Workspace<'ctx> {
         }
         Ok(())
     }
-    pub(in super::super) fn slot(layer: LayerId, index: usize) -> Result<usize> {
+    pub(in super::super) fn slot(shape: GdnShape, layer: LayerId, index: usize) -> Result<usize> {
         let layer = layer.get() as usize;
-        if layer >= 48 || layer % 4 == 3 || index >= 3 {
+        if layer >= shape.layers || layer % shape.interval == shape.interval - 1 || index >= ROWS_PER_LAYER {
             return Err(Error::InvalidDimension);
         }
-        Ok((layer - layer / 4) * 3 + index)
+        Ok((layer - layer / shape.interval) * ROWS_PER_LAYER + index)
     }
     pub(in super::super::super) fn take_layer(
         &mut self,
@@ -185,7 +187,7 @@ impl<'ctx> Workspace<'ctx> {
         if start.count() != lease.count {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(start.prior().values(), STATE_ELEMENTS)?;
+        validate_values(start.prior().values(), shape_of(self.context).state)?;
         if self.states.iter().any(Option::is_none) || self.guard.is_none() {
             return Err(Error::IdentityMismatch);
         }
@@ -194,7 +196,7 @@ impl<'ctx> Workspace<'ctx> {
     // Immutable device prior occupies state2; state0/1 alone roll.
     pub(in super::super) fn reupload_prior(&mut self, lease: &Rc<ActiveLease>, prior: &GdnPrior) -> Result<()> {
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(STATE_ELEMENTS * 4).map_err(|_| Error::InputAllocation)?;
+        bytes.try_reserve_exact(shape_of(self.context).state_bytes()).map_err(|_| Error::InputAllocation)?;
         for value in prior.values() {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -224,7 +226,7 @@ impl<'ctx> Workspace<'ctx> {
     ) -> Result<PoolRow<'ctx>> {
         let mut workspace = owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         workspace.check(&lease)?;
-        let index = Self::slot(row.identity().layer(), row.ordinal())?;
+        let index = Self::slot(shape_of(workspace.context), row.identity().layer(), row.ordinal())?;
         if row.ordinal() >= lease.count || workspace.ready[index].is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -241,7 +243,7 @@ impl<'ctx> Workspace<'ctx> {
         self.readout.take().ok_or(Error::IdentityMismatch)
     }
     pub(in super::super::super) fn put_readout(&mut self, buffer: DeviceBuffer<'ctx>) -> Result<()> {
-        if self.readout.is_some() || buffer.len() != VALUES * 4 {
+        if self.readout.is_some() || buffer.len() != shape_of(self.context).values * 4 {
             self.failed.set(true);
             return Err(Error::IdentityMismatch);
         }
@@ -257,8 +259,8 @@ impl<'ctx> Workspace<'ctx> {
     ) -> Result<Rc<VerifiedRow>> {
         self.check(lease)?;
         row.validate(start, row.ordinal(), &self.binding)?;
-        validate_values(&history, HISTORY_ELEMENTS)?;
-        let slot = Self::slot(row.identity().layer(), row.ordinal())?;
+        validate_values(&history, shape_of(self.context).history)?;
+        let slot = Self::slot(shape_of(self.context), row.identity().layer(), row.ordinal())?;
         if self.ready[slot].is_some() || self.operands[slot].iter().any(Option::is_none) {
             return Err(Error::IdentityMismatch);
         }

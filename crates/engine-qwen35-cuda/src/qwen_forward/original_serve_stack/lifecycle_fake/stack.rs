@@ -21,6 +21,7 @@ fn first_graph_key() -> DecodeGraphKey {
         max_t: 4,
         max_cells: CELLS,
         pcie_mode: 0,
+        resident_only: false,
         tier: false,
         cluster_topk: true,
         weights_epoch: 0,

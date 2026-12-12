@@ -134,7 +134,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     fn prefetch_allowed(&self, target: &PrefetchTarget<'_, '_, '_, 'ctx>) -> bool {
         self.stream.is_none()
             && !self.is_failed()
-            && target.layer < 48
+            && target.layer < target.bank.layers()
             && !target.bank.pageable()
             && target.bank.cache_context_matches(self.context)
             && target.read.context_matches(self.context)
@@ -189,7 +189,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
 
     /// The ring plan of one expert of `layer` in `formats` (the same checks as `Ring::new`).
     fn prefetch_plan(layer: usize, formats: [MmqFormat; 3]) -> Result<RingPlan> {
-        if formats[0] != formats[1] || !FORMATS[..5].contains(&formats[0]) || !FORMATS[5..].contains(&formats[2]) {
+        if formats[0] != formats[1] || formats[0].is_down() || !formats[2].is_down() {
             return Err(Error::InvalidProjectionShape);
         }
         let (gu, down, blob) = Ring::blob_geometry(&formats)?;

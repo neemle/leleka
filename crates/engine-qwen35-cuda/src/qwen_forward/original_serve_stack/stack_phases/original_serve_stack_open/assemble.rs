@@ -34,12 +34,19 @@ pub(super) struct Assembly<'a, 'ctx> {
 /// in the order `open` computed them.
 pub(super) fn prepare(binding: &ModelBinding, config: &StackConfig) -> std::result::Result<Prepared, ServeFailure> {
     let max_cells = usize::try_from(binding.input_constants().bound_cells()).map_err(|_| failure(Error::Overflow))?;
-    let policies = serve_policies(config, (binding.input_constants().bound_cells(), binding.settings()))?;
+    let policies = serve_policies(config, binding)?;
     let rope = RopeConstants::from_serving_context(binding.serving());
     let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;
     let formats = expert_formats(binding).map_err(at("expert_formats"))?;
     let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
     Ok(Prepared { max_cells, policies, rope, blobs, formats, layout })
+}
+
+/// `LELEKA_DECODE_GRAPH_REUSE` when set; unset, the decode graphs are kept across requests when the expert cache holds
+/// every routed expert (Qwen4 on the 5090), and recorded per request otherwise (a subset placement: Flash-Next).
+fn keeps_decode_graphs(binding: &ModelBinding, cache: &Option<leleka_cuda_driver::OriginalExpertCache<'_>>) -> bool {
+    let complete = || cache.as_ref().is_some_and(leleka_cuda_driver::OriginalExpertCache::admits_every_expert);
+    binding.settings().serve.decode_graph_reuse.unwrap_or_else(complete)
 }
 
 /// The policy group of the stack: the MTP policies are derived from the RoPE constants before they move in.
@@ -76,7 +83,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             conversation: tier.conversation,
             prefix: tier.prefix,
             state: RequestState::default(),
-            held: GraphReuse::new(binding.settings().serve.decode_graph_reuse),
+            held: GraphReuse::new(keeps_decode_graphs(binding, &tier.expert_cache)),
             history: buffers.history,
             ple_history: buffers.ple_history,
             ple_scratch: buffers.ple_scratch,

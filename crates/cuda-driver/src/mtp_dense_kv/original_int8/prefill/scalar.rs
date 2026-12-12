@@ -9,6 +9,7 @@ use super::{
     OriginalPromptSpan, PAGE_BYTES, Page, PrefillRows, RESERVE_BYTES, Rc, RecordRun, Result, SCRATCH_FLOATS,
     TAIL_ENTRIES, abi, aligned, checked, combine, ring_state, zero_bytes,
 };
+use super::{DraftShape, role_extents};
 #[allow(unsafe_code)]
 mod scalar_abi;
 use crate::{OriginalGpuStream, OriginalGraphKey, OriginalGraphRegistry, OriginalGraphResources, OriginalStreamKind};
@@ -102,6 +103,8 @@ pub struct ScalarDraftKvSources<'a, 'ctx> {
 /// AND genuine model-lifetime whole weights (see the explicit graph handoff).
 pub struct OriginalMtpScalarPrefill<'ctx> {
     context: &'ctx Context<'ctx>,
+    /// The widths of the served model's draft layer.
+    shape: DraftShape,
     max_t: usize,
     prompt_cap: usize,
     modules: [Option<Rc<Module>>; 6],

@@ -5,7 +5,7 @@
 //! or per-token forward substitutes. Pure: it is unit-tested with a trace
 //! producer, and the real producer (`OriginalVerifyWindowOps`) fails closed on
 //! any kernel family that has no genuine capturable owner yet.
-use super::window_plan::{Phase, WINDOW_LAYERS, gdn_index, group_rows, is_qsa_layer, qsa_index, ring, schedule};
+use super::window_plan::{Phase, gdn_index, group_rows, is_qsa_layer, qsa_index, ring, schedule};
 use crate::{Error, Result};
 
 /// Rows `[begin, end)` of one split-window group.
@@ -101,6 +101,11 @@ pub struct WindowPolicy {
     /// The parts of the graph that run on the side streams (`SIDE_MIXER` and the shared-expert fork).
     pub side: super::sm120::SideBranches,
     pub ffn: super::ffn::FfnSwitches,
+    /// Every routed expert of every layer is in the VRAM tier (the placement keeps the whole set): `post` records only
+    /// the plan wait, the VRAM groups and the combine, which reads the VRAM hits (`hit_out`) in place. The PCIe and CPU
+    /// legs (copy waits, PCIe groups, CPU wait, mapped row copy, hit add) are not recorded; the host refuses any plan
+    /// with a PCIe or CPU entry for such a window (`OriginalVerifyCpuSink::require_resident_only`).
+    pub resident_only: bool,
 }
 impl WindowPolicy {
     pub const fn mode17() -> Self {
@@ -124,11 +129,16 @@ impl WindowPolicy {
             gu_swiglu: false,
             side: super::sm120::SideBranches::NONE,
             ffn: super::ffn::FfnSwitches::NONE,
+            resident_only: false,
         }
     }
     pub fn validate_selected(&self) -> Result<()> {
         if self.pcie_mode > 2 {
             return Err(Error::InvalidQwenShape);
+        }
+        // the FFN switches rewrite the CPU leg's row copy and hit add, which a resident-only window does not record
+        if self.resident_only && (self.ffn.wait_m_rows || self.ffn.hits_in_combine) {
+            return Err(Error::UnsupportedQwenOperation);
         }
         if self.device_plan || self.cvec || self.non_int8_kv || self.variant {
             return Err(Error::UnsupportedQwenOperation);
@@ -137,9 +147,8 @@ impl WindowPolicy {
     }
 }
 
-/// One producer per Strata call of `record_window`. Implementations enqueue onto
-/// the actual capture stream of the T-window graph; they may refuse (fail
-/// closed) but must never substitute different arithmetic.
+/// One producer per Strata call of `record_window`. Implementations enqueue onto the actual capture stream of the
+/// T-window graph; they may refuse (fail closed) but must never substitute different arithmetic.
 pub trait WindowOps {
     /// Embedding gather of the staged tokens broadcast to the hc streams.
     fn embed(&mut self) -> Result<()>;
@@ -189,14 +198,14 @@ pub trait WindowOps {
     fn copy_cpu_rows(&mut self, rows: Rows, only_cpu_hits: bool) -> Result<()>;
     fn hit_add(&mut self, rows: Rows) -> Result<()>;
     fn combine(&mut self, layer: usize, rows: Rows, batched: bool) -> Result<()>;
+    fn layers(&self) -> usize; // trunk layers of the model
     /// The final layer's residual write per token (no control vector).
     fn final_write(&mut self, rows: Rows) -> Result<()>;
     /// `output_hc_*` mixing per token, then quantize ALL T, MMVQ ALL T, greedy argmax.
     fn head(&mut self, rows: usize) -> Result<()>;
 }
 
-/// Record one T-token window onto `ops`, exactly in the order of
-/// `Verifier::record_window` (inputs are captured by the caller).
+/// Record one T-token window onto `ops`, in the order of `Verifier::record_window` (the caller captures the inputs).
 pub fn record_window<O: WindowOps>(
     ops: &mut O,
     policy: &WindowPolicy,
@@ -207,7 +216,8 @@ pub fn record_window<O: WindowOps>(
     policy.validate_selected()?;
     check_window_shape(t, groups)?;
     ops.embed()?;
-    for step in schedule(groups, WINDOW_LAYERS) {
+    let layers = ops.layers();
+    for step in schedule(groups, layers) {
         let (begin, end) = group_rows(t, groups, step.group);
         let rows = Rows { begin, end, group: step.group };
         match step.phase {
@@ -215,9 +225,9 @@ pub fn record_window<O: WindowOps>(
             Phase::Post => post(ops, policy, groups, step.layer, rows)?,
         }
     }
-    ops.stamp(WINDOW_LAYERS, 0)?;
+    ops.stamp(layers, 0)?;
     ops.head(t)?;
-    ops.stamp(WINDOW_LAYERS, 1)
+    ops.stamp(layers, 1)
 }
 
 fn check_window_shape(t: usize, groups: usize) -> Result<()> {
@@ -356,9 +366,25 @@ fn pre_qsa_attend<O: WindowOps>(ops: &mut O, l: usize, q: usize, (rows, batched)
 
 fn post<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, groups: usize, l: usize, rows: Rows) -> Result<()> {
     let ring = ring(l, groups, rows.group);
+    if policy.resident_only {
+        return post_resident(ops, policy, ring, l, rows);
+    }
     post_vram(ops, ring, l, rows)?;
     post_pcie(ops, policy, ring, l, rows)?;
     post_combine(ops, policy, l, rows)
+}
+
+/// `post` of a window whose experts are all in the VRAM tier: the plan, the VRAM groups and the combine over their
+/// outputs. Nothing is staged, so there is no copy, PCIe group, CPU wait, mapped row copy or hit add.
+fn post_resident<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, ring: u32, l: usize, rows: Rows) -> Result<()> {
+    ops.wait_plan(ring, rows)?;
+    stamp(ops, l, 19, rows)?;
+    ops.expert_groups(l, rows, ExpertTier::Vram)?;
+    // the PCIe and CPU stages are empty: their stamps follow at once so the profile keeps its stage layout
+    for stage in 20..=23 {
+        stamp(ops, l, stage, rows)?;
+    }
+    post_final(ops, policy, l, rows)
 }
 
 /// The start of `post`: wait for the plan, run the VRAM-tier experts, wait for the copies.
@@ -384,12 +410,17 @@ fn post_pcie<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, ring: u32, l: usi
 
 /// The end of `post`: the CPU rows, the hit add, the combine and (last layer) the final residual write.
 fn post_combine<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, l: usize, rows: Rows) -> Result<()> {
-    let n = rows.len();
     ops.copy_cpu_rows(rows, policy.dec_batch)?;
     ops.hit_add(rows)?;
+    post_final(ops, policy, l, rows)
+}
+
+/// The combine and (last layer) the final residual write.
+fn post_final<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, l: usize, rows: Rows) -> Result<()> {
+    let n = rows.len();
     ops.combine(l, rows, policy.dec_batch && n > 1 && policy.native_combine)?;
     stamp(ops, l, 24, rows)?;
-    if l == WINDOW_LAYERS - 1 {
+    if l + 1 == ops.layers() {
         ops.final_write(rows)?;
     }
     Ok(())

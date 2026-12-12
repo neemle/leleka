@@ -302,10 +302,10 @@ pub(crate) struct ExpertBlob {
     pub bytes: usize,
 }
 
-/// `expert_layout().fmt[l]`: the (gate/up, down) ggml types of each of the 48 layers' routed experts.
+/// `expert_layout().fmt[l]`: the (gate/up, down) ggml types of each layer's routed experts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OriginalVerifyExpertFormats {
-    formats: [(u32, u32); WINDOW_LAYERS],
+    formats: Vec<(u32, u32)>,
     n_embd: usize,
     n_ff: usize,
 }
@@ -369,8 +369,11 @@ pub(crate) use plan_f32_to_bf16::expert_scratch;
 pub(crate) use plan_f32_to_bf16::plan_quantize_expert_input;
 pub(crate) use plan_f32_to_bf16::plan_router;
 pub(crate) use plan_f32_to_bf16::plan_shared_expert;
+mod lowbit_down;
 mod plan_expert_groups;
 pub(crate) use plan_expert_groups::ExpertGroupSite;
+#[cfg(test)]
 pub(crate) use plan_expert_groups::plan_combine;
+pub(crate) use plan_expert_groups::plan_combine_from;
 pub(crate) use plan_expert_groups::plan_expert_groups;
 pub(crate) use plan_expert_groups::plan_hit_add;

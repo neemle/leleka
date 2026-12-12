@@ -54,6 +54,7 @@ fn two_spans(index: &gguf::TensorIndex) -> ProvisionalExpertSource {
         role: TensorRole::Layer { layer: 1, role: LayerRole::FfnGateExperts },
         tensor_number: 1,
         raw_kind: tensor.kind,
+        experts: 1,
         absolute_start: index.summary.data_start + tensor.offset,
         file_size: index.summary.file_size,
         bytes: tensor.bytes as usize,

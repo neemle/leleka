@@ -22,13 +22,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         shared: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
         let PromptWeightOwners { binding, dense } = owners;
-        self.original_prompt_precheck(binding, dense)?;
-        let keys = self.original_shared_layer(binding, layer)?;
-        let formats = shared_formats(&keys)?;
+        self.original_prompt_precheck(binding, dense).map_err(|e| traced_site("moe precheck", e))?;
+        let keys = self.original_shared_layer(binding, layer).map_err(|e| traced_site("moe shared_layer", e))?;
+        let formats = shared_formats(&keys).map_err(|e| traced_site("moe shared_formats", e))?;
         let bank = Rc::clone(self.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?);
         let context = self.context;
-        let mut parts = self.original_prompt_parts(owners, layer, &bank, &keys)?;
-        let result = run_prompt_layer(&mut parts, read, shared, formats);
+        let mut parts =
+            self.original_prompt_parts(owners, layer, &bank, &keys).map_err(|e| traced_site("moe parts", e))?;
+        let result =
+            run_prompt_layer(&mut parts, read, shared, formats).map_err(|e| traced_site("moe run_prompt_layer", e));
         if result.is_err() {
             // the stream never outlives a failed layer
             let _ = parts.io.schedule.end_prompt_stream();
@@ -106,4 +108,10 @@ fn shared_weights<'a, 'ctx>(
 ) -> Result<[&'a DeviceBuffer<'ctx>; 5]> {
     let [gate, up, down] = [raw_weight(main, &keys[0])?, raw_weight(main, &keys[1])?, raw_weight(main, &keys[2])?];
     Ok([router, raw_weight(main, &keys[3])?, gate, up, down])
+}
+
+/// Traces the site of a refused MoE step and passes the error on.
+fn traced_site(site: &str, error: Error) -> Error {
+    crate::bringup_trace!("DBG {site} err {error:?}");
+    error
 }

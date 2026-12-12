@@ -26,9 +26,6 @@ use leleka_cuda_driver::{
 };
 use std::rc::Rc;
 
-const PLE_HISTORY_VALUES: usize = 9 * 10240;
-pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
-
 /// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates).
 const QSA_CLUSTER_DEFAULT: bool = true;
 
@@ -93,7 +90,7 @@ pub(in crate::qwen_forward) struct DecodeResources<'ctx> {
     pub(in crate::qwen_forward) verifier: OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>>,
     pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
     /// Model layer index of journal layer `i` (the owners were handed over in ascending slot order).
-    pub(in crate::qwen_forward) slots: [usize; 12],
+    pub(in crate::qwen_forward) slots: Vec<usize>,
 }
 
 /// Why an assembly failed and whether the physical QSA owners survived it.
@@ -153,16 +150,17 @@ pub(in crate::qwen_forward) fn assemble_with_window_fallback<T, E>(
     }
 }
 
-/// The GDN priors of the thirty-six recurrent layers in layer order, as the canonical image takes them.
+/// The GDN priors of the recurrent layers in layer order, as the canonical image takes them (the driver refuses a
+/// count that is not the model's).
 fn gdn_layer_priors<'p>(binding: &ModelBinding, base: &'p OriginalVerifiedBase<'_>) -> Result<Vec<&'p GdnPrior>> {
     let mut priors = Vec::new();
-    priors.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
+    priors.try_reserve_exact(base.gdn.len()).map_err(|_| Error::InputAllocation)?;
     for layer in binding.ordered_layers() {
         if layer.kind() == BoundLayerKind::Gdn {
             priors.push(base.gdn[layer.index() as usize].as_ref().ok_or(Error::IdentityMismatch)?);
         }
     }
-    if priors.len() != 36 {
+    if priors.is_empty() {
         return Err(Error::IdentityMismatch);
     }
     Ok(priors)
@@ -174,11 +172,11 @@ pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
     ple_history: &DeviceRef<'ctx>,
 ) -> std::result::Result<(), ServeFailure> {
     let ple = base.ple.as_ref().ok_or(Error::IdentityMismatch)?;
-    if ple.history().len() != PLE_HISTORY_VALUES || ple_history.len() != PLE_HISTORY_BYTES {
+    if ple.history().len() * 4 != ple_history.len() {
         return Err(Error::InvalidDimension.into());
     }
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(PLE_HISTORY_BYTES).map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(ple_history.len()).map_err(|_| Error::InputAllocation)?;
     for value in ple.history() {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
@@ -188,12 +186,12 @@ pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
 
 /// The PLE history image as the commit graph left it (after the last committed window).
 pub(in crate::qwen_forward) fn read_ple_history(ple_history: &DeviceBuffer<'_>) -> Result<Box<[f32]>> {
-    if ple_history.len() != PLE_HISTORY_BYTES {
+    if ple_history.is_empty() || !ple_history.len().is_multiple_of(4) {
         return Err(Error::InvalidDimension);
     }
-    let bytes = ple_history.copy_to_owned(PLE_HISTORY_BYTES).map_err(|e| driver_error(&e))?;
+    let bytes = ple_history.copy_to_owned(ple_history.len()).map_err(|e| driver_error(&e))?;
     let mut values = Vec::new();
-    values.try_reserve_exact(PLE_HISTORY_VALUES).map_err(|_| Error::InputAllocation)?;
+    values.try_reserve_exact(bytes.len() / 4).map_err(|_| Error::InputAllocation)?;
     values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
     Ok(values.into_boxed_slice())
 }
@@ -222,6 +220,8 @@ pub(in crate::qwen_forward) struct AssembleInputs<'x, 'a, 'ctx> {
     pub(in crate::qwen_forward) blobs: &'x ExpertBlobSizes,
     pub(in crate::qwen_forward) max_cells: usize,
     pub(in crate::qwen_forward) pcie_mode: u8,
+    /// Record the windows without the PCIe and CPU legs (`WindowPolicy::resident_only`).
+    pub(in crate::qwen_forward) resident_only: bool,
 }
 
 impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
@@ -260,6 +260,10 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
             Ok(parts) => parts,
             Err(failure) => return Err(refused(failure, owners)),
         };
+        if owners.iter().flatten().count() != prepared.0.qsa_layers() {
+            drop(prepared.1);
+            return Err(refused(Error::IdentityMismatch.into(), owners));
+        }
         if let Err(error) = after_prepare() {
             drop(prepared.1);
             return Err(refused(error.into(), owners));
@@ -275,20 +279,21 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         max_t: usize,
     ) -> std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>> {
         let (geometry, mut canonical, gamma) = prepared;
-        let (slots, indices, mapped) = split_owners(owners)?;
+        let (slots, indices, mapped) = split_owners(owners);
         let p = super::original_serve_profile::span("assemble.qsa_journal");
         let qsa = OriginalVerifyQsaJournal::new(self.context, indices, mapped, gamma, self.rope.verify_rope())
             .map_err(AssembleFailure::lost)?;
         drop(p);
         let mut window_cap = None;
         let env = RecordEnv::new(self, geometry, &qsa);
-        let recorded = capture_verifier(&env, &mut canonical, (max_t, self.pcie_mode), &mut window_cap);
+        let legs = WindowLegs { pcie_mode: self.pcie_mode, resident_only: self.resident_only };
+        let recorded = capture_verifier(&env, &mut canonical, (max_t, legs), &mut window_cap);
         drop(canonical);
         match recorded {
             Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
             Err(failure) => {
                 // every aggregate is gone: the journal can give the owners back; a retry needs them back
-                let owners = recover(qsa, slots);
+                let owners = recover(qsa, &slots);
                 let window_cap = window_cap.filter(|_| owners.is_some());
                 Err(AssembleFailure { failure, owners, window_cap })
             }
@@ -321,7 +326,7 @@ pub(in crate::qwen_forward) fn disassemble<'ctx>(
 ) -> std::result::Result<QsaOwners<'ctx>, ServeFailure> {
     let DecodeResources { verifier, qsa, slots } = resources;
     let closed = verifier.close();
-    let recovered = recover(qsa, slots);
+    let recovered = recover(qsa, &slots);
     match (closed, recovered) {
         (Ok(()), Some(owners)) => Ok(owners),
         (Err(error), _) => Err(error.into()),
@@ -329,19 +334,22 @@ pub(in crate::qwen_forward) fn disassemble<'ctx>(
     }
 }
 
-fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
+fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: &[usize]) -> Option<QsaOwners<'ctx>> {
     let (indices, mapped) = OriginalVerifyQsaJournal::into_owners(qsa).ok()?;
     place_owners(slots, indices, mapped)
 }
 
-/// The twelve resident layers at their slots of the executor's forty-eight.
+/// The resident QSA layers at their slots of the executor's per-layer table.
 fn place_owners<'ctx>(
-    slots: [usize; 12],
-    indices: [OriginalQsaResidentIndex<'ctx>; 12],
-    mapped: [OriginalQsaMappedJournal<'ctx>; 12],
+    slots: &[usize],
+    indices: Vec<OriginalQsaResidentIndex<'ctx>>,
+    mapped: Vec<OriginalQsaMappedJournal<'ctx>>,
 ) -> Option<QsaOwners<'ctx>> {
+    if indices.len() != slots.len() || mapped.len() != slots.len() {
+        return None;
+    }
     let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
-    for ((slot, index), kv) in slots.into_iter().zip(indices).zip(mapped) {
+    for ((&slot, index), kv) in slots.iter().zip(indices).zip(mapped) {
         *owners.get_mut(slot)? = Some((index, kv));
     }
     Some(owners)
@@ -349,7 +357,7 @@ fn place_owners<'ctx>(
 
 mod assembly_steps;
 mod held;
-use assembly_steps::{Prepared, RecordEnv, capture_verifier, split_owners};
+use assembly_steps::{Prepared, RecordEnv, WindowLegs, capture_verifier, split_owners};
 pub(in crate::qwen_forward) use held::RearmSeed;
 
 #[cfg(test)]

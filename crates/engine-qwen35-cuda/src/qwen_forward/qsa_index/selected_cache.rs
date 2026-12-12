@@ -168,7 +168,7 @@ pub(in crate::qwen_forward) struct QsaSelectedCache<'ctx> {
     binding: BindingIdentity,
     context: &'ctx Context<'ctx>,
     failed: Rc<Cell<bool>>,
-    layers: [LayerDirectory; 12],
+    layers: Vec<LayerDirectory>,
     workspace: Option<QsaSelectedKvWorkspace<'ctx>>,
 }
 /// A driver failure on the context: a poisoned context also marks the cache failed.
@@ -211,11 +211,11 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
         admit_workspace(context, &failed)?;
-        let mut layers = reserve(12)?;
-        for _ in 0..12 {
+        let count = context.dims().qsa_layers();
+        let mut layers = reserve(count)?;
+        for _ in 0..count {
             layers.push(LayerDirectory::empty()?);
         }
-        let layers = layers.try_into().map_err(|_| Error::InvalidDimension)?;
         let workspace = open_workspace(context, &failed)?;
         Ok(Self { binding, context, failed, layers, workspace: Some(workspace) })
     }

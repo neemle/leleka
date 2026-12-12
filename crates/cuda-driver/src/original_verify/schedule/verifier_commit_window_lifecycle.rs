@@ -142,12 +142,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let resources = commit.resources_after_wait()?;
         resources.verifier_qsa().with_committed_index(layer, consume)
     }
-    /// The twelve committed QSA index checkpoints of `with_committed_qsa(l, |i| i.checkpoint(ws))`, taken in one batch
-    /// after the commit event (no context-wide synchronize per layer).
+    /// The committed QSA index checkpoints (one per QSA layer) of `with_committed_qsa(l, |i| i.checkpoint(ws))`, taken
+    /// in one batch after the commit event (no context-wide synchronize per layer).
     pub fn checkpoint_committed_qsa_all(
         &mut self,
         ws: &mut crate::NativeBatchWorkspace<'ctx>,
-    ) -> Result<[crate::OriginalQsaIndexCheckpoint<'ctx>; 12]> {
+    ) -> Result<Vec<crate::OriginalQsaIndexCheckpoint<'ctx>>> {
         if self.active || self.failed || self.window_ready {
             return Err(Error::InvalidQwenShape);
         }

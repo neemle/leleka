@@ -2,12 +2,11 @@
 //! Returned bytes are NOT source/current-row/Context/publication certificates.
 use crate::model_binding::weight_binding::{
     BindingIdentity, InputBindingError, ModelBinding, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor,
+    RoutedShape,
 };
 use leleka_native_cpu_expert::{
     CpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat, PendingBatch, PreparedJob,
 };
-const H: usize = 2560;
-const FF: usize = 640;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CpuMissError {
     Source(InputBindingError),
@@ -21,6 +20,7 @@ pub(crate) enum CpuMissError {
 type Result<T> = std::result::Result<T, CpuMissError>;
 pub(crate) struct CpuMissWorkspace {
     binding: BindingIdentity,
+    shape: RoutedShape,
     pool: CpuPool,
 }
 pub(crate) struct PreparedCpuMiss {
@@ -61,7 +61,8 @@ fn triplet_descriptors(source: &MoeRoutedSourceScope<'_, '_>, member: usize) -> 
 }
 impl CpuMissWorkspace {
     pub(crate) fn new(binding: &ModelBinding, workers: i32) -> Result<Self> {
-        Ok(Self { binding: binding.identity(), pool: CpuPool::new(workers).map_err(native_error)? })
+        let pool = CpuPool::new(workers).map_err(native_error)?;
+        Ok(Self { binding: binding.identity(), shape: binding.routed_shape(), pool })
     }
     pub(crate) fn workers(&self) -> usize {
         self.pool.workers()
@@ -79,11 +80,11 @@ impl CpuMissWorkspace {
             return Err(CpuMissError::Identity);
         }
         source.validate_binding(binding).map_err(CpuMissError::Source)?;
-        check_activations(activations)?;
+        check_activations(self.shape.n, activations)?;
         let [gate, up, down] = triplet_descriptors(source, member)?;
-        let (gu, dt) = validate_triplet([gate, up, down])?;
+        let (gu, dt) = validate_triplet(self.shape, [gate, up, down])?;
         let [gate_bytes, up_bytes, down_bytes] = read_triplet_bytes(source, member, [gate, up, down])?;
-        let input = flatten_activations(activations)?;
+        let input = flatten_activations(self.shape.n, activations)?;
         let formats = ExpertFormats { gu, down: dt };
         let bytes = ExpertBytes { gate: gate_bytes, up: up_bytes, down: down_bytes };
         let job = PreparedJob::new(formats, bytes, input, activations.len()).map_err(native_error)?;
@@ -129,12 +130,15 @@ impl CpuMissWorkspace {
             native.push(job.job);
         }
         let pending = self.pool.start(native, remaining).map_err(native_error)?;
-        Ok(PendingCpuMissBatch { native: pending, binding: self.binding.clone(), descriptors, results })
+        let (binding, width) = (self.binding.clone(), self.shape.n);
+        Ok(PendingCpuMissBatch { native: pending, binding, width, descriptors, results })
     }
 }
 pub(crate) struct PendingCpuMissBatch<'pool> {
     native: PendingBatch<'pool>,
     binding: BindingIdentity,
+    /// Values of one output row: the model's hidden width.
+    width: usize,
     descriptors: Vec<[MoeWeightDescriptor; 3]>,
     results: Vec<CpuMissRows>,
 }
@@ -149,7 +153,8 @@ impl PendingCpuMissBatch<'_> {
         }
         for (row, descriptors) in rows.into_iter().zip(self.descriptors) {
             let values = row.into_values();
-            if values.len() % H != 0 || !(1..=leleka_native_cpu_expert::MAX_ROWS).contains(&(values.len() / H)) {
+            let rows = values.len() / self.width;
+            if values.len() % self.width != 0 || !(1..=leleka_native_cpu_expert::MAX_ROWS).contains(&rows) {
                 return Err(CpuMissError::Shape);
             }
             if values.iter().any(|x| !x.is_finite()) {
@@ -180,18 +185,25 @@ fn triplet_coordinates_match(gate: &MoeWeightDescriptor, up: &MoeWeightDescripto
         && up.role == 1
         && down.role == 2
 }
-fn triplet_geometry_matches(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
-    gate.columns == H
-        && up.columns == H
-        && gate.rows == FF
-        && up.rows == FF
-        && down.columns == FF
-        && down.rows == H
+fn triplet_geometry_matches(
+    RoutedShape { n, ff, .. }: RoutedShape,
+    [gate, up, down]: [&MoeWeightDescriptor; 3],
+) -> bool {
+    gate.columns == n
+        && up.columns == n
+        && gate.rows == ff
+        && up.rows == ff
+        && down.columns == ff
+        && down.rows == n
         && gate.raw_kind == up.raw_kind
         && gate.bytes == up.bytes
 }
+/// The native format, weights per block and bytes per block of a gate/up kind. IQ2_XXS (16) and IQ2_XS (17) have
+/// native formats the pool does not admit yet (it answers `Unsupported`); IQ1_M (29) has no native format at all.
 fn gate_up_layout(raw_kind: u32) -> Result<(GateUpFormat, usize, usize)> {
     match raw_kind {
+        16 => Ok((GateUpFormat::Iq2Xxs, 256, 66)),
+        17 => Ok((GateUpFormat::Iq2Xs, 256, 74)),
         18 => Ok((GateUpFormat::Iq3Xxs, 256, 98)),
         21 => Ok((GateUpFormat::Iq3S, 256, 110)),
         22 => Ok((GateUpFormat::Iq2S, 256, 82)),
@@ -200,6 +212,8 @@ fn gate_up_layout(raw_kind: u32) -> Result<(GateUpFormat, usize, usize)> {
         _ => Err(CpuMissError::Unsupported),
     }
 }
+/// The native format, weights per block and bytes per block of a down kind. The native crate computes down matrices
+/// of IQ4_NL and Q2_0 only: IQ3_XXS (18), IQ3_S (21) and IQ2_S (22), which Qwen4 stores, have no native down format.
 fn down_layout(raw_kind: u32) -> Result<(DownFormat, usize, usize)> {
     match raw_kind {
         20 => Ok((DownFormat::Iq4Nl, 32, 18)),
@@ -207,23 +221,27 @@ fn down_layout(raw_kind: u32) -> Result<(DownFormat, usize, usize)> {
         _ => Err(CpuMissError::Unsupported),
     }
 }
-pub(crate) fn validate_triplet([gate, up, down]: [MoeWeightDescriptor; 3]) -> Result<(GateUpFormat, DownFormat)> {
-    if !triplet_coordinates_match(&gate, &up, &down) || !triplet_geometry_matches(&gate, &up, &down) {
+pub(crate) fn validate_triplet(
+    shape: RoutedShape,
+    [gate, up, down]: [MoeWeightDescriptor; 3],
+) -> Result<(GateUpFormat, DownFormat)> {
+    if !triplet_coordinates_match(&gate, &up, &down) || !triplet_geometry_matches(shape, [&gate, &up, &down]) {
         return Err(CpuMissError::Shape);
     }
     let (gu, block, bytes) = gate_up_layout(gate.raw_kind)?;
     let (dt, dblock, dbytes) = down_layout(down.raw_kind)?;
-    if gate.bytes != H / block * bytes * FF || down.bytes != FF / dblock * dbytes * H {
+    let (n, ff) = (shape.n, shape.ff);
+    if gate.bytes != n / block * bytes * ff || down.bytes != ff / dblock * dbytes * n {
         return Err(CpuMissError::Shape);
     }
     Ok((gu, dt))
 }
-fn check_activations(activations: &[&[f32]]) -> Result<()> {
+fn check_activations(width: usize, activations: &[&[f32]]) -> Result<()> {
     if !(1..=leleka_native_cpu_expert::MAX_ROWS).contains(&activations.len()) {
         return Err(CpuMissError::Shape);
     }
     for input in activations {
-        if input.len() != H {
+        if input.len() != width {
             return Err(CpuMissError::Shape);
         }
         if input.iter().any(|x| !x.is_finite()) {
@@ -245,9 +263,9 @@ fn read_triplet_bytes(
     }
     Ok([gate_bytes, up_bytes, down_bytes])
 }
-fn flatten_activations(activations: &[&[f32]]) -> Result<Box<[f32]>> {
+fn flatten_activations(width: usize, activations: &[&[f32]]) -> Result<Box<[f32]>> {
     let mut input = Vec::new();
-    input.try_reserve_exact(activations.len() * H).map_err(|_| CpuMissError::Allocation)?;
+    input.try_reserve_exact(activations.len() * width).map_err(|_| CpuMissError::Allocation)?;
     for row in activations {
         input.extend_from_slice(row);
     }

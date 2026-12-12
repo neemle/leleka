@@ -103,11 +103,7 @@ pub(super) fn binding_error(error: InputBindingError) -> Error {
 }
 
 fn check_request_shape(binding: &ModelBinding, layer: LayerId) -> Result<()> {
-    let expert_count = binding.expert_count();
-    let used_count = binding.expert_used_count();
-    if expert_count != EXPERTS as u32 || used_count != SELECTED as u32 {
-        return Err(Error::InvalidDimension);
-    }
+    super::admit_fixed_router(binding.expert_count(), binding.expert_used_count())?;
 
     let layer_bound = Dimension::new(u64::from(binding.layer_count()))?;
     if LayerId::new(u64::from(layer.get()), layer_bound)? != layer {

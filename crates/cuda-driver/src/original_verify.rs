@@ -14,6 +14,7 @@ pub(crate) mod finite_verdict;
 pub(crate) mod gdn_fused;
 pub(crate) mod gr;
 pub(crate) mod kernels;
+mod layer_counts;
 mod layout;
 mod logits;
 #[allow(unsafe_code)]
@@ -35,7 +36,7 @@ pub use diag::{
     OriginalVerifyDiag, original_verify_diagnostics, original_verify_live_count, original_verify_release_live,
     write_original_verify_diagnostics,
 };
-pub use layout::{OriginalVerifyGeometry, OriginalVerifyLayout, OriginalVerifySpan};
+pub use layout::{OriginalVerifyExtent, OriginalVerifyGeometry, OriginalVerifyLayout, OriginalVerifySpan};
 pub use logits::{
     LogitRows, LogprobReadout, RowLogprob, analyse_row, logpos_topk_from_environment, top_k, write_row_line,
     write_window_logprobs,
@@ -58,11 +59,9 @@ const QSA_ASSET_SHA: [u8; 32] = [
 ];
 const QSA_ENTRIES: &[&str] = &["verify_qsa_append_analytic", "verify_qsa_append_table"];
 const RESERVE: usize = 128 << 20;
-const STATE_WORDS: usize = 128 * 48 * 128;
-const HISTORY_WORDS: usize = 10240 * 3;
-const LAYER_BYTES: usize = (STATE_WORDS + HISTORY_WORDS) * 4;
-const CANONICAL_BYTES: usize = 36 * LAYER_BYTES;
 const EPS: f32 = 1e-6;
+mod gdn_shape;
+pub use gdn_shape::OriginalGdnShape;
 const ENTRIES: &[&str] = &[
     "verify_gdn_conv_l2_multi_kernel",
     "verify_gdn_conv_commit_kernel",
@@ -102,6 +101,7 @@ const ENTRIES: &[&str] = &[
 /// Runtime authenticates those bytes against its GdnPrior before calling.
 struct Canonical<'ctx> {
     context: &'ctx Context<'ctx>,
+    shape: OriginalGdnShape,
     buffer: Option<DeviceBuffer<'ctx>>,
     failed: Cell<bool>,
 }
@@ -134,7 +134,10 @@ pub struct OriginalVerifyBank<'ctx> {
     /// `Verifier::set_pcie_mode` of the recorded window graphs (0 DMA, 2 copy kernel): how `publish_gpu_plan` stages,
     /// and with the copy kernel the per-layer gate/up/down lengths the graphs copy (every published span must match).
     pub(crate) pcie_mode: u8,
-    pub(crate) pcie_roles: Option<[[usize; 3]; 48]>,
+    pub(crate) pcie_roles: Option<Vec<[usize; 3]>>,
+    /// `WindowPolicy::resident_only` of the recorded window graphs: they read no PCIe or CPU leg, so every plan must
+    /// send every entry to a VRAM group and a group without a published plan is refused.
+    pub(crate) resident_only: bool,
 }
 /// Actual final residual row from a COMPLETED all-T verification graph. This
 /// retains the true arena; old generation refuses before every driver consumer.
@@ -175,7 +178,7 @@ pub struct OriginalVerifyGdnWeights<'ctx> {
 pub struct OriginalVerifyGdnJournal<'ctx> {
     physical: Rc<Physical<'ctx>>,
     canonical: Rc<Canonical<'ctx>>,
-    weights: [OriginalVerifyGdnWeights<'ctx>; 36],
+    weights: Vec<OriginalVerifyGdnWeights<'ctx>>,
     ple: Option<DeviceRef<'ctx>>,
     commands: RefCell<Vec<Command>>,
 }
@@ -214,8 +217,7 @@ pub use original_verify_rearm::OriginalVerifyRearm;
 use original_verify_rearm::StagedWindow;
 mod window_ops;
 pub use gr::{
-    HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalVerifyGrBinding, PLE_SCRATCH_BYTES, PleBuffers,
-    PleKeyBuffer,
+    HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalHcShape, OriginalVerifyGrBinding, PleBuffers, PleKeyBuffer,
 };
 pub use moe::{OriginalVerifyExpertFormats, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights};
 pub use proj::{

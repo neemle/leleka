@@ -8,13 +8,14 @@ use super::super::session::{TargetStepOrigin, chunk::QwenChunkTxn};
 use super::{
     BindingIdentity, Context, DenseWeightCache, DeviceBuffer, DriverError, Error, GrRole, LayerId, ModelBinding,
     QsaMatrixKind, QsaMatrixRole, QsaOwner, QsaPending, QsaPrior, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result,
-    Stage, TokenLayer, allocate, download, driver_error, project, project_scratch_out_numeric, upload, validate_values,
+    Stage, TokenLayer, allocate, check_role_shapes, download, driver_error, native_input, native_out, project,
+    project_scratch_out_numeric, upload, validate_values,
 };
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
     OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaIndexPrior, QsaKvAppendTarget, QsaNativeKind,
-    QsaNativeWeight, QsaPromptIndexState, QsaPromptKv,
+    QsaNativeWeight, QsaPromptIndexState, QsaPromptKv, QsaWidths,
 };
 const ROLES: [QsaMatrixRole; 6] = [
     QsaMatrixRole::K,
@@ -24,15 +25,6 @@ const ROLES: [QsaMatrixRole; 6] = [
     QsaMatrixRole::IndexQ,
     QsaMatrixRole::Out,
 ];
-fn native(kind: QsaMatrixKind) -> Result<QsaNativeKind> {
-    Ok(match kind {
-        QsaMatrixKind::Q4K => QsaNativeKind::Q4K,
-        QsaMatrixKind::Q5K => QsaNativeKind::Q5K,
-        QsaMatrixKind::Q6K => QsaNativeKind::Q6K,
-        QsaMatrixKind::Iq4Xs => QsaNativeKind::Iq4Xs,
-        QsaMatrixKind::Bf16 => return Err(Error::Unsupported(Stage::QsaIndex)),
-    })
-}
 fn device_error(e: DriverError) -> Error {
     match e {
         DriverError::NonFiniteMmqOutput(_) => Error::NonFinite,
@@ -79,20 +71,13 @@ fn prompt_identities(
     }
     Ok(identities)
 }
-fn check_prompt_shapes(entry: &QsaResident) -> Result<()> {
-    for (role, n, k) in [
-        (QsaMatrixRole::K, 512, 2560),
-        (QsaMatrixRole::V, 512, 2560),
-        (QsaMatrixRole::Q, 12288, 2560),
-        (QsaMatrixRole::IndexK, 128, 2560),
-        (QsaMatrixRole::IndexQ, 512, 2560),
-        (QsaMatrixRole::Out, 2560, 6144),
-    ] {
-        if entry.weights.shape(role) != (k, n) {
-            return Err(Error::InvalidDimension);
-        }
-    }
-    Ok(())
+fn check_prompt_shapes(entry: &QsaResident, context: &Context<'_>) -> Result<()> {
+    check_role_shapes(entry, QsaWidths::of(context.dims()), &ROLES)
+}
+/// The driver kinds of K, V and Q (`None`: BF16) and of Out.
+type PromptKinds = ([Option<QsaNativeKind>; 3], QsaNativeKind);
+fn prompt_kinds([kk, vk, qk, ok]: [QsaMatrixKind; 4]) -> Result<PromptKinds> {
+    Ok(([native_input(kk)?, native_input(vk)?, native_input(qk)?], native_out(ok)?))
 }
 /// The six projection buffers (K, V, Q, IndexK, IndexQ, Out) and the kinds of K, V, Q, Out.
 type PromptProjections<'a, 'ctx> = ([&'a DeviceBuffer<'ctx>; 6], [QsaMatrixKind; 4]);
@@ -143,28 +128,31 @@ fn prompt_guards<'c, 'ctx>(
     let origin = chunk.original_session()?.target_origin()?;
     Ok((context, entry, origin, prompt_identities(chunk, prior, layer, t)?))
 }
+/// The read lease, the shared workspace and the context a prompt selection runs on.
+type PromptSelectionOwners<'arena, 'loan, 'w, 'ctx> =
+    (OriginalDeviceGrRead<'arena, 'loan, 'ctx>, &'w mut NativeBatchWorkspace<'ctx>, &'w Context<'ctx>);
 /// The device selection over the prior's native index image with the layer's projection weights.
 fn prompt_select<'lease, 'arena, 'loan, 'ctx>(
     cache: &DenseWeightCache<'ctx>,
     entry: &QsaResident,
     prior: &QsaPrior,
     producer: &'lease mut OriginalQsaPromptDevice<'ctx>,
-    (read, workspace): (OriginalDeviceGrRead<'arena, 'loan, 'ctx>, &mut NativeBatchWorkspace<'ctx>),
+    (read, workspace, context): PromptSelectionOwners<'arena, 'loan, '_, 'ctx>,
 ) -> Result<OriginalQsaDeviceSelection<'lease, 'arena, 'loan, 'ctx>> {
     let first = prior.next_position();
-    check_prompt_shapes(entry)?;
-    let (projections, [kk, vk, qk, ok]) = prompt_projections(cache, entry)?;
+    check_prompt_shapes(entry, context)?;
+    let (projections, kinds) = prompt_projections(cache, entry)?;
+    let (kinds, out_kind) = prompt_kinds(kinds)?;
     let (pooled, tail, dead) = prior.native_index_image()?;
     let norms = cache.qsa_norms(entry)?;
     let start = u32::try_from(first).map_err(|_| Error::InvalidPosition)?;
-    let kinds = [native(kk)?, native(vk)?, native(qk)?, native(ok)?];
     let image = QsaIndexPrior { pooled: &pooled, tail: &tail, dead: &dead };
     producer
         .prepare(
             read,
             workspace,
             QsaChunkPrior { first_position: start, image },
-            OriginalQsaPromptWeights { projections, kinds, norms },
+            OriginalQsaPromptWeights { projections, kinds, out_kind, norms },
         )
         .map_err(device_error)
 }
@@ -183,7 +171,7 @@ pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx
     let PromptChunkOwners { binding, cache, chunk } = owners;
     let PromptSelectionDevices { producer, workspace } = devices;
     let (context, entry, origin, identities) = prompt_guards(binding, cache, chunk, (layer, prior), &read)?;
-    let selected = prompt_select(cache, entry, prior, producer, (read, workspace))?;
+    let selected = prompt_select(cache, entry, prior, producer, (read, workspace, context))?;
     chunk.validate_prompt_qsa_prior(layer, prior)?;
     cache.validate(binding)?;
     origin.validate(chunk.original_session()?)?;
@@ -244,7 +232,7 @@ impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan
         let Self { binding, origin, context, layer, prior, provider, identities, selected } = self;
         let snapshot = prior.native_snapshot(kv)?;
         let target = QsaKvAppendTarget { kv, stage, prior: snapshot };
-        let out = QsaNativeWeight { buffer: out, kind: native(kind)? };
+        let out = QsaNativeWeight { buffer: out, kind: native_out(kind)? };
         let (block, index, appended) = selected.complete(workspace, target, attention, out).map_err(device_error)?;
         let state =
             PromptDeviceQsaState { binding, origin, context, layer, prior, provider, identities, index, kv: appended };

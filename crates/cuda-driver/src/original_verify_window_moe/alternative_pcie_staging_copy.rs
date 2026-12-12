@@ -81,7 +81,7 @@ fn expert_entries_match_the_cu_source_and_the_original_format_lists() {
     assert_expert_entry_tables(iq);
     // the Original's per-type values-per-block (Fmt<T>::qk) used by native_expert_supported
     assert_expert_format_qk(iq);
-    assert_eq!((gu_qk(20), gu_qk(7), d_qk(16), d_qk(12), d_qk(0)), (0, 0, 0, 0, 0));
+    assert_eq!((gu_qk(20), gu_qk(7), d_qk(29), d_qk(12), d_qk(0)), (0, 0, 0, 0, 0));
 }
 
 #[test]

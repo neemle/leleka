@@ -28,7 +28,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let matrix = self.buffer(entry.key)?;
-        if matrix.len() != 52_428_800 {
+        let dims = self.context.dims();
+        if matrix.len() != dims.n * dims.hc_width() * 2 {
             return Err(Error::InvalidDimension);
         }
         Ok(matrix)
@@ -38,7 +39,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let matrix = self.buffer(entry.value)?;
-        if matrix.len() != 13_107_200 {
+        let dims = self.context.dims();
+        if matrix.len() != dims.n * dims.n * 2 {
             return Err(Error::InvalidDimension);
         }
         Ok(matrix)
@@ -53,7 +55,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) || !first.is_multiple_of(64) {
             return Err(Error::IdentityMismatch);
         }
-        if first >= 2560 {
+        if first >= self.context.dims().n {
             return Err(Error::InvalidDimension);
         }
         Err(Error::Unsupported(super::super::super::contract::Stage::Input))
@@ -113,17 +115,17 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn original_verify_gdn_weights(
         &self,
         binding: &ModelBinding,
-    ) -> Result<[OriginalVerifyGdnWeights<'ctx>; 36]> {
+    ) -> Result<Vec<OriginalVerifyGdnWeights<'ctx>>> {
         self.check(binding)?;
         let mut retained = Vec::new();
-        retained.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
+        retained.try_reserve_exact(binding.layer_count() as usize).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             if layer.kind() != BoundLayerKind::Gdn {
                 continue;
             }
             retained.push(self.original_verify_gdn_layer(binding, layer.index())?);
         }
-        retained.try_into().map_err(|_| Error::InvalidDimension)
+        Ok(retained)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn original_verify_gdn_layer(&self, binding: &ModelBinding, index: u32) -> Result<OriginalVerifyGdnWeights<'ctx>> {
@@ -136,16 +138,16 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let [conv, dt, a, norm] = self.handles(self.gdn_aux_slots(resident)?)?;
         Ok(OriginalVerifyGdnWeights { conv, alpha: self.handle(alpha)?, beta: self.handle(beta)?, dt, a, norm })
     }
-    /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
+    /// The QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
     /// indexer append re-normalizes each raw index key with exactly these cache allocations.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn original_verify_qsa_gamma(
         &self,
         binding: &ModelBinding,
-    ) -> Result<[DeviceRef<'ctx>; 12]> {
+    ) -> Result<Vec<DeviceRef<'ctx>>> {
         self.check(binding)?;
         let mut gamma = Vec::new();
-        gamma.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        gamma.try_reserve_exact(binding.dims().qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             if layer.kind() != BoundLayerKind::Qsa {
                 continue;
@@ -154,7 +156,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
             // norms: [q, k, index q, index k]
             gamma.push(self.handle(self.qsa_norm_slots(resident)?[3])?);
         }
-        gamma.try_into().map_err(|_| Error::InvalidDimension)
+        if gamma.len() != binding.dims().qsa_layers() {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(gamma)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn verify_gdn_projections(&self, binding: &ModelBinding, layer: u32) -> Result<OriginalVerifyGdnProjections<'ctx>> {
@@ -174,7 +179,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let resident = self.qsa(binding, layer)?;
         let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'ctx>> {
             let (slot, kind) = self.qsa_matrix_slot(resident, role)?;
-            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind)?, buffer: self.handle(slot)? })
+            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind, role)?, buffer: self.handle(slot)? })
         };
         Ok(OriginalVerifyQsaProjections {
             k: matrix(QsaMatrixRole::K)?,
@@ -183,7 +188,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             out: matrix(QsaMatrixRole::Out)?,
         })
     }
-    /// The native-format (GGUF block) MMVQ projection matrices of the 36 GDN and 12 QSA
+    /// The native-format (GGUF block) MMVQ projection matrices of the GDN and QSA
     /// layers for the literal Verifier window: shared handles to the cache's own allocations.
     /// A matrix the cache holds as BF16 has no native MMVQ owner and is refused.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -195,8 +200,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.check(binding)?;
         let mut gdn = Vec::new();
         let mut qsa = Vec::new();
-        gdn.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
-        qsa.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        gdn.try_reserve_exact(binding.dims().gdn_layers()).map_err(|_| Error::InputAllocation)?;
+        qsa.try_reserve_exact(binding.dims().qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             match layer.kind() {
                 BoundLayerKind::Gdn => gdn.push(self.verify_gdn_projections(binding, layer.index())?),
@@ -259,8 +264,13 @@ fn gdn_native_type(kind: GdnMatrixKind) -> Result<u32> {
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-fn qsa_native_type(kind: QsaMatrixKind) -> Result<u32> {
+fn qsa_native_type(kind: QsaMatrixKind, role: QsaMatrixRole) -> Result<u32> {
+    // the window reads a BF16 K or V matrix with the BF16 GEMV; no other BF16 projection has an owner
+    if kind == QsaMatrixKind::Bf16 && matches!(role, QsaMatrixRole::K | QsaMatrixRole::V) {
+        return Ok(30);
+    }
     match kind {
+        QsaMatrixKind::Q8_0 => Ok(8),
         QsaMatrixKind::Q4K => Ok(12),
         QsaMatrixKind::Q5K => Ok(13),
         QsaMatrixKind::Q6K => Ok(14),

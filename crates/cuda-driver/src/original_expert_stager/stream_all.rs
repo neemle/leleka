@@ -9,6 +9,8 @@ use super::{
 };
 use crate::{OriginalPromptRows, ffi::BufferHandle};
 const GPU_RING_MAX: usize = 512;
+/// Entries of the per-layer first-job table: one per layer of the largest compiled model, and one past the last.
+const LAYER_STARTS: usize = leleka_model_profile::MAX_LAYERS as usize + 1;
 #[derive(Clone, Copy)]
 pub struct OriginalStreamAllOptions {
     pub minimum_rows: usize,
@@ -60,7 +62,9 @@ pub struct OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
     compute: Option<OriginalGpuStream<'ctx>>,
     issuer: Arc<Issuer>,
     thread: Option<JoinHandle<()>>,
-    layer_start: [usize; 49],
+    layer_start: [usize; LAYER_STARTS],
+    /// Routed experts of every layer of the pass; the stream carries or finds each of them, in ascending order.
+    experts: usize,
     first: u8,
     end: u8,
     next_layer: u8,

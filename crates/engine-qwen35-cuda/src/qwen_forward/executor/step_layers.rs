@@ -58,7 +58,8 @@ fn reserve_moe_step(
 ) -> Result<()> {
     let context = txn.cuda_context()?;
     if dense_cache.map(|dense| dense.gdn_four_borrow(binding, context)).transpose()?.unwrap_or(false) {
-        cache.reserve_mmq_transient(binding, context, super::super::gdn::FOUR_BORROW_BYTES)?;
+        let retained = super::super::gdn::GdnShape::of(binding.dims()).four_borrow_bytes();
+        cache.reserve_mmq_transient(binding, context, retained)?;
     } else {
         cache.prepare_step(binding, txn.cuda_context()?)?;
     }

@@ -34,21 +34,14 @@ use crate::native_head::native_head_row_bytes;
 use crate::{Context, DeviceBuffer, DeviceRef, Error, NativeHeadDispatch, Result};
 
 // ------------------------------------------------------------------------------------------------
-// Geometry of the artifact (`fused_gr.cu` is compiled for exactly these)
+// Geometry of the artifact: `fused_gr.cu` is compiled once per model shape (`OriginalHcShape`)
 // ------------------------------------------------------------------------------------------------
-const N: usize = 2560;
 const HC: usize = 4;
-const LR: usize = 320;
-const D: usize = N * HC;
 const MAX_T: usize = 8;
-const LAYERS: usize = 48;
-const DOWN_BLOCKS: u32 = (LR / 8) as u32 + 1;
-const UP_BLOCKS: u32 = (N / 16) as u32;
 const THREADS: u32 = 256;
 const EPS: f32 = 1e-6;
 /// `1.0f / float(hc)`: the scale of `native_gr_down_silu`, `native_gr_pre_gated`, `native_gr_post`.
 const QUARTER: f32 = 0.25;
-const STAGED_TILE: u32 = 1280;
 
 /// Words of `FusedGrArgs` (112 bytes) and of `GrMulti` (912 bytes).
 const ARGS_WORDS: usize = 14;
@@ -56,11 +49,6 @@ const MULTI_WORDS: usize = ARGS_WORDS * MAX_T + 2;
 const XN_WORD: usize = ARGS_WORDS * MAX_T;
 const T_WORD: usize = XN_WORD + 1;
 
-/// Bytes of the hc weights of one half (`hc_attn_*` / `hc_ffn_*`) and of the final mixer.
-pub const HC_NORM_BYTES: usize = D * 4;
-pub const HC_DOWN_BYTES: usize = LR * D * 2;
-pub const HC_UP_BYTES: usize = D * LR * 2;
-pub const HC_INJECT_BYTES: usize = HC * D * 2;
 
 // ------------------------------------------------------------------------------------------------
 // Sealed assets
@@ -147,11 +135,13 @@ pub(crate) struct GrDeviceAttributes {
 /// The hc-read decisions: `fused_gr_variant()` plus the result of `down_chunk` on this card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GrConfig {
+    /// The model shape the kernels of this window were compiled for.
+    pub shape: OriginalHcShape,
     pub variant: GrVariant,
     /// `gr_set_native_mmvf` (`--native`, the mode17 setting). The final write and the head mix
     /// follow it; a non-native Original is refused (fail closed).
     pub native_mmvf: bool,
-    /// The plain down kernel's TILEV: 1280 on sm_75, 2560 elsewhere.
+    /// The plain down kernel's TILEV: half a stream on sm_75, a stream elsewhere.
     pub tile: u32,
     /// Tokens one plain down launch may carry (`down_chunk(false)`).
     pub chunk_plain: usize,
@@ -227,27 +217,12 @@ pub(crate) struct PleAddrs {
     pub norm_query: u64,
     pub norm_conv: u64,
     pub conv1d: u64,
-    /// `ss.ple.scratch`: the `ple_block` workspace (first `PLE_SCRATCH_BYTES` are used).
+    /// `ss.ple.scratch`: the `ple_block` workspace (first `ple_scratch_bytes` are used).
     pub scratch: u64,
-    /// `ss.ple.hist`: 9 rows x 10240 floats, row-fastest.
+    /// `ss.ple.hist`: 9 rows x `hc * n_embd` floats, row-fastest.
     pub history: u64,
 }
 
-/// `5 * hc_dim + n_embd + hc` floats of `ple_block`'s workspace; the Q8 / bf16 images behind it
-/// are not used by the native path.
-pub const PLE_SCRATCH_BYTES: usize = (5 * D + N + HC) * 4;
-pub const PLE_HISTORY_BYTES: usize = 9 * D * 4;
-pub const PLE_VALUE_BYTES: usize = N * N * 2;
-pub const PLE_KEY_BF16_BYTES: usize = D * N * 2;
-pub const PLE_NORM_BYTES: usize = D * 4;
-pub const PLE_CONV_BYTES: usize = 4 * D * 2;
-const SCRATCH_KEY: u64 = 0;
-const SCRATCH_QUERY: u64 = (D * 4) as u64;
-const SCRATCH_NORM: u64 = 2 * (D * 4) as u64;
-const SCRATCH_GATED: u64 = 3 * (D * 4) as u64;
-const SCRATCH_CONV: u64 = 4 * (D * 4) as u64;
-const SCRATCH_VALUE: u64 = 5 * (D * 4) as u64;
-const SCRATCH_GATE: u64 = SCRATCH_VALUE + (N * 4) as u64;
 
 // ------------------------------------------------------------------------------------------------
 // hc_read: fused_gr_read_multi
@@ -298,7 +273,7 @@ pub struct HcOutputBuffers<'ctx> {
     pub up: DeviceRef<'ctx>,
 }
 pub enum PleKeyBuffer<'ctx> {
-    /// BF16 `[hc_dim][n_embd]` (`PLE_KEY_BF16_BYTES`).
+    /// BF16 `[hc_dim][n_embd]` (`ple_key_bf16_bytes`).
     Bf16(DeviceRef<'ctx>),
     /// A native GGUF key of ggml type `ty` (42, 18, 23, 8): `hc_dim` rows of `n_embd`.
     Native { ty: u32, data: DeviceRef<'ctx> },
@@ -312,15 +287,16 @@ pub struct PleBuffers<'ctx> {
     pub norm_query: DeviceRef<'ctx>,
     pub norm_conv: DeviceRef<'ctx>,
     pub conv1d: DeviceRef<'ctx>,
-    /// At least `PLE_SCRATCH_BYTES` (`ss.ple.scratch`).
+    /// At least `ple_scratch_bytes` (`ss.ple.scratch`).
     pub scratch: DeviceRef<'ctx>,
     pub history: DeviceRef<'ctx>,
 }
 
-/// The weights of the GR family for the 48 layers, the final mixer and (optionally) the PLE block,
+/// The weights of the GR family for all layers, the final mixer and (optionally) the PLE block,
 /// validated for context and exact byte sizes.
 pub struct OriginalVerifyGrBinding<'ctx> {
     context: &'ctx Context<'ctx>,
+    shape: OriginalHcShape,
     layers: Vec<HcLayerBuffers<'ctx>>,
     output: HcOutputBuffers<'ctx>,
     ple: Option<PleBuffers<'ctx>>,
@@ -330,6 +306,8 @@ pub struct OriginalVerifyGrBinding<'ctx> {
 #[path = "../original_verify_window_gr/tests.rs"]
 mod tests;
 
+mod hc_shape;
+pub use hc_shape::OriginalHcShape;
 mod assets;
 pub(crate) use assets::assets;
 use assets::check_geometry;

@@ -1,6 +1,8 @@
 //! Grouped projection of OriginalMmqLayer: plans the gate/up and down launches (kernels, stream-k grid, fixup),
 //! builds their arguments, runs the group (projection, SwiGLU, hidden quantize) and arbitrates finite status.
 
+use crate::mmq::resident::original_group::GroupWidths;
+
 use super::{
     BOUNDS, D, Error, FiniteScan, GU, H, HQ, IDENTITY, Layout, MmqFormat, OriginalGroupBank, OriginalMmqLayer,
     OriginalMmqOutput, ProjectSlots, ProjectSpec, QuantizeSlots, QueuedCommand, Result, STATUS, TMP, WD, WG, WIDTHS,
@@ -39,10 +41,13 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let h = self.project_handles(&plan, (weights, packed, out), (down, width))?;
         let cmds = Self::project_commands(&plan, &h, width)?;
         if down {
-            let scan = FiniteScan { source: h.out, amount: plan.nr as usize * 2560, q8: false, label: "Down" };
+            let amount = GroupWidths::active().hidden() as usize * plan.nr as usize;
+            let scan = FiniteScan { source: h.out, amount, q8: false, label: "Down" };
             return self.finite(cmds, scan);
         }
-        let source = self.handle(out, self.bounds[self.next] as usize * 1280 * 4, plan.nr as usize * 1280 * 4, 4)?;
+        let w = GroupWidths::active();
+        let (start, count) = (self.bounds[self.next] as usize, plan.nr as usize);
+        let source = self.handle(out, w.gate_up_bytes(start), w.gate_up_bytes(count), 4)?;
         self.finish_gate_up(b, cmds, source, plan.nr)
     }
     pub(crate) fn project_plan(
@@ -54,7 +59,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<ProjectPlan> {
         let experts = self.staged as u32;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
-        let rows = if down { 2560 } else { 1280 };
+        let rows = if down { GroupWidths::active().hidden() } else { GroupWidths::active().gate_up() };
         let tokens = if down { nr } else { self.total };
         let layout = layout(format, rows, tokens, width)?;
         let (function, fixup) = Self::project_kernels(b, format, width)?;
@@ -160,8 +165,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         cmds.push(self.workspace.zero_command(STATUS, 4)?);
         cmds.push(QueuedCommand::OriginalHelper(
             b.gu_finite.ok_or(Error::ContextPoisoned)?,
-            nr * 1280,
-            ffi::MmqResidentArguments::finite(source, status, 0, nr * 1280, 0),
+            nr * GroupWidths::active().gate_up(),
+            ffi::MmqResidentArguments::finite(source, status, 0, nr * GroupWidths::active().gate_up(), 0),
         ));
         match self.workspace.run_queued(cmds, Some(status))? {
             0 => Ok(()),
@@ -234,16 +239,17 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ProjectSlots { weights: WG, packed: XQ, out: GU },
         )?;
         let b = self.bank()?;
-        let gu = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
-        let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
+        let w = GroupWidths::active();
+        let gu = self.handle(GU, w.gate_up_bytes(self.bounds[self.next] as usize), w.gate_up_bytes(nr as usize), 4)?;
+        let h = self.handle(H, 0, w.ff_bytes(nr as usize), 4)?;
         let mut cmds = commands()?;
         cmds.push(QueuedCommand::OriginalSwiglu(
             b.swiglu.ok_or(Error::ContextPoisoned)?,
             nr,
             ffi::MmqOriginalSwigluArguments::new(gu, h, nr),
         ));
-        self.finite(cmds, FiniteScan { source: h, amount: nr as usize * 640, q8: false, label: "SwiGLU" })?;
-        self.quantize(QuantizeSlots { input: H, packed: HQ, ids: None }, nr, 640)
+        self.finite(cmds, FiniteScan { source: h, amount: w.ff() as usize * nr as usize, q8: false, label: "SwiGLU" })?;
+        self.quantize(QuantizeSlots { input: H, packed: HQ, ids: None }, nr, w.ff())
     }
     pub fn finish_group(&mut self) -> Result<()> {
         if !self.completed || self.staged != (self.counts.len() - self.next).min(16) || self.staged == 0 {

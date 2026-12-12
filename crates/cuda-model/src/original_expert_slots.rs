@@ -107,6 +107,10 @@ impl OriginalExpertSlots {
         let q = self.slots / self.n_layers;
         (layer * q, if layer == self.n_layers - 1 { self.slots } else { (layer + 1) * q })
     }
+    /// Every (layer, expert) of the table was admitted to a slot: the whole routed set is placed in the cache.
+    pub fn admits_every_expert(&self) -> bool {
+        self.residency.iter().all(|&slot| slot >= 0)
+    }
     pub fn slot_of(&self, layer: usize, expert: usize) -> i32 {
         if layer >= self.n_layers || expert >= self.n_expert {
             return -1;
@@ -247,5 +251,21 @@ impl OriginalExpertSlots {
         let first = self.slots - slots;
         let (offset, _) = self.slot_span(first)?;
         Ok((offset, self.bytes() - offset))
+    }
+}
+
+#[cfg(test)]
+mod admits_every_expert_tests {
+    use super::OriginalExpertSlots;
+
+    #[test]
+    fn the_table_admits_every_expert_only_once_the_last_pair_has_a_slot() {
+        let mut table = OriginalExpertSlots::uniform(5, 2, 2, 64).unwrap();
+        for (layer, expert) in [(0, 0), (0, 1), (1, 1)] {
+            assert!(table.admit(layer, expert) >= 0);
+            assert!(!table.admits_every_expert(), "({layer}, {expert}) leaves a pair without a slot");
+        }
+        assert!(table.admit(1, 0) >= 0);
+        assert!(table.admits_every_expert());
     }
 }

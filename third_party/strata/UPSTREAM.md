@@ -33,6 +33,22 @@ All of these are byte-identical to upstream at the pin (`.gitattributes` keeps t
 
 `control-plane/tests/mcp_hub/mcp_fake_server.py` is the upstream `serve/mcp_fake_server.py`, kept next to the test that runs it.
 
+## Qwen4 files (not from the pin)
+
+The pin has no Qwen4 support. These files were added for it (STRA-409) and do not move the pin.
+
+| File | Origin | Read by |
+| --- | --- | --- |
+| `serve/qwen4/chat_template.jinja` | the `tokenizer.chat_template` value in the header of `Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf` (repository `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`), unchanged, LF line endings | `leleka-gateway-text` (`prompt/qwen4.rs`) with `include_str!` |
+| `tests/data/qwen4/golden.json` | upstream `terminal/tests/data/qwen4/golden.json` at `3c18849d1ec6a9d737c05a691b0f339f502da6e5`, byte-identical: prompts and token ids made upstream with the reference encoder | tests of `leleka-tokenizer`, `leleka-gateway-text`, `leleka-gateway-domain` |
+| `tests/data/qwen4/LICENSE-Apache-2.0.txt` | upstream `terminal/tests/data/qwen4/LICENSE-Apache-2.0.txt` at the same commit | licence text for the two files above |
+
+The template is the same text as upstream's `terminal/tests/data/qwen4/chat_template.jinja` at that commit apart from line
+endings; the model header declares `general.license` `apache-2.0`. `leleka-gateway-text` turns the Hugging Face
+`generation` / `endgeneration` tags into comments when it loads the template; they mark training spans and print nothing.
+`crates/tokenizer/tests/fixtures/qwen4_vocab_subset.json` is the part of the vocabulary and merges of the same header that
+the golden prompts and round-trip texts can reach.
+
 ## Local patches that the removed tree carried
 
 The tree at `engine/strata/` was upstream `41cf05a0` plus 25 locally patched files (21 modified, 4 new), all default-off or build-profile only:

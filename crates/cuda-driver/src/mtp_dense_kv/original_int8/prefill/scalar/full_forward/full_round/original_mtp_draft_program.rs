@@ -135,9 +135,10 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
     /// The mapped window destination of the residual copy; both ends 16-byte aligned and disjoint.
     fn stage_round_dest(&self, source: u64) -> Result<u64> {
         let o = &self.program.tail;
-        let dest = o.mapped_address(o.mapped_window_offset(), self.rows * 40960)?;
+        let bytes = self.rows * o.shape.hc_width() * 4;
+        let dest = o.mapped_address(o.mapped_window_offset(), bytes)?;
         // Admission precedes every mutation. Prior source retained until actual drain.
-        if source % 16 != 0 || dest % 16 != 0 || overlap(source, self.rows * 40960, dest, self.rows * 40960)? {
+        if source % 16 != 0 || dest % 16 != 0 || overlap(source, bytes, dest, bytes)? {
             return Err(Error::InvalidSize);
         }
         Ok(dest)
@@ -172,7 +173,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
             self.program.context.poison();
             self.program.context.retain_driver();
         })?;
-        let op = o.modules[13].copy(dest, source, self.rows * 40960, stream);
+        let op = o.modules[13].copy(dest, source, self.rows * o.shape.hc_width() * 4, stream);
         let pop = g.finish();
         if op.is_err() || pop.is_err() {
             o.failed.set(true);

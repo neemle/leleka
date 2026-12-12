@@ -184,12 +184,13 @@ impl MmqFixupArguments {
 impl MmqOriginalSwigluArguments {
     pub(crate) fn new(gu: BufferHandle, hidden: BufferHandle, rows: u32) -> Self {
         let owner = Owned::new();
-        // SAFETY: literal Original split-GU float kernel, fixed n_ff640 and
+        let ff = i64::from(crate::mmq::resident::original_group::GroupWidths::active().ff());
+        // SAFETY: Original split-GU float kernel, n_ff of the active kernel set and
         // interleaved=false, stable pointer/pointer/i64/i64/bool ABI.
         unsafe {
             let s = &mut *owner.0.as_ptr();
             s.addresses[..2].copy_from_slice(&[gu.0, hidden.0]);
-            s.wide[..2].copy_from_slice(&[i64::from(rows), 640]);
+            s.wide[..2].copy_from_slice(&[i64::from(rows), ff]);
             s.integers[0] = 0;
             s.parameters[0] = (&raw mut s.addresses[0]).cast();
             s.parameters[1] = (&raw mut s.addresses[1]).cast();
@@ -199,7 +200,40 @@ impl MmqOriginalSwigluArguments {
         }
         Self(owner)
     }
+    /// The x extent of the launch grid of `rows` rows: one thread per feed-forward value, 256 a block.
+    pub(crate) fn grid_x(rows: u32) -> u32 {
+        rows.saturating_mul(crate::mmq::resident::original_group::GroupWidths::active().ff()).div_ceil(256)
+    }
     pub(crate) fn parameters(&mut self) -> *mut *mut c_void {
         self.0.parameters()
+    }
+}
+
+#[cfg(test)]
+mod swiglu_width_tests {
+    use super::*;
+    use crate::{FLASH_NEXT, QWEN4_35B};
+
+    /// The `n_ff` the SwiGLU kernel is given and the grid it is launched with, under one kernel set.
+    fn width_and_grid(set: &'static leleka_model_profile::KernelSet, rows: u32) -> (i64, u32) {
+        crate::arch_ptx::with_thread_kernel_set(set, || {
+            let args = MmqOriginalSwigluArguments::new(BufferHandle(4096), BufferHandle(8192), rows);
+            // SAFETY: the owner was just built by `new`, nothing else holds it.
+            let (n_ff, row_count) = unsafe { ((*args.0.0.as_ptr()).wide[1], (*args.0.0.as_ptr()).wide[0]) };
+            assert_eq!(row_count, i64::from(rows));
+            (n_ff, MmqOriginalSwigluArguments::grid_x(rows))
+        })
+    }
+
+    #[test]
+    fn flash_next_keeps_640() {
+        assert_eq!(width_and_grid(&FLASH_NEXT, 100), (640, 250));
+    }
+
+    #[test]
+    fn qwen4_uses_512_and_the_grid_follows() {
+        // 512 is what the old literal 640 got wrong: Gate/Up rows are 2 * 512 apart, not 2 * 640
+        assert_eq!(width_and_grid(&QWEN4_35B, 100), (512, 200));
+        assert_eq!(width_and_grid(&QWEN4_35B, 1), (512, 2));
     }
 }

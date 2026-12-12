@@ -2,9 +2,9 @@
 //! GGUF weight formats, the stage table (slot, elements, bytes), status decoding, step order and role bindings.
 
 use super::{
-    Bindings, C, DEQUANT_PTX_LEN, DEQUANT_PTX_SHA256, Error, F16, F32, Functions, GdnBatchStage, GdnNativeFormat,
-    GdnStream, HISTORY_WORDS, HV, Kernel, N, PREFILL_PTX_LEN, PREFILL_PTX_SHA256, ROLES, Result, Role, SLOTS, STAGES,
-    STATE_WORDS, STATUS_BYTES, Step, ZV, ffi,
+    Bindings, DEQUANT_PTX_LEN, DEQUANT_PTX_SHA256, Error, F16, F32, Functions, GdnBatchStage, GdnNativeFormat,
+    GdnStream, GdnWidths, Kernel, PREFILL_PTX_LEN, PREFILL_PTX_SHA256, ROLES, Result, Role, SLOTS, STAGES,
+    STATUS_BYTES, Step, ffi,
 };
 
 pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32], what: &'static str) -> Result<&'static [u8]> {
@@ -144,14 +144,18 @@ impl GdnBatchStage {
     }
     /// Number of scanned elements of the whole buffer for `tokens` rows.
     pub const fn elements(self, tokens: usize) -> usize {
+        self.elements_of(tokens, GdnWidths::of(crate::FLASH_NEXT.geometry.dims()))
+    }
+    /// Number of scanned elements of the whole buffer for `tokens` rows of the model with widths `w`.
+    pub(super) const fn elements_of(self, tokens: usize, w: GdnWidths) -> usize {
         match self {
-            Self::MixedH | Self::Bo => tokens * N,
-            Self::Qkv | Self::ConvH | Self::Qk => tokens * C,
-            Self::Z | Self::Readout | Self::Y | Self::Y16 => tokens * ZV,
-            Self::Ab => tokens * 2 * HV,
-            Self::Gate | Self::Beta => tokens * HV,
-            Self::NextHistory => HISTORY_WORDS,
-            Self::NextState => STATE_WORDS,
+            Self::MixedH | Self::Bo => tokens * w.n,
+            Self::Qkv | Self::ConvH | Self::Qk => tokens * w.conv,
+            Self::Z | Self::Readout | Self::Y | Self::Y16 => tokens * w.value,
+            Self::Ab => tokens * w.ab_width(),
+            Self::Gate | Self::Beta => tokens * w.heads,
+            Self::NextHistory => w.history_words(),
+            Self::NextState => w.state_words(),
             // Written by the kernel; never scanned as a buffer.
             Self::StateSteps => 0,
         }

@@ -15,7 +15,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The column is the next causal row of `layer` inside the active phase.
     fn check_attention_column(&self, index: usize, layer: LayerId, (first, end): (usize, usize)) -> Result<()> {
         if layer.get() != self.next_layer
-            || layer.get() >= 48
+            || layer.get() >= self.session.binding.layers()
             || self.next_row != first
             || index < first
             || index >= end

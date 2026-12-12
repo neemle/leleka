@@ -1,11 +1,15 @@
-//! Capture of the QSA index appends of a verifier window (row by row, or fused over the twelve layers for the commit)
+//! Capture of the QSA index appends of a verifier window (row by row, or fused over all layers for the commit)
 //! and the host-side publish of mapped K/V prefixes from the append receipts.
 
 use super::original_verify_qsa_journal::{check_armed_window, image_addresses};
 use super::{
     Arg, Command, Error, NativeBatchWorkspace, OriginalCapture, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
-    OriginalQsaResidentIndex, OriginalVerifyBank, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal, Result, whole,
+    OriginalQsaResidentIndex, OriginalVerifyBank, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal,
+    POSITION_ROW_BYTES, Result, whole,
 };
+
+/// QSA layers of the sealed `draft_commit_qsa.ptx` (`QSA_LAYERS` of `draft_commit_qsa.cu`): the shape of Flash-Next.
+const FUSED_COMMIT_LAYERS: usize = leleka_model_profile::FLASH_NEXT.geometry.dims().qsa_layers();
 
 impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// EXACT Original commit: restore prewindow tail, append all maxT raw rows
@@ -17,7 +21,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         layer: usize,
     ) -> Result<()> {
         self.validate_context(journal.context())?;
-        if layer >= 12 {
+        if layer >= self.layers() {
             return Err(Error::InvalidQwenShape);
         }
         let i = self.index(layer)?;
@@ -39,17 +43,17 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         drop(i);
         self.capture_append(journal, capture, LayerRows { layer, rows: 0..t }, true)
     }
-    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the twelve layers' `capture_commit_layer` (tail restore + all
+    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): every layer's `capture_commit_layer` (tail restore + all
     /// `max_t` row appends) in ONE launch (`draft_commit_qsa_layers`, one block per layer, rows in order). Only the
     /// analytic RoPE variant (`verify_qsa_append_analytic`) is fused: with retained angle tables it returns `Ok(false)`
-    /// and records nothing.
+    /// and records nothing. So does a model whose QSA layer count is not the one the sealed kernel was compiled for.
     pub(crate) fn capture_commit_fused(
         &self,
         journal: &OriginalVerifyGdnJournal<'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
     ) -> Result<bool> {
         self.validate_context(journal.context())?;
-        if self.rope.angles.is_some() {
+        if !self.fused_commit_applies() {
             return Ok(false);
         }
         let t = journal.geometry().max_t;
@@ -57,40 +61,43 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let layers = self.fused_layers()?;
-        let io = fused_io(journal, t)?;
+        let io = fused_io(journal, t, self.layers())?;
         let words = self.fused_words(&layers, io, (t, journal.geometry().max_cells))?;
         journal.submit_launches(
             capture,
             vec![crate::original_verify::kernels::Launch::new(
                 &crate::original_verify::draft::DRAFT_COMMIT_QSA,
                 crate::original_verify::draft::E_QSA,
-                crate::original_verify::kernels::LaunchExtent::new([12, 1, 1], [128, 4, 1], 0),
+                crate::original_verify::kernels::LaunchExtent::new([self.layers() as u32, 1, 1], [128, 4, 1], 0),
                 vec![crate::original_verify::kernels::A::Words(words)],
             )?],
         )?;
         Ok(true)
     }
+    /// Whether the sealed fused commit kernel fits this journal: the analytic RoPE variant, the compiled layer count.
+    fn fused_commit_applies(&self) -> bool {
+        self.rope.angles.is_none() && self.layers() == FUSED_COMMIT_LAYERS
+    }
     /// Per layer: the tail, `dead`, pooled-key and block-position addresses of its index image, and its norm weight.
-    fn fused_layers(&self) -> Result<[[u64; 12]; 5]> {
-        let mut layers = [[0u64; 12]; 5];
-        for layer in 0..12 {
+    fn fused_layers(&self) -> Result<[Vec<u64>; 5]> {
+        let mut layers: [Vec<u64>; 5] = std::array::from_fn(|_| Vec::with_capacity(self.layers()));
+        for layer in 0..self.layers() {
             let i = self.index(layer)?;
             let [tail, dead, pooled, block_pos] = image_addresses(&i)?;
-            layers[0][layer] = tail;
-            layers[1][layer] = dead;
-            layers[2][layer] = pooled;
-            layers[3][layer] = block_pos;
-            layers[4][layer] = whole(self.context, &self.gamma[layer], 512)?;
+            let gamma = whole(self.context, &self.gamma[layer], 512)?;
+            for (table, address) in layers.iter_mut().zip([tail, dead, pooled, block_pos, gamma]) {
+                table.push(address);
+            }
         }
         Ok(layers)
     }
     /// The launch words: the layer tables, the journal addresses, the positions, the sizes and the packed RoPE
     /// constants.
-    fn fused_words(&self, layers: &[[u64; 12]; 5], io: [u64; 3], (t, max_cells): (usize, usize)) -> Result<Vec<u64>> {
+    fn fused_words(&self, layers: &[Vec<u64>; 5], io: [u64; 3], (t, max_cells): (usize, usize)) -> Result<Vec<u64>> {
         let r = &self.rope;
         let positions = self.positions_address()?;
         let pack = |a: f32, b: f32| (a.to_bits() as u64) | ((b.to_bits() as u64) << 32);
-        let mut words: Vec<u64> = Vec::with_capacity(5 * 12 + 7 + 4);
+        let mut words: Vec<u64> = Vec::with_capacity(5 * self.layers() + 7 + 4);
         for v in layers {
             words.extend_from_slice(v)
         }
@@ -109,7 +116,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             .rope
             .positions
             .as_ref()
-            .map(|b| whole(self.context, b, self.context.serving_geometry().cells() * 12))
+            .map(|b| whole(self.context, b, self.context.serving_geometry().cells() * POSITION_ROW_BYTES))
             .transpose()?
             .unwrap_or(0))
     }
@@ -135,7 +142,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         let LayerRows { layer, rows: std::ops::Range { start: begin, end } } = target;
         self.validate_context(journal.context())?;
         let t = journal.geometry().max_t;
-        if layer >= 12 || begin >= end || end > t {
+        if layer >= self.layers() || begin >= end || end > t {
             return Err(Error::InvalidQwenShape);
         }
         let i = self.index(layer)?;
@@ -223,7 +230,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         &self,
         bank: &OriginalVerifyBank<'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
-        appended: [OriginalQsaMappedAppend; 12],
+        appended: Vec<OriginalQsaMappedAppend>,
     ) -> Result<()> {
         self.validate_context(self.context)?;
         workspace.validate_context(self.context)?;
@@ -242,12 +249,15 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     fn check_appended(
         &self,
         bank: &OriginalVerifyBank<'ctx>,
-        appended: &[OriginalQsaMappedAppend; 12],
+        appended: &[OriginalQsaMappedAppend],
     ) -> Result<usize> {
         let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let staged = bank.staged_window()?;
         let keep = bank.staged_keep()?;
         check_armed_window(&live, staged, keep)?;
+        if appended.len() != self.layers() {
+            return Err(Error::InvalidQwenShape);
+        }
         for (layer, a) in appended.iter().enumerate() {
             Self::check_receipt(&*self.kv(layer)?, a, (staged.1, staged.2))?;
         }
@@ -270,12 +280,14 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
 }
 /// The journal addresses of the fused commit: the raw index rows, the tail snapshots and the commit table. Their
 /// layer and row strides are affine, so the far ends are checked against the first.
-fn fused_io(journal: &OriginalVerifyGdnJournal<'_>, t: usize) -> Result<[u64; 3]> {
+fn fused_io(journal: &OriginalVerifyGdnJournal<'_>, t: usize, layers: usize) -> Result<[u64; 3]> {
     let raw = journal.address("idx_raw_L", 0, 512)?;
     let snap = journal.address("tail_snap", 0, 1536)?;
     let commit = journal.address("commit", 0, (t + 2) * 4)?;
-    if journal.address("idx_raw_L", (11 * t + t - 1) * 512, 512)? != raw + ((11 * t + t - 1) * 512) as u64
-        || journal.address("tail_snap", 11 * 1536, 1536)? != snap + (11 * 1536) as u64
+    let last_row = ((layers - 1) * t + t - 1) * 512;
+    let last_snap = (layers - 1) * 1536;
+    if journal.address("idx_raw_L", last_row, 512)? != raw + last_row as u64
+        || journal.address("tail_snap", last_snap, 1536)? != snap + last_snap as u64
         || journal.address("commit", (2 + t - 1) * 4, 4)? != commit + ((2 + t - 1) * 4) as u64
     {
         return Err(Error::InvalidQwenShape);

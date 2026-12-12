@@ -10,13 +10,15 @@ use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
 use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
-    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, MemoryServices, PlanInput, Space,
+    CacheWish, Entry, Governor, GovernorConfig, HostFacts, KarForm, MemoryServices, PlanInput, Space,
     VramFacts, When,
 };
 use leleka_memory_os::{HostProc, real_governor};
 
 mod page_cache;
 pub(crate) use page_cache::drop_file_cache;
+mod fixed_items;
+use fixed_items::fixed_items;
 
 /// Bytes of a conversation checkpoint (the GDN/PLE images, the draft ring and the index tails): 118 MB measured by the
 /// conversation-cache work, used to size `--prompt-cache` against the budget.
@@ -39,6 +41,8 @@ pub(crate) const OTHER_FIXED_ESTIMATE: u64 = 2560 << 20;
 pub(crate) struct StartArgs {
     pub geometry: leleka_context::geometry::QsaGeometry,
     pub kv_resident: usize,
+    /// Sparse attention layers of the served model: each streams its own K/V.
+    pub qsa_layers: usize,
     pub gpu_budget_bytes: u64,
     /// `None`: no inherited archive (the Original path refuses that elsewhere).
     pub kar_file_backed: Option<bool>,
@@ -88,48 +92,6 @@ fn mapped_reserve(g: &Governor, args: &StartArgs, settings: &Settings) -> u64 {
         || mapped_working_set(total, RESIDENT_BANK_BYTES),
         |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
     )
-}
-
-/// The expert bank's line of the fixed footprint; `reserve` is the mapped working set of `mapped_reserve`.
-fn bank_item(args: &StartArgs, reserve: u64) -> FixedItem {
-    if args.expert_source_mapped {
-        FixedItem::new(
-            "expert_bank_working_set",
-            reserve,
-            Space::HostMapped,
-            "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched",
-        )
-    } else {
-        FixedItem::new(
-            "expert_bank_resident",
-            RESIDENT_BANK_BYTES,
-            Space::HostPinned,
-            "routed experts of shard 0 as a RAM copy (--expert-source resident)",
-        )
-    }
-}
-
-/// The fixed host footprint the plan must fit.
-fn fixed_items(args: &StartArgs, reserve: u64) -> Vec<FixedItem> {
-    let footprint = args.geometry.kv_stream_footprint(args.kv_resident).ok();
-    let mut fixed = Vec::new();
-    if let Some(f) = footprint {
-        fixed.push(FixedItem::new(
-            "kv_host_pinned",
-            f.pinned_host_bytes as u64,
-            Space::HostPinned,
-            &format!("12 QSA layers x {} cells x 1056 B (the pinned host image of the whole serving context)", f.cells),
-        ));
-    }
-    fixed.push(bank_item(args, reserve));
-    fixed.push(FixedItem::new(
-        "rings_staging_pool_checkpoints",
-        if args.expert_source_mapped { OTHER_FIXED_ESTIMATE } else { OTHER_FIXED_ESTIMATE_RESIDENT },
-        Space::HostPinned,
-        "dense weights host side, native head, MoE arena, MTP pins, CPU pool, empty-prompt checkpoints (measured, \
-         spec node memory-safety.md section 3)",
-    ));
-    fixed
 }
 
 fn kar_form(args: &StartArgs) -> KarForm {

@@ -4,7 +4,7 @@
 use super::super::routed_source_descriptor::{check_matrix_tensor, selected_expert, validate_rows_finite};
 use super::{
     E, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,
-    MoeMatrixRole, MoeRows, MoeWeightDescriptor, N, TensorRole, validate_range,
+    MoeMatrixRole, MoeRows, MoeWeightDescriptor, TensorRole, validate_range,
 };
 use leleka_model_format::qwen4exp::{Qwen4ExpArtifact, RowRange};
 
@@ -64,6 +64,28 @@ fn stream_block(
     Ok(())
 }
 
+/// The shared gate scalar row of `n` values as BF16 words: streamed from the rank-one row-zero provider, which
+/// retains the original indexed owner, and narrowed exactly when the file holds F32.
+fn stream_gate_scalar(artifact: &mut Qwen4ExpArtifact, role: TensorRole, n: usize) -> InputResult<Vec<u8>> {
+    let f32_file = artifact.tensor(role).map_err(|_| E::Geometry)?.kind() == 0;
+    let file_bytes = if f32_file { n * 4 } else { n * 2 };
+    let mut scalar = Vec::new();
+    scalar.try_reserve_exact(file_bytes).map_err(|_| E::Allocation)?;
+    artifact
+        .stream_row(role, 0, |chunk| {
+            if scalar.len().checked_add(chunk.len()).is_none_or(|v| v > file_bytes) {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            scalar.extend_from_slice(chunk);
+            Ok(())
+        })
+        .map_err(|_| E::Read)?;
+    if scalar.len() != file_bytes {
+        return Err(E::Read);
+    }
+    if f32_file { super::super::super::moe_route::narrow_exactly(&scalar) } else { Ok(scalar) }
+}
+
 impl ModelBinding {
     pub(crate) fn moe_shared_scalar_descriptor(&self, weights: &MoeExpertWeights) -> InputResult<MoeWeightDescriptor> {
         if !weights.matches(&self.identity(), weights.layer) {
@@ -73,48 +95,34 @@ impl ModelBinding {
             layer: u8::try_from(weights.layer).map_err(|_| E::Range)?,
             role: LayerRole::FfnGateInpShared,
         };
+        let shape = self.routed_shape();
+        let n = shape.n;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
-        if tensor.shard() != 0
-            || tensor.kind() != 30
-            || tensor.dimensions() != [N as u64]
-            || tensor.byte_length() != (N * 2) as u64
-        {
+        shape.gate_scalar_file_bytes(tensor.kind(), tensor.dimensions(), tensor.byte_length()).ok_or(E::Geometry)?;
+        if tensor.shard() != 0 {
             return Err(E::Geometry);
         }
         artifact.validate_tensor_source(role).map_err(|_| E::Read)?;
+        // An F32 scalar is delivered as the BF16 it equals, so the descriptor always names the BF16 form.
         Ok(MoeWeightDescriptor {
             layer: weights.layer,
             expert: None,
             role: 3,
             raw_kind: 30,
-            columns: N,
+            columns: n,
             rows: 1,
-            bytes: N * 2,
+            bytes: n * 2,
         })
     }
     pub(crate) fn moe_shared_scalar(&self, weights: &MoeExpertWeights) -> InputResult<Box<[u8]>> {
-        self.moe_shared_scalar_descriptor(weights)?;
+        let n = self.moe_shared_scalar_descriptor(weights)?.columns;
         let role = TensorRole::Layer {
             layer: u8::try_from(weights.layer).map_err(|_| E::Range)?,
             role: LayerRole::FfnGateInpShared,
         };
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        // The rank-one row-zero provider retains the original indexed owner.
-        let mut scalar = Vec::new();
-        scalar.try_reserve_exact(N * 2).map_err(|_| E::Allocation)?;
-        artifact
-            .stream_row(role, 0, |chunk| {
-                if scalar.len().checked_add(chunk.len()).is_none_or(|v| v > N * 2) {
-                    return Err(std::io::ErrorKind::InvalidData.into());
-                }
-                scalar.extend_from_slice(chunk);
-                Ok(())
-            })
-            .map_err(|_| E::Read)?;
-        if scalar.len() != N * 2 {
-            return Err(E::Read);
-        }
+        let scalar = stream_gate_scalar(&mut artifact, role, n)?;
         if scalar.as_chunks::<2>().0.iter().any(|word| u16::from_le_bytes(*word) & 0x7f80 == 0x7f80) {
             return Err(E::NonFinite);
         }
@@ -132,7 +140,7 @@ impl ModelBinding {
             return Err(E::Metadata);
         }
         let matrix = weights.matrix(selection, role)?;
-        validate_range(first, count, matrix.rows)?;
+        validate_range(self.routed_shape(), first, count, matrix.rows)?;
         Ok((matrix, selected_expert(weights, selection)))
     }
     pub(crate) fn moe_expert_block(
@@ -145,7 +153,11 @@ impl ModelBinding {
         let MoeRows { first, count } = rows;
         let (matrix, expert) = self.block_request(weights, selection, role, (first, count))?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        check_matrix_tensor(&artifact, &matrix, (expert.is_some(), role == MoeMatrixRole::Down))?;
+        check_matrix_tensor(
+            self.routed_shape(),
+            &artifact,
+            (&matrix, (expert.is_some(), role == MoeMatrixRole::Down)),
+        )?;
         let limit = count.checked_mul(matrix.row_bytes).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;

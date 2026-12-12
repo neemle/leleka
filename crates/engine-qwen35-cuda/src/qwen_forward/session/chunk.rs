@@ -168,13 +168,17 @@ pub(in crate::qwen_forward) struct QwenChunkTxn<'session, 'driver> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leleka_cuda_driver::{FLASH_NEXT, QWEN4_35B};
     #[test]
     fn chunk_incremental_retention_is_bounded_and_refuses_invalid_counts() {
-        assert_eq!(host_charge(0, 0, 262_144), Err(Error::InvalidDimension));
-        assert_eq!(host_charge(65, 1, 262_144), Err(Error::InvalidDimension));
-        assert_eq!(host_charge(4, 262145, 262_144), Err(Error::InvalidDimension));
-        assert!(host_charge(64, 190000, 262_144).unwrap() < 512 * 1024 * 1024);
-        assert!(host_charge(64, 190000, 262_144).unwrap() > host_charge(4, 190000, 262_144).unwrap());
+        for set in [FLASH_NEXT, QWEN4_35B] {
+            let dims = set.geometry.dims();
+            assert_eq!(host_charge(dims, 0, 0, 262_144), Err(Error::InvalidDimension));
+            assert_eq!(host_charge(dims, 65, 1, 262_144), Err(Error::InvalidDimension));
+            assert_eq!(host_charge(dims, 4, 262145, 262_144), Err(Error::InvalidDimension));
+            assert!(host_charge(dims, 64, 190000, 262_144).unwrap() < 512 * 1024 * 1024);
+            assert!(host_charge(dims, 64, 190000, 262_144).unwrap() > host_charge(dims, 4, 190000, 262_144).unwrap());
+        }
     }
 }
 
@@ -309,6 +313,6 @@ pub(in crate::qwen_forward) struct TestGdnComponentRows {
 mod gdn_chunk_start;
 use gdn_chunk_start::host_charge;
 mod host_charge_bounded;
-use host_charge_bounded::host_charge_bounded;
+use host_charge_bounded::{attention_pointer_bytes, host_charge_bounded, rolling_state_bytes};
 mod qwen_chunk_txn;
 mod test_gdn_component_rows;

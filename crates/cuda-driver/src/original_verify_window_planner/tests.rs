@@ -16,6 +16,8 @@ const BASE: u64 = 0x7000_0000_0000;
 struct Fake {
     formats: OriginalVerifyExpertFormats,
     ple: bool,
+    /// ggml type of the sparse-attention K and V weights.
+    kv_type: u32,
 }
 fn w(a: u64) -> NativeWeight {
     NativeWeight { ty: 14, data: a }
@@ -78,9 +80,10 @@ impl WindowWeights for Fake {
     }
     fn qsa_projections(&self, q: usize) -> Result<QsaProjectionAddrs> {
         let b = 0x20_0000_0000u64 + q as u64 * 0x1000_0000;
+        let ty = self.kv_type;
         Ok(QsaProjectionAddrs {
-            k: NativeWeight { ty: 12, data: b },
-            v: NativeWeight { ty: 12, data: b + 0x100_0000 },
+            k: NativeWeight { ty, data: b },
+            v: NativeWeight { ty, data: b + 0x100_0000 },
             q: w(b + 0x200_0000),
             out: w(b + 0x300_0000),
         })
@@ -175,6 +178,9 @@ impl PlanOps<'_> {
 impl WindowOps for PlanOps<'_> {
     fn embed(&mut self) -> Result<()> {
         self.mark("embed".into())
+    }
+    fn layers(&self) -> usize {
+        self.planner.geo.layers
     }
     fn stamp(&mut self, l: usize, s: usize) -> Result<()> {
         self.mark(format!("stamp {l}.{s}"))
@@ -315,10 +321,11 @@ impl WindowOps for PlanOps<'_> {
 fn geometry_and_fake(ple: bool) -> (LayoutMap, Fake) {
     let m = LayoutMap::new(BASE, test_geometry());
     let formats = OriginalVerifyExpertFormats::new([(16, 20); WINDOW_LAYERS], 2560, 640).unwrap();
-    (m, Fake { formats, ple })
+    (m, Fake { formats, ple, kv_type: 12 })
 }
 fn sm120() -> GrConfig {
     GrConfig::from_device(
+        gr::OriginalHcShape::of(crate::FLASH_NEXT.geometry.dims()).unwrap(),
         gr::GrVariant::Staged,
         true,
         gr::GrDeviceAttributes { cc_major: 12, cc_minor: 0, optin: 99 * 1024, per_block: 48 * 1024 },
@@ -345,3 +352,4 @@ mod every_window_size_and_group;
 mod fused_gr_down;
 mod fused_qsa_prelude;
 mod head_chain_batch;
+mod qwen4_decode_step;

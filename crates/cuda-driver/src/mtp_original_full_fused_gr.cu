@@ -1,4 +1,5 @@
 // src/kernels/cuda/fused_gr.cu - see include/strata/kernels/fused_gr.hpp.
+#include "leleka_geometry.cuh"
 #include "strata/core/emulate.hpp"
 #include "strata/kernels/fused_gr.hpp"
 #include "strata/kernels/bf16_bits.hpp"
@@ -17,10 +18,10 @@
 namespace strata::kernels {
 namespace {
 
-constexpr int N = 2560;         // n_embd
+constexpr int N = LK_N_EMBD;    // n_embd
 constexpr int HC = 4;           // streams
 constexpr int D = N * HC;       // 10240
-constexpr int LR = 320;         // hc_lr
+constexpr int LR = LK_HC_LR;    // hc_lr
 constexpr int THREADS = 256;
 constexpr int WARPS = THREADS / 32;
 constexpr int DOWN_BLOCKS = LR / WARPS;          // 40 blocks of 8 rows; one more for the inject rows
@@ -513,7 +514,7 @@ __global__ void __launch_bounds__(THREADS) gr_up_v3_kernel(GrMulti m, const floa
 //    accumulates its chunks lane + 32 q in ascending order, as in the plain read with either tile.  Before sm_80
 //    (and on HIP) the staging is a plain copy: the same bits, only not asynchronous.
 constexpr int kHcPlain = 1, kHcSplit = 2, kHcStaged = 3;
-constexpr int H_TILE = 1280;                          // staged tile: half a stream = 160 chunks of 8, 5 per lane
+constexpr int H_TILE = (LK_N_EMBD / 2);                          // staged tile: half a stream = 160 chunks of 8, 5 per lane
 constexpr int HQ = H_TILE / 8 / 32;
 constexpr int N_HTILES = D / H_TILE;                  // 8
 static_assert(N % H_TILE == 0, "a staged tile never straddles two streams");
@@ -898,7 +899,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_up(GrMulti m
 }
 
 extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down1280(GrMulti m) {
-    constexpr int TQ = 1280 / 8 / 32;      // uint4 weight chunks per lane per tile
+    constexpr int TQ = (LK_N_EMBD / 2) / 8 / 32;      // uint4 weight chunks per lane per tile
     extern __shared__ __align__(16) float tile[];   // [T][1280]
     const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
     const int T = m.T;
@@ -910,7 +911,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down1280(GrM
     float acc[kFusedGrMaxT];
 #pragma unroll
     for (int k = 0; k < kFusedGrMaxT; ++k) acc[k] = 0.0f;
-    for (int base = 0; base < D; base += 1280) {
+    for (int base = 0; base < D; base += (LK_N_EMBD / 2)) {
         uint4 wv[TQ];
         if (active) {
 #pragma unroll
@@ -919,8 +920,8 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down1280(GrM
         __syncthreads();                                   // the previous tile is consumed
         const float4* src4 = reinterpret_cast<const float4*>(m.xn);
         float4* tile4 = reinterpret_cast<float4*>(tile);
-        for (int i = t; i < T * (1280 / 4); i += THREADS) {
-            const int k = i / (1280 / 4), off = i - k * (1280 / 4);
+        for (int i = t; i < T * ((LK_N_EMBD / 2) / 4); i += THREADS) {
+            const int k = i / ((LK_N_EMBD / 2) / 4), off = i - k * ((LK_N_EMBD / 2) / 4);
             tile4[i] = src4[((size_t) k * D + base) / 4 + off];
         }
         __syncthreads();
@@ -930,7 +931,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down1280(GrM
             const int j = lane + 32 * q;
 #pragma unroll
             for (int k = 0; k < kFusedGrMaxT; ++k)
-                if (k < T) acc[k] += dot8(wv[q], tile + k * 1280 + j * 8);
+                if (k < T) acc[k] += dot8(wv[q], tile + k * (LK_N_EMBD / 2) + j * 8);
         }
     }
     if (!active) return;
@@ -951,7 +952,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down1280(GrM
 }
 
 extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down2560(GrMulti m) {
-    constexpr int TQ = 2560 / 8 / 32;      // uint4 weight chunks per lane per tile
+    constexpr int TQ = LK_N_EMBD / 8 / 32;      // uint4 weight chunks per lane per tile
     extern __shared__ __align__(16) float tile[];   // [T][2560]
     const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
     const int T = m.T;
@@ -963,7 +964,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down2560(GrM
     float acc[kFusedGrMaxT];
 #pragma unroll
     for (int k = 0; k < kFusedGrMaxT; ++k) acc[k] = 0.0f;
-    for (int base = 0; base < D; base += 2560) {
+    for (int base = 0; base < D; base += LK_N_EMBD) {
         uint4 wv[TQ];
         if (active) {
 #pragma unroll
@@ -972,8 +973,8 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down2560(GrM
         __syncthreads();                                   // the previous tile is consumed
         const float4* src4 = reinterpret_cast<const float4*>(m.xn);
         float4* tile4 = reinterpret_cast<float4*>(tile);
-        for (int i = t; i < T * (2560 / 4); i += THREADS) {
-            const int k = i / (2560 / 4), off = i - k * (2560 / 4);
+        for (int i = t; i < T * (LK_N_EMBD / 4); i += THREADS) {
+            const int k = i / (LK_N_EMBD / 4), off = i - k * (LK_N_EMBD / 4);
             tile4[i] = src4[((size_t) k * D + base) / 4 + off];
         }
         __syncthreads();
@@ -983,7 +984,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) mtp_scalar_gr_down2560(GrM
             const int j = lane + 32 * q;
 #pragma unroll
             for (int k = 0; k < kFusedGrMaxT; ++k)
-                if (k < T) acc[k] += dot8(wv[q], tile + k * 2560 + j * 8);
+                if (k < T) acc[k] += dot8(wv[q], tile + k * LK_N_EMBD + j * 8);
         }
     }
     if (!active) return;

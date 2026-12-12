@@ -122,7 +122,7 @@ impl Qwen4ExpArtifact {
 /// Charge only the new small shared owners/directory before any wrapping/publication; returns the observed
 /// available memory.
 fn charge_retention(capture: &mut ProvisionalExpertSource) -> Result<usize, ResidentExpertSourceError> {
-    let retention = retention_metadata_bytes()?;
+    let retention = retention_metadata_bytes(BANKS)?;
     capture.charged = capture.charged.checked_add(retention).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
     if capture.charged as u64 > SOURCE_CAP {
         return Err(ResidentExpertSourceError::MemoryAdmission);
@@ -140,6 +140,7 @@ impl ProvisionalExpertSource {
             role: TensorRole::Layer { layer: 0, role: LayerRole::FfnGateExperts },
             tensor_number: 0,
             raw_kind: tensor.kind,
+            experts: 1,
             absolute_start: index.summary.data_start + tensor.offset,
             file_size: index.summary.file_size,
             bytes: tensor.bytes as usize,

@@ -1,13 +1,14 @@
 //! Scalar projection stages of the GDN layer: QKV, alpha, beta, Z and Out matrix products, the convolution and the
 //! q/k normalisation, each with a host readback checked finite. Uses the resident dense-weight cache and the input
 //! lease when present, otherwise uploads the matrix block for this call only.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::gates::{release_with_owned, upload_unless_resident};
 use super::{
-    Bf16ProjectionShape, CHANNELS, CandidatePair, Context, DenseFormat, DenseWeightCache, DeviceBuffer, DriverError,
-    Error, GdnInputLease, GdnMatrixKind, GdnMatrixLayout, GdnMatrixRole, GdnWeights, HISTORY_ELEMENTS, LeaseClaim,
-    ModelBinding, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, allocate,
-    binding_error, download, driver_error, release, upload, validate_values, zeros,
+    Bf16ProjectionShape, CandidatePair, Context, DenseFormat, DenseWeightCache, DeviceBuffer, DriverError, Error,
+    GdnInputLease, GdnMatrixKind, GdnMatrixLayout, GdnMatrixRole, GdnWeights, LeaseClaim, ModelBinding, ProjectionKind,
+    ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, allocate, binding_error, download, driver_error,
+    release, upload, validate_values, zeros, GdnShape,
 };
 
 pub(super) fn project(
@@ -186,7 +187,7 @@ pub(super) fn convolve(
     let [mut next, mut raw, mut h] = allocate_convolution_outputs(context)?;
     let result = leleka_cuda_driver::GdnConvResult { next_history: &mut next, raw: &mut raw, activated: &mut h };
     context.gdn_conv_silu_f32(&hist, &x, w, result).map_err(driver_error)?;
-    let values = download_convolution(&next, &raw, &h)?;
+    let values = download_convolution(&next, &raw, &h, shape_of(context))?;
     release_with_owned([hist, x, next, raw, h], owned)?;
     Ok(values)
 }
@@ -196,37 +197,41 @@ fn upload_convolution_inputs<'a>(
     input: &[f32],
     weights: &[f32],
 ) -> Result<(DeviceBuffer<'a>, DeviceBuffer<'a>)> {
-    validate_values(history, HISTORY_ELEMENTS)?;
-    validate_values(input, CHANNELS)?;
-    validate_values(weights, 4 * CHANNELS)?;
+    let shape = shape_of(context);
+    validate_values(history, shape.history)?;
+    validate_values(input, shape.channels)?;
+    validate_values(weights, 4 * shape.channels)?;
     let hist = upload(context, history)?;
     let x = upload(context, input)?;
     Ok((hist, x))
 }
 fn allocate_convolution_outputs<'a>(context: &'a Context<'_>) -> Result<[DeviceBuffer<'a>; 3]> {
-    let next = allocate(context, HISTORY_ELEMENTS)?;
-    let raw = allocate(context, CHANNELS)?;
-    let h = allocate(context, CHANNELS)?;
+    let shape = shape_of(context);
+    let next = allocate(context, shape.history)?;
+    let raw = allocate(context, shape.channels)?;
+    let h = allocate(context, shape.channels)?;
     Ok([next, raw, h])
 }
 fn download_convolution(
     next: &DeviceBuffer<'_>,
     raw: &DeviceBuffer<'_>,
     h: &DeviceBuffer<'_>,
+    shape: GdnShape,
 ) -> Result<CandidatePair> {
     // Validate raw too: a later SiLU must never mask a failed convolution.
-    let _raw = download(raw, CHANNELS)?;
-    let next_values = download(next, HISTORY_ELEMENTS)?;
-    let h_values = download(h, CHANNELS)?;
+    let _raw = download(raw, shape.channels)?;
+    let next_values = download(next, shape.history)?;
+    let h_values = download(h, shape.channels)?;
     Ok((next_values, h_values))
 }
 pub(super) fn normalize_qk(context: &Context<'_>, h: &[f32], epsilon: f32) -> Result<Box<[f32]>> {
     let input = upload(context, h)?;
-    // Fixed ABI writes only4096 of10240 words. Initialize all other words.
-    let zeros = zeros(CHANNELS)?;
+    // Fixed ABI writes only the query and key words of the channels. Initialize all other words.
+    let channels = shape_of(context).channels;
+    let zeros = zeros(channels)?;
     let mut output = upload(context, &zeros)?;
     context.gdn_qk_l2_f32(&input, &mut output, epsilon).map_err(driver_error)?;
-    let values = download(&output, CHANNELS)?;
+    let values = download(&output, channels)?;
     release([input, output])?;
     Ok(values)
 }

@@ -27,6 +27,7 @@ leleka-tokenizer = { path = "../crates/tokenizer" }
 leleka-sampler-ref = { path = "../crates/sampler-ref" }
 leleka-serving-policy = { path = "../crates/serving-policy" }
 leleka-model-format = { path = "../crates/model-format" }
+leleka-model-profile = { path = "../crates/model-profile" }
 leleka-offline-tools = { path = "../crates/offline-tools" }
 leleka-quant-core = { path = "../crates/quant-core" }
 http-body = "1"

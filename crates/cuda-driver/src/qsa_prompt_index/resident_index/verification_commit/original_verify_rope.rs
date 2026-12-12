@@ -3,11 +3,14 @@
 
 use super::{Context, DeviceBuffer, DeviceRef, Error, OriginalVerifyRope, Result};
 
+/// Bytes of one row of the retained positions table: three i32 words.
+pub(super) const POSITION_ROW_BYTES: usize = 3 * 4;
+
 impl OriginalVerifyRope<'_> {
     pub(super) fn validate(&self, c: &Context<'_>, capacity: usize) -> Result<()> {
         self.validate_scalars()?;
         if let Some(p) = &self.positions {
-            whole(c, p, capacity * 3 * 4)?;
+            whole(c, p, capacity * POSITION_ROW_BYTES)?;
         }
         if let Some((cos, sin, n)) = &self.angles {
             validate_angles(c, (cos, sin), *n)?;

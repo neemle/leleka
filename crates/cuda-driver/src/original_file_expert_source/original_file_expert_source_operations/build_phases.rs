@@ -3,7 +3,7 @@
 use super::fill_workers::{run_fill_workers, straddling_cut};
 use super::{
     Context, EXPERTS, Error, GIB, LAYERS, META_CAP, N, NONE, OriginalExpertCache, OriginalFileExpertSource,
-    OriginalResidentOptions, Result, SOURCE_CAP, abi, available_memory, combine, key, size_of, thread, vec_filled,
+    OriginalResidentOptions, Result, SOURCE_CAP, abi, available_memory, combine, size_of, thread, vec_filled,
 };
 use crate::CurrentGuard;
 
@@ -110,8 +110,8 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(super) fn collect_primary(&self, cache: &OriginalExpertCache<'ctx>) -> Result<(Primary, Vec<usize>)> {
         let mut primary = Vec::new();
         let mut slot_bytes = vec_filled(cache.slots(), 0usize)?;
-        for l in 0..LAYERS {
-            for e in 0..EXPERTS {
+        for l in 0..self.layers {
+            for e in 0..self.experts {
                 self.note_slot(cache, (l, e), &mut primary, &mut slot_bytes)?;
             }
         }
@@ -203,7 +203,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         if l < 0 || e < 0 {
             return Ok(false);
         }
-        let Ok(i) = key(l as usize, e as usize) else {
+        let Ok(i) = self.key(l as usize, e as usize) else {
             return Ok(false);
         };
         if planned_offsets[i] == NONE || ranked[i] != NONE {
@@ -279,7 +279,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             .checked_add(
                 bookkeeping
                     + N * (size_of::<abi::Copy>() + size_of::<u8>() + size_of::<usize>())
-                    + LAYERS * size_of::<Vec<abi::Copy>>()
+                    + self.layers * size_of::<Vec<abi::Copy>>()
                     + 5 * size_of::<thread::ScopedJoinHandle<'_, ()>>(),
             )
             .ok_or(Error::BudgetExceeded)
@@ -334,11 +334,11 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
 
     fn write_jobs(&self, arena: &abi::Arena, offsets: &[usize]) -> Result<Vec<Vec<abi::Copy>>> {
         let mut per_layer = Vec::new();
-        per_layer.try_reserve_exact(LAYERS).map_err(|_| Error::HostAllocation)?;
-        for l in 0..LAYERS {
+        per_layer.try_reserve_exact(self.layers).map_err(|_| Error::HostAllocation)?;
+        for l in 0..self.layers {
             let mut jobs = Vec::new();
-            jobs.try_reserve_exact(EXPERTS).map_err(|_| Error::HostAllocation)?;
-            for e in 0..EXPERTS {
+            jobs.try_reserve_exact(self.experts).map_err(|_| Error::HostAllocation)?;
+            for e in 0..self.experts {
                 let off = offsets[l * EXPERTS + e];
                 if off != NONE {
                     jobs.push(arena.write(off, self.parts(l, e)?)?);

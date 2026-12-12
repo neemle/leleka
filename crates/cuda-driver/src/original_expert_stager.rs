@@ -16,7 +16,9 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-const MAX_JOBS: usize = 48 * 512;
+use leleka_model_profile::{MAX_EXPERTS, MAX_LAYERS};
+/// Expert jobs of one window: every expert of every layer of the largest compiled model.
+const MAX_JOBS: usize = MAX_LAYERS as usize * MAX_EXPERTS as usize;
 const WORKER_STACK: usize = 8 * 1024 * 1024;
 const HEADROOM: usize = 8 * 1024 * 1024 * 1024;
 const SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;

@@ -5,6 +5,7 @@ use super::{
     OriginalPromptTxn, PromptDeviceFinal, PromptDeviceRows, PromptWeights, Rc, Result, ScalarDraftKvRequest,
     ScalarPromptSources, check_vocabulary, micro_driver_error,
 };
+use crate::model_binding::weight_binding::rt_dense_shape;
 use crate::qwen_forward::moe_weight_cache::RetainedOriginalMtpWeights;
 use leleka_cuda_driver::{OriginalMtpActor, OriginalMtpRetainedScalarWeights, PrefillRows, RecordRun};
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
@@ -44,22 +45,24 @@ fn check_retained_matrices<'ctx>(
     retained: &Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
 ) -> Result<()> {
     // Exact Original acquisition order, authentic pack descriptor checks.
+    let shape = binding.serving().draft_shape();
     retained
         .with_whole_loans(context, |weights, _| {
-            for (buffer, role, shape) in [
-                (weights.input.embedding_norm, MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560)),
-                (weights.input.embedding_fc, MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560)),
-                (weights.input.hidden_norm, MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240)),
-                (weights.input.hidden_fc, MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560)),
-                (weights.input.gr_norm, MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240)),
-                (weights.input.gr_down, MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240)),
-                (weights.input.gr_up, MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320)),
-                (weights.input.key, MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560)),
-                (weights.input.value, MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560)),
-                (weights.input.key_norm, MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
-                (weights.gr_inject, MtpRole::AttentionInject, (MtpKind::Bf16, 4, 10240)),
+            for (buffer, role) in [
+                (weights.input.embedding_norm, MtpRole::EmbeddingNorm),
+                (weights.input.embedding_fc, MtpRole::FcEmbedding),
+                (weights.input.hidden_norm, MtpRole::HiddenNorm),
+                (weights.input.hidden_fc, MtpRole::FcHidden),
+                (weights.input.gr_norm, MtpRole::AttentionNorm),
+                (weights.input.gr_down, MtpRole::AttentionDown),
+                (weights.input.gr_up, MtpRole::AttentionUp),
+                (weights.input.key, MtpRole::KeyProjection),
+                (weights.input.value, MtpRole::ValueProjection),
+                (weights.input.key_norm, MtpRole::KeyNorm),
+                (weights.gr_inject, MtpRole::AttentionInject),
             ] {
-                check_role(buffer, role, pack_matrix(mtp, binding, context, role, shape))?;
+                let expected = rt_dense_shape(shape, role).ok_or(leleka_cuda_driver::Error::InvalidProjectionShape)?;
+                check_role(buffer, role, pack_matrix(mtp, binding, context, role, expected))?;
             }
             Ok(())
         })

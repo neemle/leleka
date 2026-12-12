@@ -175,7 +175,8 @@ fn prompt_origin(
 ) -> Result<TargetStepOrigin> {
     let limit = if windowed { 256 } else { 64 };
     let origin = session.target_origin()?;
-    if !session.binding.matches(&binding.identity()) || session.layer_count != 48 || count == 0 || count > limit {
+    let same_model = session.binding.matches(&binding.identity()) && session.layer_count == binding.layer_count();
+    if !same_model || count == 0 || count > limit {
         return Err(Error::InvalidDimension);
     }
     Ok(origin)
@@ -209,9 +210,9 @@ fn admit_prompt_host(
     check_vocab(tokens, known_next)?;
     let cells = session.binding.bound_cells();
     let charge = if windowed {
-        host_charge_bounded(tokens.len(), end, 256, cells)?
+        host_charge_bounded(session.binding.dims(), tokens.len(), end, (256, cells))?
     } else {
-        host_charge(tokens.len(), end, cells)?
+        host_charge(session.binding.dims(), tokens.len(), end, cells)?
     };
     if charge > host_remaining {
         return Err(Error::InputAllocation);

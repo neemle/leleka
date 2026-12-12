@@ -128,8 +128,9 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         let rows = self.read.lease();
         let t = rows.rows();
         let (slot, extent) = rows.span(PrefillPhase::Moe, "slot_dev")?;
-        let slot = slot.checked_subspan(extent, 0, t * 10 * 4)?;
-        let mut staging = blank(t * 10 * 4)?;
+        let bytes = self.program.widths.route_bytes(t);
+        let slot = slot.checked_subspan(extent, 0, bytes)?;
+        let mut staging = blank(bytes)?;
         for (value, word) in self.slot_map.iter().zip(staging.as_chunks_mut::<4>().0) {
             *word = value.to_le_bytes();
         }
@@ -156,7 +157,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         }
         self.upload_slot_table()?;
         let (mut commands, bo, t) = self.combine_commands()?;
-        self.program.scan(&mut commands, ScanTarget::float32(bo, t * 2560), 0)?;
+        self.program.scan(&mut commands, ScanTarget::float32(bo, t * self.program.widths.n), 0)?;
         self.program.run(workspace, commands, &["MoE combine"])?;
         Ok(self.read.from_completed_block())
     }
@@ -165,19 +166,20 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         let rows = self.read.lease();
         let t = rows.rows();
         let (slot, extent) = rows.span(PrefillPhase::Moe, "slot_dev")?;
-        let slot = slot.checked_subspan(extent, 0, t * 10 * 4)?;
-        let bo = common(rows, S::Block, 2560 * 4)?;
+        let m = self.program.widths;
+        let slot = slot.checked_subspan(extent, 0, m.route_bytes(t))?;
+        let bo = common(rows, S::Block, m.n * 4)?;
         let mut commands = Vec::new();
         kernel(
             &mut commands,
             false,
             6,
-            t * 2560,
+            t * m.n,
             vec![
-                A::Address(phase(rows, "Dm", 10 * 2560 * 4)?),
+                A::Address(phase(rows, "Dm", m.used * m.n * 4)?),
                 A::Address(slot),
-                A::Address(phase(rows, "w", 10 * 4)?),
-                A::Address(phase(rows, "shared", 2560 * 4)?),
+                A::Address(phase(rows, "w", m.used * 4)?),
+                A::Address(phase(rows, "shared", m.n * 4)?),
                 A::Address(phase(rows, "sg", 4)?),
                 A::Address(bo),
                 A::I64(t as i64),

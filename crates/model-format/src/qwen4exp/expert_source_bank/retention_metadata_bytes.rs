@@ -1,8 +1,9 @@
 //! Support for resident expert banks: retention metadata size, error Display, checked bank descriptors and expert
 //! shape/stride checks, the MemAvailable reading and admission, and the ResidentExpertBank report and tensor access.
 
+use super::super::compiled_shapes;
 use super::{
-    BANKS, Bank, BankDescriptor, BindingError, Error, FUTURE_HEADROOM, LayerRole, ResidentExpertBank,
+    Bank, BankDescriptor, BindingError, Error, FUTURE_HEADROOM, LayerRole, ResidentExpertBank,
     ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor, SOURCE_CAP, TensorRole, fmt, gguf,
     plan_stream_rows, size_of,
 };
@@ -10,8 +11,8 @@ use super::{
 use std::{fs::File, io::Read};
 
 // Rc headers plus the small owners, never a second encoded payload allocation.
-pub(super) fn retention_metadata_bytes() -> Result<usize, ResidentExpertSourceError> {
-    BANKS
+pub(super) fn retention_metadata_bytes(banks: usize) -> Result<usize, ResidentExpertSourceError> {
+    banks
         .checked_mul(gguf::ResidentTensor::retention_metadata_bytes())
         .and_then(|n| n.checked_add(size_of::<Vec<Bank>>() + 2 * size_of::<usize>()))
         .ok_or(ResidentExpertSourceError::MemoryAdmission)
@@ -27,51 +28,46 @@ pub(super) fn checked_descriptor(
     role: TensorRole,
     tensor: &ResolvedTensor,
 ) -> Result<BankDescriptor, ResidentExpertSourceError> {
-    let (columns, rows, kinds) = expert_shape(role)?;
-    if tensor.shard != 0 || tensor.dimensions != [columns, rows, 512] || !kinds.contains(&tensor.kind) {
+    let TensorRole::Layer { layer, role: named } = role else {
+        return Err(ResidentExpertSourceError::Geometry);
+    };
+    if tensor.shard != 0 || !compiled_shapes::is_expert_bank(layer, named, tensor.kind, &tensor.dimensions) {
         return Err(ResidentExpertSourceError::Geometry);
     }
-    check_expert_strides(role, tensor, rows)?;
+    let experts = check_expert_strides(role, tensor)?;
     Ok(BankDescriptor {
         role,
         tensor_number: tensor.tensor_number,
         raw_kind: tensor.kind,
+        experts,
         absolute_start: tensor.absolute_start,
         file_size: tensor.file_size,
         bytes: usize::try_from(tensor.byte_length).map_err(|_| ResidentExpertSourceError::Geometry)?,
     })
 }
 
-/// (columns, rows, admitted GGUF kinds) of the routed-expert tensor of a role.
-fn expert_shape(role: TensorRole) -> Result<(u64, u64, &'static [u32]), ResidentExpertSourceError> {
-    use LayerRole as L;
-    match role {
-        TensorRole::Layer { layer, role: L::FfnGateExperts | L::FfnUpExperts } if layer < 48 => {
-            Ok((2560, 640, &[18, 21, 22, 23]))
-        }
-        TensorRole::Layer { layer, role: L::FfnDownExperts } if layer < 48 => Ok((640, 2560, &[20, 42])),
-        _ => Err(ResidentExpertSourceError::Geometry),
-    }
-}
-
-/// The 512 experts are equal, contiguous spans that fill the tensor exactly.
-fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor, rows: u64) -> Result<(), ResidentExpertSourceError> {
+/// The experts are equal, contiguous spans that fill the tensor exactly; returns how many there are.
+fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor) -> Result<u32, ResidentExpertSourceError> {
+    let &[_, rows, experts] = tensor.dimensions.as_slice() else {
+        return Err(ResidentExpertSourceError::Geometry);
+    };
     let first = plan_stream_rows(tensor, role, 0, rows, Some(0)).map_err(|_| ResidentExpertSourceError::Geometry)?;
-    let last = plan_stream_rows(tensor, role, 0, rows, Some(511)).map_err(|_| ResidentExpertSourceError::Geometry)?;
+    let last =
+        plan_stream_rows(tensor, role, 0, rows, Some(experts - 1)).map_err(|_| ResidentExpertSourceError::Geometry)?;
     if first.0 != 0
         || first.1 == 0
-        || first.1.checked_mul(512) != Some(tensor.byte_length)
-        || Some(last.0) != first.1.checked_mul(511)
+        || first.1.checked_mul(experts) != Some(tensor.byte_length)
+        || Some(last.0) != first.1.checked_mul(experts - 1)
         || last.1 != first.1
         || last.0.checked_add(last.1) != Some(tensor.byte_length)
     {
         return Err(ResidentExpertSourceError::Geometry);
     }
-    Ok(())
+    u32::try_from(experts).map_err(|_| ResidentExpertSourceError::Geometry)
 }
 pub(super) fn slot(role: TensorRole) -> Result<usize, BindingError> {
     let (layer, role) = match role {
-        TensorRole::Layer { layer, role } if layer < 48 => (layer, role),
+        TensorRole::Layer { layer, role } => (layer, role),
         _ => return Err(BindingError::Role("resident_expert_role")),
     };
     let role = match role {

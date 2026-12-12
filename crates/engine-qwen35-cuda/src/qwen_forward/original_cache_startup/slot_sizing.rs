@@ -5,6 +5,7 @@ use super::{
     Context, Error, Geometry, OriginalCacheOptions, OriginalExpertCache, OriginalRankedExperts, Plan, Result, align,
     driver, sized_per_layer, usable_room,
 };
+use crate::model_binding::weight_binding::RoutedShape;
 
 /// The room the cache may be sized against right now: the card's free bytes under the Context budget.
 fn room(context: &Context<'_>) -> Result<usize> {
@@ -49,7 +50,7 @@ pub(super) fn initial_slots(
 /// LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED=0 keeps the uniform slots (the A/B arm).
 fn size_per_layer(
     context: &Context<'_>,
-    geometry: Geometry,
+    geometry: &Geometry,
     slots: usize,
     reserve: usize,
     plan: &mut Plan,
@@ -57,11 +58,11 @@ fn size_per_layer(
     let free = room(context)?;
     let cap = slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
     let sum = geometry.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
-    let quota = (cap / sum).min(512);
+    let quota = (cap / sum).min(geometry.shape.experts);
     if quota > 0 {
         plan.sizes = Plan::per_layer_sizes(quota, &geometry.layer_bytes)?;
         plan.slots = plan.sizes.len();
-        plan.layers = Some((quota, geometry.layer_bytes));
+        plan.layers = Some((quota, geometry.layer_bytes.clone()));
     }
     Ok(())
 }
@@ -99,14 +100,34 @@ pub(super) fn size_plan(
     per_layer_sized: bool,
 ) -> Result<Plan> {
     let (geometry, slots, reserve) = state;
-    let mut plan = Plan { slots, sizes: Vec::new(), blob: geometry.max_blob, layers: None };
+    let mut plan = Plan { slots, sizes: Vec::new(), blob: geometry.max_blob, shape: geometry.shape, layers: None };
     if options.per_layer && slots > 0 && sized_per_layer(per_layer_sized) {
-        size_per_layer(context, geometry, slots, reserve, &mut plan)?;
+        size_per_layer(context, &geometry, slots, reserve, &mut plan)?;
     }
     if let Some(profile) = profile.filter(|p| !p.is_empty() && !options.per_layer && slots > 0) {
         size_by_profile(context, profile, (&geometry, slots, reserve), &mut plan)?;
+        append_tail(context, (&geometry, options.tail_bytes, reserve), &mut plan)?;
     }
     Ok(plan)
+}
+
+/// The empty slots after the profile's slots that the prompt path borrows (`tail_bytes`), as many as the room left
+/// after the reserve holds: a loan then takes no resident expert's slot.
+fn append_tail(
+    context: &Context<'_>,
+    (geometry, tail_bytes, reserve): (&Geometry, usize, usize),
+    plan: &mut Plan,
+) -> Result<()> {
+    let wanted = geometry.tail_slots(tail_bytes);
+    if wanted == 0 || plan.sizes.is_empty() {
+        return Ok(());
+    }
+    let left = room(context)?.saturating_sub(reserve).saturating_sub(plan.bytes()?);
+    for _ in 0..wanted.min(left / align(geometry.max_blob)?) {
+        plan.sizes.push(geometry.max_blob);
+    }
+    plan.slots = plan.sizes.len();
+    Ok(())
 }
 
 /// The fixed facts of the open-and-squeeze retry.
@@ -180,13 +201,14 @@ fn try_open<'ctx>(
     fake_fails: &mut i32,
 ) -> leleka_cuda_driver::Result<OriginalExpertCache<'ctx>> {
     let (max_blob, plan) = shape;
+    let RoutedShape { layers, experts, .. } = plan.shape;
     if *fake_fails > 0 {
         *fake_fails -= 1;
         Err(leleka_cuda_driver::Error::BudgetExceeded)
     } else if plan.sizes.is_empty() {
-        context.original_expert_cache_uniform(plan.slots, 48, 512, max_blob)
+        context.original_expert_cache_uniform(plan.slots, layers, experts, max_blob)
     } else {
-        context.original_expert_cache_sized(&plan.sizes, 48, 512)
+        context.original_expert_cache_sized(&plan.sizes, layers, experts)
     }
 }
 

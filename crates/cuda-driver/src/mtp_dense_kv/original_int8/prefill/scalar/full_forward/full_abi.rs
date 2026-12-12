@@ -76,7 +76,10 @@ const _: () = {
     assert!(std::mem::offset_of!(Copy2D, width) == 112 && std::mem::offset_of!(Copy2D, height) == 120);
 };
 impl Copy2D {
-    pub(crate) fn q_split(src: u64, dst: u64) -> Self {
+    /// The copy that splits the queries from the gate of every head: rows of `2 * head_dim` floats to rows of
+    /// `head_dim`, one per head.
+    pub(crate) fn q_split(src: u64, dst: u64, shape: &leleka_cuda_model::DraftShape) -> Self {
+        let row = shape.head_dim * 4;
         Self {
             src_x: 0,
             src_y: 0,
@@ -84,16 +87,16 @@ impl Copy2D {
             src_host: std::ptr::null(),
             src_dev: src,
             src_array: std::ptr::null_mut(),
-            src_pitch: 512 * 4,
+            src_pitch: 2 * row,
             dst_x: 0,
             dst_y: 0,
             dst_type: 2,
             dst_host: std::ptr::null_mut(),
             dst_dev: dst,
             dst_array: std::ptr::null_mut(),
-            dst_pitch: 256 * 4,
-            width: 256 * 4,
-            height: 24,
+            dst_pitch: row,
+            width: row,
+            height: shape.heads,
         }
     }
 }
@@ -116,7 +119,7 @@ impl Module {
     pub(crate) fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
     }
-    pub(crate) fn configure_gr(&self) -> Result<(usize, usize)> {
+    pub(crate) fn configure_gr(&self, _n: usize) -> Result<(usize, usize)> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {

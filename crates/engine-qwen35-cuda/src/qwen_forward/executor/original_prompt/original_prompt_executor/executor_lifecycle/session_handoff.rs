@@ -8,14 +8,18 @@ use super::{
 };
 use crate::qwen_forward::session::original_prompt::ParkedPoint;
 
-/// The index image and mapped K/V journal of each of the twelve resident QSA layers, by layer slot.
+/// The index image and mapped K/V journal of each of the resident QSA layers, by layer slot.
 type QsaOwners<'ctx> =
     [Option<(leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>, leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>)>;
         48];
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
-    /// One-way handoff of the twelve resident QSA layers (index image + mapped K/V) to the native
-    /// verifier for a decode phase. All twelve are validated before any is moved, so a refusal leaves the
+    /// The sparse attention layers of the model whose owners the executor keeps resident.
+    fn qsa_layers(&self) -> usize {
+        self.context.dims().qsa_layers()
+    }
+    /// One-way handoff of the resident QSA layers (index image + mapped K/V) to the native
+    /// verifier for a decode phase. All of them are validated before any is moved, so a refusal leaves the
     /// executor whole. While the owners are out the executor cannot run a prompt transaction; `adopt_qsa_owners`
     /// takes the very same physical owners back.
     #[allow(clippy::type_complexity)]
@@ -33,7 +37,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         for layer in self.layers.iter().flatten() {
             layer.check_handoff()?;
         }
-        if self.layers.iter().flatten().count() != 12 {
+        if self.layers.iter().flatten().count() != self.qsa_layers() {
             return Err(Error::IdentityMismatch);
         }
         let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
@@ -102,7 +106,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         drop(workspace);
         Ok(first)
     }
-    /// The session's Original checkpoint (position, predecessors, PLE/GDN priors and the twelve resident QSA
+    /// The session's Original checkpoint (position, predecessors, PLE/GDN priors and the resident QSA
     /// witnesses). Refused while the recurrent priors lag a verified-window publication.
     pub(in crate::qwen_forward) fn checkpoint_session(
         &mut self,
@@ -112,7 +116,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
-        if self.layers.iter().flatten().count() != 12 {
+        if self.layers.iter().flatten().count() != self.qsa_layers() {
             return Err(Error::IdentityMismatch);
         }
         session.original_checkpoint(binding)
@@ -126,12 +130,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
-        if self.layers.iter().flatten().count() != 12 {
+        if self.layers.iter().flatten().count() != self.qsa_layers() {
             return Err(Error::IdentityMismatch);
         }
         session.park_original(binding, &self.layers)
     }
-    /// Prefix cache: the cells `first..first + tokens` of the twelve layers as plain bytes.
+    /// Prefix cache: the cells `first..first + tokens` of the resident layers as plain bytes.
     pub(in crate::qwen_forward) fn park_block(
         &self,
         session: &QwenSession<'ctx>,
@@ -141,14 +145,14 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
-        if self.layers.iter().flatten().count() != 12 {
+        if self.layers.iter().flatten().count() != self.qsa_layers() {
             return Err(Error::IdentityMismatch);
         }
         let mode = self.span_export()?;
         session.park_block(&self.layers, first, tokens, mode)
     }
     /// How this park reads the layers out: with `LELEKA_PREFIX_PARK_FAST` the context is drained here once, for all
-    /// twelve layers, instead of once per layer inside each read (nothing is enqueued between the reads).
+    /// layers, instead of once per layer inside each read (nothing is enqueued between the reads).
     fn span_export(&self) -> Result<SpanExport> {
         if !self.park_fast {
             return Ok(SpanExport::Checked);
@@ -157,7 +161,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         self.context.synchronize().map_err(|_| Error::CudaExecution)?;
         Ok(SpanExport::Drained)
     }
-    /// Prefix cache: make the session and the twelve layers stand at `parked`, writing `blocks`. A failure poisons
+    /// Prefix cache: make the session and the layers stand at `parked`, writing `blocks`. A failure poisons
     /// the executor, as for `restore_session`.
     pub(in crate::qwen_forward) fn import_session(
         &mut self,
@@ -177,7 +181,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         }
         imported
     }
-    /// Roll the session AND the twelve physical resident layers back to `checkpoint` (a request reset to the
+    /// Roll the session AND the physical resident layers back to `checkpoint` (a request reset to the
     /// empty prompt, or an abandoned prompt transaction). A failure poisons the executor.
     pub(in crate::qwen_forward) fn restore_session(
         &mut self,
@@ -195,9 +199,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         }
         restored
     }
-    /// Whether the twelve resident layers are home (a prompt transaction can run).
+    /// Whether the resident layers are home (a prompt transaction can run).
     pub(in crate::qwen_forward) fn qsa_owners_home(&self) -> bool {
-        self.layers.iter().flatten().count() == 12
+        self.layers.iter().flatten().count() == self.qsa_layers()
     }
     pub(in super::super::super) fn validate(
         &self,

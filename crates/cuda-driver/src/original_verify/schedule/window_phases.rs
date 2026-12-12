@@ -100,7 +100,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let _ = self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;
         drop(span_launch);
         let groups = self.groups[t - 1];
-        for k in 0..window_plan::window_rings(groups) {
+        for k in 0..window_plan::window_rings(self.bank()?.geometry().layers, groups) {
             self.run_ring(t, groups, k, pool)?;
         }
         self.finish_window(t, groups, sampling)
@@ -249,6 +249,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             .ok_or(Error::ContextPoisoned)?
             .read_u32(0)?;
         if flag != want {
+            // a resident-only window has no CPU leg that could compute the entries an empty plan leaves out
+            if self.bank()?.resident_only {
+                return Err(Error::UnsupportedQwenOperation);
+            }
             self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(group, want)?
         }
         self.raise_group_flag(k, groups, want)?;
@@ -258,8 +262,8 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
 
     /// Raises flag B for the ring unless the test stall hook holds back the last ring of its window.
     fn raise_group_flag(&mut self, k: usize, groups: usize, want: u32) -> Result<()> {
-        let stalled =
-            self.test_stall > 0 && self.windows + 1 == self.test_stall && k + 1 == window_plan::window_rings(groups);
+        let last = window_plan::window_rings(self.bank()?.geometry().layers, groups);
+        let stalled = self.test_stall > 0 && self.windows + 1 == self.test_stall && k + 1 == last;
         if !stalled {
             self.bank.as_mut().ok_or(Error::ContextPoisoned)?.physical.mapped[10]
                 .try_borrow_mut()
@@ -300,7 +304,8 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     fn record_window_profile(&mut self, groups: usize) -> Result<()> {
         if groups == 1 && self.bank()?.profile_enabled() {
             let stamps = self.bank()?.read_profile()?;
-            self.profile.add_window(&stamps, 48, |l| l % 4 == 3);
+            let layers = self.bank()?.geometry().layers;
+            self.profile.add_window(&stamps, layers, |l| l % 4 == 3);
         }
         Ok(())
     }

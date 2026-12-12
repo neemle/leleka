@@ -30,9 +30,12 @@ fn the_legacy_footprint_switch_is_off_unless_asked_for() {
 
 use leleka_context::rope_scaling::RopeKernelArgs;
 
+fn flash() -> leleka_cuda_driver::Dims {
+    leleka_cuda_driver::FLASH_NEXT.geometry.dims()
+}
 fn blobs() -> ExpertBlobSizes {
-    ExpertBlobSizes::from_layer_bytes(std::array::from_fn(|l| 700_000 + 4096 * l), [700_000; 48], [900_000; 48])
-        .unwrap()
+    let roles = (0..48).map(|l| [700_000 + 4096 * l, 700_000, 900_000]).collect();
+    ExpertBlobSizes::from_layer_bytes(flash(), roles).unwrap()
 }
 
 #[test]
@@ -46,10 +49,13 @@ fn blob_sizes_are_whole_sixteen_byte_units_and_track_the_maxima() {
     assert_eq!(sizes.down_max(), 900_000);
     assert!((0..48).all(|l| sizes.blob_bytes(l).unwrap() % 16 == 0));
     assert!(sizes.layout().is_ok());
-    let mut zero = [1usize; 48];
-    zero[3] = 0;
-    assert_eq!(ExpertBlobSizes::from_layer_bytes(zero, [1; 48], [1; 48]).err(), Some(Error::InvalidDimension));
-    assert_eq!(ExpertBlobSizes::from_layer_bytes([usize::MAX; 48], [1; 48], [1; 48]).err(), Some(Error::Overflow));
+    let mut zero = vec![[1usize; 3]; 48];
+    zero[3][0] = 0;
+    assert_eq!(ExpertBlobSizes::from_layer_bytes(flash(), zero).err(), Some(Error::InvalidDimension));
+    let huge = vec![[usize::MAX, 1, 1]; 48];
+    assert_eq!(ExpertBlobSizes::from_layer_bytes(flash(), huge).err(), Some(Error::Overflow));
+    let short = vec![[1usize; 3]; 40];
+    assert_eq!(ExpertBlobSizes::from_layer_bytes(flash(), short).err(), Some(Error::InvalidDimension));
 }
 
 #[test]
@@ -129,13 +135,13 @@ fn request_params_map_field_for_field() {
 fn geometry_and_prefill_carve_close_for_the_selected_capacities_and_contexts() {
     for max_t in [2usize, 6, 8] {
         for cells in [262_144usize, 524_288] {
-            let g = verify_geometry(max_t, cells, &blobs()).unwrap();
+            let g = verify_geometry((max_t, cells), &blobs(), 16).unwrap();
             assert_eq!((g.max_t, g.max_cells, g.vocabulary), (max_t, cells, 248_320));
             assert!(g.max_expert_blob >= 2_000_000);
         }
     }
-    assert!(verify_geometry(1, 262_144, &blobs()).is_err(), "Verifier::init refuses a one-row window");
-    assert!(verify_geometry(9, 262_144, &blobs()).is_err());
+    assert!(verify_geometry((1, 262_144), &blobs(), 16).is_err(), "Verifier::init refuses a one-row window");
+    assert!(verify_geometry((9, 262_144), &blobs(), 16).is_err());
     for capacity in [256usize, 1024, 8192] {
         let options = prefill_layout_options(capacity, 262_144, &blobs());
         let layout = options.carve().expect("carve");

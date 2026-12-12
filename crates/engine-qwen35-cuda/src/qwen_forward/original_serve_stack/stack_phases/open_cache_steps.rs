@@ -2,16 +2,21 @@
 //! the VRAM expert tier with its loan ladder, and the governor's startup inventory log.
 
 use crate::qwen_forward::original_serve_stack::PrefixConfig;
+use crate::qwen_forward::original_serve_residency::PlacementRequest;
 
 use super::{
-    Context, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache, PARKED_BYTES_PER_TOKEN,
+    Context, Error, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache,
     PARKED_STATE_ESTIMATE, PINNED_MODEL, PrefillLayoutOptions, PrefixServe, ServeFailure, StackBlock, StackConfig,
-    StackState, at, operator_note, original_serve_residency, prefill_bytes,
+    StackState, at, operator_note, original_serve_residency, parked_bytes_per_token, prefill_bytes,
 };
 
 /// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has
 /// no budget.
-pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState, StackBlock>> {
+pub(super) fn open_prefix(
+    config: &StackConfig,
+    kernel_set: &str,
+    qsa_layers: usize,
+) -> Option<PrefixServe<StackState, StackBlock>> {
     let prefix_config = config.prefix.as_ref()?;
     let available = crate::conversation::memory::available_memory(&config.memory);
     let bytes = prefix_budget(config, prefix_config, available);
@@ -24,13 +29,20 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
         ));
         return None;
     }
-    let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
+    let identity = prefix_identity(config, kernel_set);
     let clock = config.clock.clone();
     let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity)
         .with_clock(clock)
         .with_memory(config.memory.clone());
-    note_prefix_on(&serve, bytes, available);
+    note_prefix_on(&serve, bytes, available, parked_bytes_per_token(qsa_layers));
     Some(serve)
+}
+
+/// The namespace of the parked blocks: the model, then the K/V form they hold. Flash-Next keeps the digest of its
+/// pinned first shard; another kernel set is named by its id, which does not tell two files of one model apart.
+fn prefix_identity(config: &StackConfig, kernel_set: &str) -> String {
+    let model = if kernel_set == leleka_cuda_driver::FLASH_NEXT.id { PINNED_MODEL } else { kernel_set };
+    format!("qwen4exp:{model}:kv={:?}:resident={}", config.kv_format, config.kv_resident)
 }
 
 /// The budget comes from the memory governor (what is left above the floors), not from an independent default.
@@ -51,17 +63,35 @@ fn governed_floor(prefix_config: &PrefixConfig, memory: &leleka_memory::MemorySe
     prefix_config
 }
 
-fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>) {
+fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>, per_token: usize) {
     operator_note(&format!(
         "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, \
          host memory available {:?} MiB, namespace {}",
         serve.block_tokens(),
         bytes >> 20,
         PARKED_STATE_ESTIMATE >> 20,
-        PARKED_BYTES_PER_TOKEN,
+        per_token,
         available.map(|b| b >> 20),
         crate::prefix_cache::summary::hex(serve.namespace())
     ));
+}
+
+/// What the KV session costs per token of the context at int8 (`KV_CELL_BYTES` per cell and layer on the host, the
+/// prompt staging pool and the page tables in VRAM), derived from the footprint of the serving geometry the session
+/// was opened with, and the VRAM it holds already.
+fn placement_request(
+    binding: &ModelBinding,
+    config: &StackConfig,
+    prompt_tail_bytes: usize,
+) -> std::result::Result<PlacementRequest, ServeFailure> {
+    let (serving, layers) = (binding.serving().geometry, binding.dims().qsa_layers() as u64);
+    let footprint = config.kv_footprint(serving, layers as usize).ok_or(Error::InvalidDimension).map_err(at("kv"))?;
+    Ok(PlacementRequest {
+        prompt_tail_bytes,
+        kv: original_serve_residency::kv_spec(&footprint, layers),
+        kv_placed_bytes: (footprint.vram_bytes + footprint.stage_bytes) as u64,
+        context_tokens: serving.cells() as u64,
+    })
 }
 
 /// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own
@@ -74,12 +104,16 @@ pub(super) fn open_expert_cache<'ctx>(
     layout: PrefillLayoutOptions,
 ) -> std::result::Result<(Option<OriginalExpertCache<'ctx>>, Option<usize>), ServeFailure> {
     let mut loan = None;
-    let expert_cache = match open_tier_staged(binding, context, moe, config)? {
+    // the prompt path's working bytes: the empty tail a computed placement keeps for its loan
+    let prompt_bytes = prefill_bytes(layout).map_err(at("prefill bytes"))?;
+    let tail_bytes = if config.expert_tier.prefill_borrow { prompt_bytes } else { 0 };
+    let request = placement_request(binding, config, tail_bytes)?;
+    let expert_cache = match open_tier_staged(binding, context, moe, (config, request))? {
         Some((cache, filled)) => {
-            if config.expert_tier.prefill_borrow && config.expert_tier.profile.is_some() {
-                loan =
-                    original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
-                        .map_err(at("expert-cache loan"))?;
+            // a profile ranks the experts; so does the computed placement (`filled` of it)
+            let ranked = config.expert_tier.profile.is_some() || filled > 0;
+            if config.expert_tier.prefill_borrow && ranked {
+                loan = original_serve_residency::loan_slots(&cache, prompt_bytes).map_err(at("expert-cache loan"))?;
             }
             note_expert_cache(&cache, filled, loan);
             note_tier_adaptation(&config.expert_tier);
@@ -96,9 +130,9 @@ fn open_tier_staged<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     moe: &MoeWeightCache<'ctx>,
-    config: &StackConfig,
+    (config, request): (&StackConfig, PlacementRequest),
 ) -> std::result::Result<Option<(OriginalExpertCache<'ctx>, usize)>, ServeFailure> {
-    let tier = (&config.expert_tier, config.capacity);
+    let tier = (&config.expert_tier, config.capacity, request);
     Ok(staged!(
         &config.memory,
         "expert tier (VRAM slots + profile fill)",

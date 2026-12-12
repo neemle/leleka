@@ -2,7 +2,7 @@
 //! validation, and the window finish: the head on the actual row state and one residual witness per row.
 
 use super::{
-    ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn,
+    ChunkRowResidual, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn,
     QwenStepTxn, Rc, Result, Row, STATE_CAPACITY, Stage, TokenId, TokenLayer, VerificationJournal,
 };
 
@@ -111,8 +111,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// Every GDN and QSA slot of the journaled row state stands at the row end.
     fn validate_state_slots(&self, state: &PrefixState, (index, row): (usize, &Row), end: Position) -> Result<()> {
-        for slot in 0..STATE_CAPACITY {
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        for slot in 0..(self.session.binding.layers() as usize).min(STATE_CAPACITY) {
+            let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
             self.validate_state_gdn(state, (slot, layer), (index, row, end))?;
             self.validate_state_qsa(state, (slot, layer), end)?;
         }
@@ -121,7 +121,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in super::super::super) fn validate_verification_state(&self, index: usize) -> Result<&PrefixState> {
         self.check()?;
         let row = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
-        if row.completed != 48 || self.gdn_chunk.is_some() {
+        if row.completed != self.session.binding.layers() || self.gdn_chunk.is_some() {
             return Err(Error::IdentityMismatch);
         }
         let end = Position::new(
@@ -151,7 +151,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if self.finished
             || self.known_next.is_some()
             || self.verification.as_ref().is_none_or(|j| j.states.len() != self.rows.len())
-            || self.next_layer != 48
+            || self.next_layer != self.session.binding.layers()
             || self.next_row != 0
             || self.micro.active.is_some()
             || self.micro.cursor != 0
@@ -183,7 +183,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         view.qsa_states = state.qsa.clone();
         let mut step = view.begin(row.token, row.position)?;
         step.input = row.input.clone();
-        step.completed_layers = 48;
+        step.completed_layers = self.session.binding.layers();
         let head = execute_head(&mut step, residual)?;
         if step.forward_output != Some(head) || step.prefill_finished {
             return Err(Error::IdentityMismatch);
@@ -223,7 +223,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     fn verification_witness(&self, index: usize, residual: &InjectedResidual) -> Result<ChunkRowResidual> {
         let row = &self.rows[index];
         let mut streams = Vec::new();
-        streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
+        streams.try_reserve_exact(residual.streams().len()).map_err(|_| Error::InputAllocation)?;
         streams.extend_from_slice(residual.streams());
         Ok(ChunkRowResidual {
             binding: self.session.binding.clone(),
@@ -238,9 +238,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The last-layer residual belongs to row `index` of this session and holds finite streams.
     fn check_row_residual(&self, index: usize, residual: &InjectedResidual) -> Result<()> {
         let row = &self.rows[index];
-        residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
-        residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
-        if residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite()) {
+        let (layers, width) = (self.session.binding.layers(), self.session.binding.dims().hc_width());
+        residual.validate_origin(&self.session.binding, GrRole::Ffn(layers - 1))?;
+        let last = LayerId::new(u64::from(layers - 1), self.session.binding.layer_dimension())?;
+        residual.identity().validate(row.token, row.position, last)?;
+        if residual.streams().len() != width || residual.streams().iter().any(|v| !v.is_finite()) {
             return Err(Error::NonFinite);
         }
         Ok(())

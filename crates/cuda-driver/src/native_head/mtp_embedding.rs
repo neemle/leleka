@@ -13,7 +13,7 @@ pub(crate) struct OriginalMtpNativeGather<'ctx> {
 impl<'ctx> OriginalNativeEmbed<'ctx> {
     pub fn retain_mtp_embedding(&self) -> Result<OriginalMtpNativeEmbedding<'ctx>> {
         self.inner.validate(self.inner.context)?;
-        if self.inner.n != 2560 {
+        if self.inner.n != self.inner.context.serving().draft_shape().n {
             return Err(Error::InvalidProjectionShape);
         }
         Ok(OriginalMtpNativeEmbedding { owner: Rc::clone(&self.inner) })
@@ -51,12 +51,13 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
         if !(1..=8).contains(&t) || tokens.qwen_address() % 4 != 0 || output.qwen_address() % 4 != 0 {
             return Err(Error::InvalidProjectionShape);
         }
-        if tokens.overlaps(t * 4, output, t * 10240) {
+        let row_bytes = self.owner.n * 4;
+        if tokens.overlaps(t * 4, output, t * row_bytes) {
             return Err(Error::OutputAliasesInput);
         }
         if let Some(d) = &self.owner.device {
             let h = d.handle.ok_or(Error::ContextPoisoned)?;
-            if h.overlaps(d.bytes, tokens, t * 4) || h.overlaps(d.bytes, output, t * 10240) {
+            if h.overlaps(d.bytes, tokens, t * 4) || h.overlaps(d.bytes, output, t * row_bytes) {
                 return Err(Error::OutputAliasesInput);
             }
         }
@@ -70,14 +71,14 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
     ) -> Result<Command> {
         cmd(
             "head_embed_rows",
-            [10, t as u32, 1],
+            [(self.owner.n / 256) as u32, t as u32, 1],
             [32, 1, 1],
             vec![
                 Arg::I32(self.owner.kind as i32),
                 Arg::Address(self.owner.address()?),
                 Arg::U64(self.owner.row as u64),
                 Arg::Address(tokens.qwen_address()),
-                Arg::I64(2560),
+                Arg::I64(self.owner.n as i64),
                 Arg::Address(output.qwen_address()),
             ],
         )

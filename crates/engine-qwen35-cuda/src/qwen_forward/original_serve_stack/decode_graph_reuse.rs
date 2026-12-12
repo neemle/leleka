@@ -1,4 +1,5 @@
-//! When the assembled decode graphs may be kept for the next request (`LELEKA_DECODE_GRAPH_REUSE`, off by default).
+//! When the assembled decode graphs may be kept for the next request (`LELEKA_DECODE_GRAPH_REUSE`; unset, on when the
+//! expert cache holds every routed expert).
 //!
 //! A captured graph holds the device and mapped-host ADDRESSES of every buffer its kernels touch, never the data, so a
 //! graph set recorded for one request replays correctly in the next only when every address and every shape it was
@@ -11,9 +12,8 @@
 //! `HeldAssembly` is what the stack needs from a kept assembly: park it at the end of a request, lend the QSA owners
 //! back to the prompt executor (`OriginalVerifyQsaJournal::lend`), receive them for the next request (`take_back`,
 //! which refuses owners at other addresses) and re-arm it with the new seed (the verify bank's `rearm`, the speed
-//! session's part). The lifecycle fake implements all four; the real assembly implements the owner loan and refuses
-//! `park` and `rearm` until the bank has them, so the stack states at `open` that the switch is refused and records
-//! every request as before.
+//! session's part). The lifecycle fake and the real assembly (`original_serve_verifier/held.rs`: the journal's owner
+//! loan, `OriginalVerifier::park` / `rearm`) implement all four.
 
 /// Everything the recorded decode graphs are specific to. Two requests may share a recording only when their keys are
 /// equal. The two epochs are counters of the owners of the physical buffers: each owner bumps its counter whenever it
@@ -27,6 +27,8 @@ pub(crate) struct DecodeGraphKey {
     pub(crate) max_cells: usize,
     /// How the window stages the PCIe share of the experts: 0 DMA, 2 copy kernel (baked into the graph).
     pub(crate) pcie_mode: u8,
+    /// The windows were recorded without the PCIe and CPU legs (every routed expert has a VRAM slot).
+    pub(crate) resident_only: bool,
     /// Whether a VRAM expert tier stands behind the windows.
     pub(crate) tier: bool,
     /// The decode top-k as a thread-block cluster, as resolved for the card (the graph holds the kernel choice).
@@ -44,6 +46,7 @@ impl DecodeGraphKey {
             ("max_t", self.max_t != other.max_t),
             ("max_cells", self.max_cells != other.max_cells),
             ("pcie_mode", self.pcie_mode != other.pcie_mode),
+            ("resident-only windows", self.resident_only != other.resident_only),
             ("expert tier", self.tier != other.tier),
             ("cluster top-k", self.cluster_topk != other.cluster_topk),
             ("weights epoch", self.weights_epoch != other.weights_epoch),
@@ -264,6 +267,7 @@ mod tests {
             max_t: 8,
             max_cells: 1 << 16,
             pcie_mode: 0,
+            resident_only: false,
             tier: true,
             cluster_topk: true,
             weights_epoch: 0,

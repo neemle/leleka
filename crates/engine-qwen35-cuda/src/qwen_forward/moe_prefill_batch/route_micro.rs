@@ -6,7 +6,7 @@ use super::{
     RouteRow, SELECTED, SharedWeights, TokenLayer, down_format, driver_error, gate_up_format, validate_descriptors,
     validate_route_row,
 };
-use leleka_cuda_driver::MoeBatchPrefix;
+use leleka_cuda_driver::{Dims, MoeBatchPrefix};
 
 /// The validated host side of one window: the packed mixed rows, their identities and the shared formats.
 pub(super) struct MicroPlan {
@@ -51,7 +51,7 @@ pub(super) fn validate_micro<'ctx>(
     let tokens = reads.len();
     check_window(binding, layer, tokens)?;
     let (host, identities) = gather_reads(binding, layer, reads)?;
-    let formats = check_shared(weights, layer)?;
+    let formats = check_shared(weights, layer, binding.dims())?;
     if router.len() != EXPERTS * MIXED * 2 {
         return Err(Error::InvalidDimension);
     }
@@ -121,8 +121,8 @@ fn read_identity(
 
 /// The shared expert's real descriptors, sizes and formats. `validate_descriptors` makes all four keys agree; they
 /// must also be THIS layer's, before any CUDA write.
-fn check_shared(weights: &SharedWeights<'_, '_>, layer: LayerId) -> Result<[GdnNativeFormat; 3]> {
-    validate_descriptors(weights.keys)?;
+fn check_shared(weights: &SharedWeights<'_, '_>, layer: LayerId, dims: Dims) -> Result<[GdnNativeFormat; 3]> {
+    validate_descriptors(weights.keys, dims)?;
     if weights.keys.iter().any(|key| key.layer != layer.get()) {
         return Err(Error::IdentityMismatch);
     }
@@ -272,9 +272,7 @@ fn check_window_size(binding: &ModelBinding, layer: LayerId, tokens: usize) -> R
     if checked != layer {
         return Err(Error::IdentityMismatch);
     }
-    if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
-        return Err(Error::InvalidDimension);
-    }
+    crate::qwen_forward::moe_route::admit_fixed_router(binding.expert_count(), binding.expert_used_count())?;
     Ok(())
 }
 

@@ -1,7 +1,8 @@
 //! Numerical transport proof of the MTP verification journal (test-only).
+const COUNTS: [usize; 4] = [10_240, 10_240, 48, 48];
 use super::{
-    COUNTS, CandidatePair, Context, DeviceBuffer, Error, GdnStateFiniteGuard, Result, STATE_ELEMENTS, VALUES,
-    VerifiedRowBuffers, allocate, compute_row, download, driver_error, upload,
+    CandidatePair, Context, DeviceBuffer, Error, GdnStateFiniteGuard, Result, VerifiedRowBuffers, allocate, compute_row,
+    download, driver_error, upload,
 };
 use leleka_cuda_driver::Driver;
 
@@ -23,11 +24,11 @@ impl<'ctx> Numerical<'ctx> {
     }
     fn allocate_all(&mut self, context: &'ctx Context<'ctx>) -> Result<()> {
         self.allocate_operands(context)?;
-        self.prior = Some(allocate(context, STATE_ELEMENTS)?);
+        self.prior = Some(allocate(context, 786_432)?);
         for state in &mut self.rolling {
-            *state = Some(allocate(context, STATE_ELEMENTS)?);
+            *state = Some(allocate(context, 786_432)?);
         }
-        self.readout = Some(allocate(context, VALUES)?);
+        self.readout = Some(allocate(context, 6_144)?);
         self.guard = Some(context.gdn_state_finite_guard().map_err(driver_error)?);
         Ok(())
     }
@@ -129,7 +130,7 @@ fn run_gdn_step(
             leleka_cuda_driver::GdnStepResult { next_state: next, output: readout },
         )
         .map_err(driver_error)?;
-    Ok((download(next, STATE_ELEMENTS)?, download(readout, VALUES)?))
+    Ok((download(next, 786_432)?, download(readout, 6_144)?))
 }
 fn step_candidate<'a>(
     context: &'a Context<'_>,
@@ -140,8 +141,8 @@ fn step_candidate<'a>(
     for values in [state, &row[0][..2048], &row[0][2048..4096], &row[1][4096..], &row[2], &row[3]] {
         buffers.push(upload(context, values)?);
     }
-    let mut next = allocate(context, STATE_ELEMENTS)?;
-    let mut readout = allocate(context, VALUES)?;
+    let mut next = allocate(context, 786_432)?;
+    let mut readout = allocate(context, 6_144)?;
     let run = run_gdn_step(context, buffers, &mut next, &mut readout);
     buffers.push(next);
     buffers.push(readout);
@@ -186,7 +187,7 @@ fn rows(signed_zero: bool) -> [[Vec<f32>; 4]; 3] {
     })
 }
 fn prior_state(signed_zero: bool) -> Vec<f32> {
-    (0..STATE_ELEMENTS)
+    (0..786_432)
         .map(
             |index| {
                 if signed_zero { if index % 2 == 0 { -0.0 } else { 0.0 } } else { ((index % 19) as f32 - 9.0) / 1024.0 }
@@ -214,7 +215,7 @@ fn load_workspace(workspace: &mut Numerical<'_>, prior: &[f32], inputs: &[[Vec<f
     Ok(())
 }
 fn prior_bytes(workspace: &Numerical<'_>) -> Result<Vec<u8>> {
-    workspace.prior.as_ref().ok_or(Error::IdentityMismatch)?.copy_to_owned(STATE_ELEMENTS * 4).map_err(driver_error)
+    workspace.prior.as_ref().ok_or(Error::IdentityMismatch)?.copy_to_owned(786_432 * 4).map_err(driver_error)
 }
 fn replay_accepted(
     workspace: &mut Numerical<'_>,
@@ -228,7 +229,7 @@ fn replay_accepted(
         exact(&actual, &pair.1, words)?;
     }
     let actual =
-        download(workspace.rolling[(accepted - 1) % 2].as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+        download(workspace.rolling[(accepted - 1) % 2].as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
     exact(&actual, &expected[accepted - 1].0, words)
 }
 /// Provisional full T3, then discard/replay each real accepted length.
@@ -259,7 +260,7 @@ fn refuse_late_nonfinite(
 ) -> Result<()> {
     let state = workspace.rolling[0].as_mut().ok_or(Error::IdentityMismatch)?;
     state.copy_from_range(bad * 4, &f32::NAN.to_le_bytes()).map_err(driver_error)?;
-    if !matches!(download(state, STATE_ELEMENTS), Err(Error::NonFinite)) {
+    if !matches!(download(state, 786_432), Err(Error::NonFinite)) {
         return Err(Error::IdentityMismatch);
     }
     if guard_check(&mut workspace.guard, state)? {
@@ -282,7 +283,7 @@ fn reset_row(
 ) -> Result<()> {
     let actual = workspace.row(context, 0, None, 0)?;
     exact(&actual, &expected.1, words)?;
-    exact(&download(workspace.rolling[0].as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?, &expected.0, words)
+    exact(&download(workspace.rolling[0].as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?, &expected.0, words)
 }
 fn bind_workspace<'a, 'c>(
     context: &'c Context<'c>,
@@ -325,7 +326,7 @@ fn check_variant<'c>(
     load_workspace(workspace, &prior, &inputs)?;
     replay_preserving_prior(workspace, context, &expected, &mut tally.words)?;
     tally.guards += 1; // Abort/rejected prefix scratch never mutated the actual prior.
-    for bad in [17usize, STATE_ELEMENTS - 17] {
+    for bad in [17usize, 786_432 - 17] {
         refuse_late_nonfinite(workspace, bad, &expected[0].0, &mut tally.guards)?;
     }
     reset_row(workspace, context, &expected[0], &mut tally.words)

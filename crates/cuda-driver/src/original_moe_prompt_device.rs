@@ -14,7 +14,6 @@ use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use std::ffi::CStr;
 
 const RESERVE: usize = 128 << 20;
-const SCRATCH: usize = 2560 * 640 * 2;
 const STATUS: usize = 9 * 4;
 const MOE_ENTRIES: &[&CStr] = &[
     c"leleka_moe_prefill_zero",
@@ -36,6 +35,7 @@ const DQ_ENTRIES: &[&CStr] = &[
 pub struct OriginalMoePromptDevice<'ctx> {
     context: &'ctx Context<'ctx>,
     capacity: usize,
+    widths: MoeWidths,
     status: Option<DeviceBuffer<'ctx>>,
     scratch: Option<DeviceBuffer<'ctx>>,
     moe: Option<KernelModule>,
@@ -127,6 +127,10 @@ struct GemmSize {
     depth: usize,
 }
 
+mod moe_widths;
+use moe_widths::MoeWidths;
+mod route_plan;
+use route_plan::RoutePlan;
 mod blank;
 use blank::blank;
 use blank::common;

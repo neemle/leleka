@@ -104,6 +104,11 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             let started = std::time::Instant::now();
             let (launched, label) = self.launch_one(blas, cmd, timed)?;
             op = launched;
+            if let Err(error) = &op
+                && crate::driver_errors_traced()
+            {
+                eprintln!("prompt device command {position} ({label}) refused: {error:?}");
+            }
             if timed && op.is_ok() {
                 op = blas.synchronize();
                 crate::command_profile::add(self.profile_tag, position + 1, label, started.elapsed());

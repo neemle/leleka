@@ -3,8 +3,8 @@
 
 use super::{
     AppState, Arc, CreateRequest, Family, IntoResponse, Json, JsonRejection, Response, SharedCodec, State, StatusCode,
-    Tokenizer, Value, api_error, append_input, harmony_prompt, json, render_request, validate_live_subset,
-    vision_error,
+    Tokenizer, Value, api_error, append_input, chat_dialect, harmony_prompt, json, render_request,
+    validate_live_subset, vision_error,
 };
 
 mod intake_stages;

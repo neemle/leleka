@@ -9,7 +9,7 @@ use super::{
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn prefetch_impl(&mut self, l: usize, experts: &[i64]) -> Result<()> {
         self.live()?;
-        if l >= LAYERS || experts.is_empty() {
+        if l >= self.layers || experts.is_empty() {
             return Ok(());
         }
         let todo = self.claim_prefetch(l, experts)?;
@@ -35,7 +35,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         let mut todo = Vec::new();
         todo.try_reserve_exact(experts.len().min(N)).map_err(|_| Error::HostAllocation)?;
         for &e in experts {
-            if e < 0 || e >= EXPERTS as i64 {
+            if e < 0 || e >= self.experts as i64 {
                 continue;
             }
             let k = l * EXPERTS + e as usize;

@@ -6,6 +6,7 @@ use super::{
     Result, STREAM_BUFFER_BYTES, Seek, SeekFrom, Sha256, TokenizerMetadata, read_index_file,
     read_metadata_snapshot_with_architecture, stream_buffer_bytes, validate_tokenizer_metadata,
 };
+use leleka_model_profile::KernelSet;
 
 pub(super) fn parse_artifact_digest(value: &str) -> Result<[u8; 32]> {
     let hex = value.strip_prefix("sha256:").ok_or("invalid GGUF artifact digest")?;
@@ -70,9 +71,7 @@ pub(super) fn read_file_span_into(file: &mut File, absolute: u64, bytes: &mut [u
     // device sees a deep queue; the bytes and the failure modes are the same (`bulk_read`). Positional reads leave the
     // cursor alone, and every caller seeks before it reads. `LELEKA_LOAD_READ=legacy` keeps the sequential loop below.
     #[cfg(target_os = "linux")]
-    if bytes.len() as u64 >= crate::bulk_read::MIN_PARALLEL_BYTES
-        && !crate::settings::legacy_sequential_read()
-    {
+    if bytes.len() as u64 >= crate::bulk_read::MIN_PARALLEL_BYTES && !crate::settings::legacy_sequential_read() {
         crate::bulk_read::read_into(file, absolute, bytes, crate::bulk_read::Plan::from_env())?;
         return Ok(());
     }
@@ -91,6 +90,24 @@ pub fn check_flash_next_profile(path: &Path) -> Result<()> {
     read_index_file(&mut file, size, false)?;
     let snapshot = read_metadata_snapshot(&mut file, size, Some(FLASH_NEXT_PROFILE_KEYS), false)?;
     validate_flash_next_profile(&snapshot)
+}
+
+/// The kernel set nearest to the shape the header of the GGUF file at `path` declares; `None` for a header that cannot
+/// be read, which the digest verification refuses on its own.
+pub fn header_kernel_set(path: &Path) -> Option<&'static KernelSet> {
+    let mut file = File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    read_index_file(&mut file, size, false).ok()?;
+    let snapshot = read_metadata_snapshot(&mut file, size, Some(FLASH_NEXT_PROFILE_KEYS), false).ok()?;
+    Some(KernelSet::nearest(|key| match snapshot.values.get(format!("qwen4exp.{key}").as_str())? {
+        MetadataValue::Unsigned(value) => Some(*value),
+        _ => None,
+    }))
+}
+
+/// Why the GGUF file at `path` cannot run, when its header declares a shape whose kernel set is not ready.
+pub fn kernel_set_refusal(path: &Path) -> Option<String> {
+    header_kernel_set(path)?.refusal().map(|refusal| refusal.to_string())
 }
 
 pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result<()> {

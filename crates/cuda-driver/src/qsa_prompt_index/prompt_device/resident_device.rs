@@ -3,8 +3,8 @@ use super::{
     ArenaRows, B, CAP, Context, DECODE_POSTOPS, DeviceBuffer, Error, GATE_PTX, GATE_SHA, INDEX, IndexProgramSpans,
     KernelArguments, KernelModule, Module, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead,
     OriginalQsaPromptDevice, OriginalQsaPromptWeights, POSTOPS, PrefillPhase, ProjectionSpans, ProjectionWeight,
-    QsaNativePacking, QsaNativeWeight, QsaPromptIndexWorkspace, RESERVE, Result, S, SCRATCH, SELECT, arena_span,
-    combine, common, ffi, max_blocks, native_block, sizes,
+    QsaNativeKind, QsaNativePacking, QsaNativeWeight, QsaPromptIndexWorkspace, QsaWidths, RESERVE, Result, S, SCRATCH,
+    SELECT, arena_span, combine, common, ffi, max_blocks, sizes,
 };
 use crate::qsa_prompt_index::{
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, ResidentContinuation,

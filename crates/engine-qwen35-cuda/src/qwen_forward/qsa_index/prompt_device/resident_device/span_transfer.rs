@@ -8,7 +8,7 @@ use super::{
     OriginalQsaMappedJournal, OriginalQsaResidentAppendTarget, OriginalQsaResidentIndex, ParkedLayerSpan, ParkedPrefix,
     QsaMatrixRole, QsaNativeKind, QsaNativeWeight, QsaResident, QwenSession, Rc, ResidentCompleteDevices,
     ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaPublication,
-    ResidentQsaRow, ResidentQsaSeal, ResidentQsaSelection, Result, SpanExport, TokenLayer, device_error, native,
+    ResidentQsaRow, ResidentQsaSeal, ResidentQsaSelection, Result, SpanExport, TokenLayer, device_error, native_out,
 };
 
 impl<'ctx> ResidentQsaLayer<'ctx> {
@@ -234,7 +234,7 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         let entry = cache.qsa(binding, self.layer.get())?;
         self.check_identity(binding, context, entry)?;
         let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-        Ok((context, out, native(kind)?))
+        Ok((context, out, native_out(kind)?))
     }
     fn check_identity(&self, binding: &ModelBinding, context: &Context<'_>, entry: &QsaResident) -> Result<()> {
         if !self.binding.matches(&binding.identity())

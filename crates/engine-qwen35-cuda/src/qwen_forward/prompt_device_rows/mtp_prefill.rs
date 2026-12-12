@@ -8,7 +8,7 @@ use super::{
     PromptDeviceFinal, PromptDeviceRows, PromptWeights, Rc, Result, ScalarDraftKvRequest, ScalarPromptSources,
     SourceInput, TokenId, micro_driver_error,
 };
-use crate::model_binding::weight_binding::{MtpKind, MtpRole};
+use crate::model_binding::weight_binding::{MtpKind, MtpRole, rt_dense_shape};
 use leleka_cuda_driver::{
     CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, DraftKvSources, MtpInt8Snapshot, MtpOriginalInt8,
     OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
@@ -24,18 +24,19 @@ pub(in crate::qwen_forward) struct OriginalDraftKvPending {
     last_next: TokenId,
     completed: CompletedDraftKv,
 }
-/// The ten pack matrices of the draft prefill in the Original's acquisition order, with their kind and shape.
-const PREFILL_ROLES: [(MtpRole, (MtpKind, usize, usize)); 10] = [
-    (MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560)),
-    (MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560)),
-    (MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240)),
-    (MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560)),
-    (MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240)),
-    (MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240)),
-    (MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320)),
-    (MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560)),
-    (MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560)),
-    (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+/// The ten pack matrices of the draft prefill in the Original's acquisition order; their kind and shape are the
+/// served model's pack contract.
+const PREFILL_ROLES: [MtpRole; 10] = [
+    MtpRole::EmbeddingNorm,
+    MtpRole::FcEmbedding,
+    MtpRole::HiddenNorm,
+    MtpRole::FcHidden,
+    MtpRole::AttentionNorm,
+    MtpRole::AttentionDown,
+    MtpRole::AttentionUp,
+    MtpRole::KeyProjection,
+    MtpRole::ValueProjection,
+    MtpRole::KeyNorm,
 ];
 
 impl OriginalDraftKvPending {
@@ -208,14 +209,15 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<OriginalMtpPrefillWeights<'m, 'ctx>> {
         let context = self.sources.context;
         // Exact Original acquisition order, authentic pack descriptor checks.
-        let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
+        let shape = binding.serving().draft_shape();
+        let matrix = |role| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
             let (kind, rows, columns, buffer) = mtp.mtp_matrix(binding, context, role)?;
-            if (kind, rows, columns) != expected {
+            if Some((kind, rows, columns)) != rt_dense_shape(shape, role) {
                 return Err(Error::InvalidDimension);
             }
             Ok(buffer)
         };
-        let found = PREFILL_ROLES.iter().map(|&(role, shape)| matrix(role, shape)).collect::<Result<Vec<_>>>()?;
+        let found = PREFILL_ROLES.iter().map(|&role| matrix(role)).collect::<Result<Vec<_>>>()?;
         let [embedding_norm, embedding_fc, hidden_norm, hidden_fc, gr_norm, gr_down, gr_up, key, value, key_norm] =
             found.try_into().map_err(|_| Error::IdentityMismatch)?;
         #[rustfmt::skip]

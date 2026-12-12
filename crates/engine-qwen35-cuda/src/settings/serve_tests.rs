@@ -110,9 +110,11 @@ fn the_prefix_park_switches_are_one_or_on_and_off_by_default() {
 }
 
 #[test]
-fn the_decode_graph_reuse_is_one_or_on_and_off_by_default() {
-    assert!(!serve(&[]).decode_graph_reuse);
-    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+fn the_decode_graph_reuse_is_on_off_or_left_to_the_stack() {
+    assert_eq!(serve(&[]).decode_graph_reuse, None);
+    for (value, want) in
+        [("1", Some(true)), ("on", Some(true)), ("0", Some(false)), ("off", Some(false)), ("yes", None), ("", None)]
+    {
         assert_eq!(serve(&[("LELEKA_DECODE_GRAPH_REUSE", value)]).decode_graph_reuse, want, "reuse {value:?}");
     }
 }

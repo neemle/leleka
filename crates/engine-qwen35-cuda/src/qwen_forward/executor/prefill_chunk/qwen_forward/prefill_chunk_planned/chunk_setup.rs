@@ -79,7 +79,8 @@ impl QwenForward {
         if !native && dense_cache.gdn_four_borrow(binding, context)? {
             // Retained full QK/H/Gate/Beta are additional to the unchanged
             // typed+physical128MiB reserve, before any row/input/weight loan.
-            moe_cache.reserve_mmq_transient(binding, context, crate::qwen_forward::gdn::FOUR_BORROW_BYTES)?;
+            let retained = crate::qwen_forward::gdn::GdnShape::of(binding.dims()).four_borrow_bytes();
+            moe_cache.reserve_mmq_transient(binding, context, retained)?;
         }
         Ok(context)
     }

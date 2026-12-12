@@ -8,6 +8,7 @@ use super::{
     driver_error, rt_dense_name, rt_dense_roles, rt_dense_shape,
 };
 
+use leleka_cuda_driver::DraftShape;
 use leleka_cuda_driver::FullForwardHead;
 use leleka_cuda_driver::OriginalMtpRetainedFullWeights as FullWeights;
 
@@ -15,18 +16,18 @@ use leleka_cuda_driver::OriginalMtpRetainedFullWeights as FullWeights;
 type HeadBinding<'ctx> = (Rc<DeviceBuffer<'ctx>>, usize, Option<(Rc<DeviceBuffer<'ctx>>, Rc<DeviceBuffer<'ctx>>)>);
 
 /// Roles the scalar prefill graphs retain, in the order the driver binds them.
-const SCALAR_PREFILL_ROLES: [(MtpRole, (MtpKind, usize, usize)); 11] = [
-    (MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560)),
-    (MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560)),
-    (MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240)),
-    (MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560)),
-    (MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240)),
-    (MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240)),
-    (MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320)),
-    (MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560)),
-    (MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560)),
-    (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
-    (MtpRole::AttentionInject, (MtpKind::Bf16, 4, 10240)),
+const SCALAR_PREFILL_ROLES: [MtpRole; 11] = [
+    MtpRole::EmbeddingNorm,
+    MtpRole::FcEmbedding,
+    MtpRole::HiddenNorm,
+    MtpRole::FcHidden,
+    MtpRole::AttentionNorm,
+    MtpRole::AttentionDown,
+    MtpRole::AttentionUp,
+    MtpRole::KeyProjection,
+    MtpRole::ValueProjection,
+    MtpRole::KeyNorm,
+    MtpRole::AttentionInject,
 ];
 
 impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
@@ -41,9 +42,10 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         bank: &leleka_cuda_driver::OriginalMtpRtBank<'ctx>,
     ) -> Result<Self> {
         bank.validate_context(context).map_err(driver_error)?;
-        let dense = Self::rt_dense(bank)?;
+        let shape = binding.serving().draft_shape();
+        let dense = Self::rt_dense(bank, shape)?;
         let experts = bank.experts();
-        if bank.expert_count() != 512 || experts.len() != 707_788_800 {
+        if bank.expert_count() != shape.experts || experts.len() != shape.expert_bank_bytes() {
             return Err(Error::InvalidDimension);
         }
         let extras = Self::rt_extras(bank, &dense)?;
@@ -58,13 +60,16 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             extras,
         })
     }
-    fn rt_dense(bank: &leleka_cuda_driver::OriginalMtpRtBank<'ctx>) -> Result<Vec<RetainedDense<'ctx>>> {
+    fn rt_dense(
+        bank: &leleka_cuda_driver::OriginalMtpRtBank<'ctx>,
+        shape: DraftShape,
+    ) -> Result<Vec<RetainedDense<'ctx>>> {
         let roles = rt_dense_roles();
         let mut dense = Vec::new();
         dense.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
         for role in roles {
             let name = rt_dense_name(role).ok_or(Error::IdentityMismatch)?;
-            let (kind, rows, columns) = rt_dense_shape(role).ok_or(Error::IdentityMismatch)?;
+            let (kind, rows, columns) = rt_dense_shape(shape, role).ok_or(Error::IdentityMismatch)?;
             let tensor = bank.tensor(name, rt_kind(kind)?).ok_or(Error::InvalidDimension)?;
             if (tensor.rows(), tensor.columns()) != (rows, columns) {
                 return Err(Error::InvalidDimension);
@@ -107,7 +112,7 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             // The bank is device-resident and was matched at construction;
             // re-prove that every retained allocation still belongs to this context.
             WeightSource::RtDirectory => {
-                if self.experts.len() != 707_788_800
+                if self.experts.len() != binding.serving().draft_shape().expert_bank_bytes()
                     || self.dense.iter().any(|entry| entry.buffer.len() == 0)
                     || self.extras.iter().any(|buffer| buffer.len() == 0)
                 {
@@ -129,7 +134,9 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             WeightSource::Pinned => {
                 binding.mtp_weights().map_err(binding_error)?.dense_shape(binding, role).map_err(binding_error)?
             }
-            WeightSource::RtDirectory => rt_dense_shape(role).ok_or(Error::IdentityMismatch)?,
+            WeightSource::RtDirectory => {
+                rt_dense_shape(binding.serving().draft_shape(), role).ok_or(Error::IdentityMismatch)?
+            }
         };
         if expected != (entry.kind, entry.rows, entry.columns) {
             return Err(Error::IdentityMismatch);
@@ -161,11 +168,13 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         &self,
         binding: &ModelBinding,
         context: &Context<'ctx>,
-        table: [(MtpRole, (MtpKind, usize, usize)); N],
+        roles: [MtpRole; N],
     ) -> Result<[Rc<DeviceBuffer<'ctx>>; N]> {
+        let shape = binding.serving().draft_shape();
         let mut acquired = Vec::new();
         acquired.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
-        for (role, expected) in table {
+        for role in roles {
+            let expected = rt_dense_shape(shape, role).ok_or(Error::IdentityMismatch)?;
             acquired.push(self.acquire_matrix(binding, context, role, expected)?);
         }
         acquired.try_into().map_err(|_| Error::InvalidDimension)
@@ -228,7 +237,7 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         id_vocab: usize,
     ) -> Result<()> {
         self.validate(binding, context)?;
-        if head.columns() != 2560 || id_vocab != head.vocabulary() {
+        if head.columns() != binding.serving().draft_shape().n || id_vocab != head.vocabulary() {
             return Err(Error::InvalidDimension);
         }
         Ok(())

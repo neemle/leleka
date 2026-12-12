@@ -3,7 +3,7 @@
 
 use super::{
     Arc, AtomicBool, AtomicUsize, BufferHandle, Entry, Error, EventBank, GPU_RING_MAX, HEADROOM, Issuer, JoinHandle,
-    MAX_JOBS, META_CAP, Mutex, ORIGINAL_MMQ_GROUP, Ordering, OriginalExpertStager, OriginalGpuStream,
+    LAYER_STARTS, MAX_JOBS, META_CAP, Mutex, ORIGINAL_MMQ_GROUP, Ordering, OriginalExpertStager, OriginalGpuStream,
     OriginalPromptRows, OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllGatheredGroup,
     OriginalStreamAllGroupProducer, OriginalStreamAllMember, OriginalStreamAllOptions, OriginalStreamAllPass,
     OriginalStreamPair, Result, SOURCE_CAP, Shared, WORKER_STACK, abi, available_memory, combine, size_of, thread,

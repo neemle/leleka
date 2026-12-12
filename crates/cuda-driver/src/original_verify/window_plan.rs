@@ -13,17 +13,19 @@
 //! so the CPU computes A's experts of layer l while the GPU runs B's mixer and
 //! router of layer l. Every token's arithmetic is unchanged.
 
-/// Layers of the whole-model window (no layer split: single-GPU target).
-pub const WINDOW_LAYERS: usize = 48;
-/// QSA layers are every fourth layer starting at 3; the rest are GDN.
+/// Capacity of the per-layer tables of the window: the most layers of any compiled shape. A window runs
+/// `OriginalVerifyGeometry::layers` of them (no layer split: single-GPU target).
+pub const WINDOW_LAYERS: usize = leleka_model_profile::MAX_LAYERS as usize;
+/// QSA layers are every fourth layer starting at 3; the rest are GDN. Every compiled model has this interval (checked
+/// against the profile by the test `layer_kinds_agree_with_every_kernel_set`).
 pub const fn is_qsa_layer(layer: usize) -> bool {
     layer % 4 == 3
 }
-/// Index of a GDN layer among the 36 GDN layers (`None` for a QSA layer).
+/// Index of a GDN layer among the GDN layers of the model (`None` for a QSA layer).
 pub const fn gdn_index(layer: usize) -> Option<usize> {
     if is_qsa_layer(layer) { None } else { Some(layer - layer / 4) }
 }
-/// Index of a QSA layer among the 12 QSA layers (`None` for a GDN layer).
+/// Index of a QSA layer among the QSA layers of the model (`None` for a GDN layer).
 pub const fn qsa_index(layer: usize) -> Option<usize> {
     if is_qsa_layer(layer) { Some(layer / 4) } else { None }
 }
@@ -49,8 +51,8 @@ pub const fn ring(layer: usize, groups: usize, grp: usize) -> u32 {
     (layer * groups + grp + 1) as u32
 }
 /// Total doorbell rings of a window.
-pub const fn window_rings(groups: usize) -> usize {
-    WINDOW_LAYERS * groups
+pub const fn window_rings(layers: usize, groups: usize) -> usize {
+    layers * groups
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +88,9 @@ pub fn schedule(groups: usize, layers: usize) -> Vec<Step> {
 
 /// Staging blobs per window group: a split window halves the 16 staged blobs.
 pub const STAGING_BLOBS: usize = 16;
-pub const fn staging_blobs_per_group(groups: usize) -> usize {
-    if groups == 2 { STAGING_BLOBS / 2 } else { STAGING_BLOBS }
+/// `staging_blobs` is the window's staging (`OriginalVerifyGeometry::staging_blobs`; `STAGING_BLOBS` for Flash-Next).
+pub const fn staging_blobs_per_group(groups: usize, staging_blobs: usize) -> usize {
+    if groups == 2 { staging_blobs / 2 } else { staging_blobs }
 }
 
 /// Word offsets (int32 units) inside ONE group's GPU plan block, exactly the
@@ -145,6 +148,23 @@ mod tests {
     }
 
     #[test]
+    fn layer_kinds_agree_with_every_kernel_set() {
+        let counts: Vec<_> = leleka_model_profile::KERNEL_SETS
+            .iter()
+            .map(|set| {
+                let (g, d) = (&set.geometry, set.geometry.dims());
+                let layers = d.layers;
+                assert!((0..layers).all(|l| is_qsa_layer(l) == g.is_full_attention(l as u32)), "{}", set.id);
+                assert_eq!((0..layers).filter_map(qsa_index).count(), d.qsa_layers(), "{}", set.id);
+                assert_eq!((0..layers).filter_map(gdn_index).count(), d.gdn_layers(), "{}", set.id);
+                assert_eq!((0..d.qsa_layers()).map(qsa_layer).last(), Some(layers - 1), "{}", set.id);
+                (d.gdn_layers(), d.qsa_layers(), d.layers)
+            })
+            .collect();
+        assert_eq!(counts, [(36, 12, 48), (30, 10, 40)], "Flash-Next, then Qwen4-35B");
+    }
+
+    #[test]
     fn groups_and_row_bounds_match_record_window() {
         assert_eq!(window_groups(1, true), 1);
         assert_eq!(window_groups(2, true), 2);
@@ -172,10 +192,11 @@ mod tests {
         assert_eq!(ring(0, 2, 0), 1);
         assert_eq!(ring(0, 2, 1), 2);
         assert_eq!(ring(47, 2, 1), 96);
-        assert_eq!(window_rings(2), 96);
+        assert_eq!(window_rings(48, 2), 96);
+        assert_eq!(window_rings(40, 2), 80);
         // run's k -> (layer, group) mapping produces exactly these rings
         for groups in [1usize, 2] {
-            for k in 0..window_rings(groups) {
+            for k in 0..window_rings(WINDOW_LAYERS, groups) {
                 assert_eq!(ring(k / groups, groups, k % groups) as usize, k + 1);
             }
         }
@@ -236,7 +257,7 @@ mod tests {
             // the doorbell rings come out in order as the stream reaches each post
             let posts: Vec<u32> =
                 s.iter().filter(|x| x.phase == Phase::Post).map(|x| ring(x.layer, groups, x.group)).collect();
-            assert_eq!(posts, (1..=window_rings(groups) as u32).collect::<Vec<_>>());
+            assert_eq!(posts, (1..=window_rings(WINDOW_LAYERS, groups) as u32).collect::<Vec<_>>());
             // and the GPU rings the host in the same order from the pre side (one doorbell per pre)
             let pres: Vec<u32> =
                 s.iter().filter(|x| x.phase == Phase::Pre).map(|x| ring(x.layer, groups, x.group)).collect();
@@ -314,7 +335,7 @@ mod tests {
 
     #[test]
     fn staging_is_split_between_the_two_groups() {
-        assert_eq!(staging_blobs_per_group(1), 16);
-        assert_eq!(staging_blobs_per_group(2), 8);
+        assert_eq!(staging_blobs_per_group(1, STAGING_BLOBS), 16);
+        assert_eq!(staging_blobs_per_group(2, STAGING_BLOBS), 8);
     }
 }

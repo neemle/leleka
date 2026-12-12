@@ -125,6 +125,15 @@ STRATA_GU_FMTS(STRATA_WINDOW_GU)
         window_down_body<T>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);                                      \
     }
 STRATA_D_FMTS(STRATA_WINDOW_DOWN)
+#if defined(LELEKA_GEOMETRY_Q4_LITE)
+// The IQ down formats of the GSQ-RCO Qwen4 files (upstream Strata carries them in its STRATA_D_FMTS); the decoders
+// are the gate/up ones above.  Only the q4_lite kernel set has these entries.
+STRATA_WINDOW_DOWN(16)
+STRATA_WINDOW_DOWN(17)
+STRATA_WINDOW_DOWN(18)
+STRATA_WINDOW_DOWN(21)
+STRATA_WINDOW_DOWN(22)
+#endif
 #undef STRATA_WINDOW_DOWN
 
 }  // namespace strata::kernels

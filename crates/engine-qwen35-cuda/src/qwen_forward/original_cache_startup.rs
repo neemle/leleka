@@ -1,7 +1,7 @@
 //! Literal generate.cpp expert-cache sizing/retry and STRP profile reader.
 //! Counts are planning metadata; only the returned physical cache owns slots.
 use super::contract::{Error, Result};
-use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole};
+use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole, RoutedShape};
 use leleka_cuda_driver::{Context, OriginalExpertCache};
 use std::{fs::File, io::Read, path::Path};
 
@@ -31,6 +31,18 @@ impl OriginalRankedExperts {
     pub(crate) fn is_empty(&self) -> bool {
         self.pairs.is_empty()
     }
+    /// Every routed expert of the model, layer by layer in expert order: the rank of a placement that keeps them all
+    /// (the order follows the file, so the load reads it forwards).
+    pub(crate) fn all(shape: RoutedShape) -> Self {
+        Self::first(shape, shape.layers * shape.experts)
+    }
+    /// The first `resident` experts of the computed placement order (`leleka_model_profile::placement_order`): all of
+    /// them layer by layer, else one expert of every layer in turn so each layer keeps an equal share.
+    pub(crate) fn first(shape: RoutedShape, resident: usize) -> Self {
+        let pairs = leleka_cuda_driver::placement_order(shape.layers, shape.experts, resident);
+        let requested_slots = pairs.len() as u32;
+        Self { pairs, requested_slots }
+    }
 }
 
 // (layers, experts, requested slots, pair count) of a STRP header that matches the binding.
@@ -42,7 +54,7 @@ fn read_header(file: &mut File, binding: &ModelBinding) -> Result<(u32, u32, u32
     }
     let word = |at| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
     let (layers, experts, want, count) = (word(8), word(12), word(16), word(20));
-    if layers != binding.layer_count() || experts != 512 || count > want {
+    if layers != binding.layer_count() || experts as usize != binding.routed_shape().experts || count > want {
         return Err(Error::InvalidDimension);
     }
     Ok((layers, experts, want, count))
@@ -65,18 +77,24 @@ pub(crate) struct OriginalCacheOptions {
     pub prefill_capacity: usize,
     pub prefill_borrow: bool,
     pub per_layer: bool,
+    /// Bytes of empty slots appended after the profile's slots for the prompt path to borrow, so a loan never takes a
+    /// resident expert's slot (0: none).
+    pub tail_bytes: usize,
 }
-#[derive(Clone, Copy)]
-struct Geometry {
-    layer_bytes: [usize; 48],
-    max_blob: usize,
+/// The model's routed layers and the bytes of one routed expert of each (its gate, up and down together).
+#[derive(Clone)]
+pub(crate) struct Geometry {
+    pub(crate) shape: RoutedShape,
+    pub(crate) layer_bytes: Vec<usize>,
+    pub(crate) max_blob: usize,
 }
 impl Geometry {
-    fn from_binding(binding: &ModelBinding) -> Result<Self> {
-        if binding.layer_count() != 48 {
+    pub(crate) fn from_binding(binding: &ModelBinding) -> Result<Self> {
+        let shape = binding.routed_shape();
+        if binding.layer_count() as usize != shape.layers {
             return Err(Error::InvalidDimension);
         }
-        let mut layer_bytes = [0usize; 48];
+        let mut layer_bytes = vec![0usize; shape.layers];
         for (layer, total) in layer_bytes.iter_mut().enumerate() {
             for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
                 let d = binding.moe_preload_descriptor(layer as u32, 0, role).map_err(|_| Error::IdentityMismatch)?;
@@ -90,7 +108,20 @@ impl Geometry {
         if max_blob == 0 {
             return Err(Error::InvalidDimension);
         }
-        Ok(Self { layer_bytes, max_blob })
+        Ok(Self { shape, layer_bytes, max_blob })
+    }
+    /// The bytes of every routed expert of the model, each in a slot of its own layer's size.
+    pub(crate) fn experts_bytes(&self) -> Result<usize> {
+        let layers = self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
+        layers.checked_mul(self.shape.experts).ok_or(Error::Overflow)
+    }
+    /// The aligned slot bytes of one expert of each layer, in layer order.
+    pub(crate) fn slot_bytes(&self) -> Result<Vec<u64>> {
+        self.layer_bytes.iter().map(|&bytes| align(bytes).map(|aligned| aligned as u64)).collect()
+    }
+    /// The empty slots (of the largest blob, with one spare for the rounding) that hold `bytes`.
+    pub(crate) fn tail_slots(&self, bytes: usize) -> usize {
+        if bytes == 0 { 0 } else { bytes.div_ceil(self.max_blob) + 1 }
     }
 }
 /// `layers`: the per-layer plan (`--expert-cache-per-layer` on a native pack, generate.cpp ~6333): `quota` slots of
@@ -114,7 +145,9 @@ struct Plan {
     slots: usize,
     sizes: Vec<usize>,
     blob: usize,
-    layers: Option<(usize, [usize; 48])>,
+    /// The model's layers and experts per layer: the cache's tables.
+    shape: RoutedShape,
+    layers: Option<(usize, Vec<usize>)>,
 }
 impl Plan {
     fn bytes(&self) -> Result<usize> {
@@ -125,9 +158,10 @@ impl Plan {
         }
     }
     /// The per-layer list for `quota` slots per layer.
-    fn per_layer_sizes(quota: usize, layer_bytes: &[usize; 48]) -> Result<Vec<usize>> {
+    fn per_layer_sizes(quota: usize, layer_bytes: &[usize]) -> Result<Vec<usize>> {
         let mut sizes = Vec::new();
-        sizes.try_reserve_exact(quota.checked_mul(48).ok_or(Error::Overflow)?).map_err(|_| Error::InputAllocation)?;
+        let total = quota.checked_mul(layer_bytes.len()).ok_or(Error::Overflow)?;
+        sizes.try_reserve_exact(total).map_err(|_| Error::InputAllocation)?;
         for &b in layer_bytes {
             for _ in 0..quota {
                 sizes.push(b);
@@ -158,7 +192,7 @@ impl Plan {
         };
         // the same quota of every layer that fits `keep` (a truncated list would shift the layers' slot ranges)
         let sum = layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
-        *quota = (keep / sum).min(512);
+        *quota = (keep / sum).min(self.shape.experts);
         if *quota == 0 {
             self.slots = 0;
             self.sizes.clear();
@@ -229,12 +263,13 @@ pub(crate) fn open<'ctx>(
     let sizing = (free, reserve, pending_mtp_bind_bytes);
     let slots = slot_sizing::initial_slots(&options, &geometry, sizing, profile)?;
     let memory = &binding.settings().memory;
+    let max_blob = geometry.max_blob;
     let plan =
         slot_sizing::size_plan(context, (&options, profile), (geometry, slots, reserve), memory.per_layer_sized)?;
     if plan.slots == 0 {
         return Ok(None);
     }
-    let retry = slot_sizing::Retry::of(&options, (reserve, geometry.max_blob), memory);
+    let retry = slot_sizing::Retry::of(&options, (reserve, max_blob), memory);
     slot_sizing::open_with_retry(context, &retry, plan)
 }
 
@@ -279,11 +314,14 @@ mod budget_room_tests {
 #[cfg(test)]
 mod per_layer_plan_tests {
     use super::*;
-    fn layer_bytes() -> [usize; 48] {
-        let mut b = [2_000_000usize; 48];
+    fn layer_bytes() -> Vec<usize> {
+        let mut b = vec![2_000_000usize; 48];
         b[3] = 2_660_000;
         b[47] = 1_500_000;
         b
+    }
+    fn flash() -> RoutedShape {
+        RoutedShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims())
     }
     #[test]
     fn the_per_layer_list_is_a_quota_of_every_layers_own_blob_in_layer_order() {
@@ -302,7 +340,8 @@ mod per_layer_plan_tests {
         let lb = layer_bytes();
         let quota = 100;
         let sizes = Plan::per_layer_sizes(quota, &lb).unwrap();
-        let mut plan = Plan { slots: sizes.len(), sizes, blob: 2_660_000, layers: Some((quota, lb)) };
+        let mut plan =
+            Plan { slots: sizes.len(), sizes, blob: 2_660_000, shape: flash(), layers: Some((quota, lb.clone())) };
         let before = plan.bytes().unwrap();
         assert!(plan.shrink_to(before / 4 * 3).unwrap());
         let q = plan.slots / 48;
@@ -321,5 +360,43 @@ mod per_layer_plan_tests {
         let uniform = bytes / 2_660_000;
         let sum: usize = lb.iter().map(|&b| align(b).unwrap()).sum();
         assert!((bytes / sum) * 48 > uniform);
+    }
+    #[test]
+    fn a_qwen4_plan_owns_forty_layers_and_caps_the_quota_at_its_256_experts() {
+        let qwen4 = RoutedShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        let lb = vec![1_500_000usize; qwen4.layers];
+        let sizes = Plan::per_layer_sizes(3, &lb).unwrap();
+        assert_eq!(sizes.len(), 3 * 40);
+        let mut plan = Plan { slots: sizes.len(), sizes, blob: 1_500_000, shape: qwen4, layers: Some((3, lb)) };
+        // far more room than 256 slots of every layer: the quota stops at the experts of a layer
+        assert!(plan.shrink_to(usize::MAX / 4).unwrap());
+        assert_eq!(plan.slots, 256 * 40);
+        assert_eq!(plan.layers.as_ref().map(|(quota, _)| *quota), Some(256));
+    }
+    fn qwen4_geometry(layer_bytes: Vec<usize>) -> Geometry {
+        let max_blob = *layer_bytes.iter().max().unwrap();
+        Geometry { shape: RoutedShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims()), layer_bytes, max_blob }
+    }
+    #[test]
+    fn the_everything_resident_set_is_every_pair_layer_by_layer_in_expert_order() {
+        let shape = RoutedShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        let all = OriginalRankedExperts::all(shape);
+        assert_eq!(all.pairs().len(), 40 * 256);
+        assert_eq!((all.pairs()[0], all.pairs()[255], all.pairs()[256]), ((0, 0), (0, 255), (1, 0)));
+        assert_eq!(all.pairs()[40 * 256 - 1], (39, 255));
+        assert_eq!(all.requested_slots() as usize, 40 * 256);
+    }
+    #[test]
+    fn every_expert_is_counted_in_a_slot_of_its_own_layers_size_and_the_tail_holds_the_prompt_bytes() {
+        let mut layer_bytes = vec![1_300_000usize; 40];
+        layer_bytes[1] = 1_000_000;
+        let geometry = qwen4_geometry(layer_bytes);
+        let aligned = |bytes: usize| align(bytes).unwrap();
+        let sum: usize = geometry.layer_bytes.iter().map(|&b| aligned(b)).sum();
+        assert_eq!(geometry.experts_bytes().unwrap(), sum * 256);
+        assert_eq!(geometry.tail_slots(0), 0);
+        // whole slots of the largest blob that cover the bytes, plus one spare for the rounding
+        assert_eq!(geometry.tail_slots(555 << 20), (555usize << 20).div_ceil(1_300_000) + 1);
+        assert!(geometry.tail_slots(555 << 20) * geometry.max_blob > 555 << 20);
     }
 }

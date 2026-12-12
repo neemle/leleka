@@ -8,7 +8,7 @@ impl OriginalVerifyWindow<'_> {
     pub(crate) fn validate_mtp_geometry(&self) -> Result<()> {
         self.validate_context(self.physical.context)?;
         let g = self.physical.layout.geometry;
-        if g.hc != 4 || g.n != 2560 || !(1..=8).contains(&self.rows) {
+        if g.hc != 4 || !(1..=8).contains(&self.rows) {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
@@ -20,7 +20,7 @@ impl OriginalVerifyWindow<'_> {
         self.physical.validate(self.physical.context)?;
         let s = self.physical.layout.span("R")?;
         let b = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        Ok(handle(b)?.checked_subspan(b.len(), s.offset, self.rows * 40960)?.qwen_address())
+        Ok(handle(b)?.checked_subspan(b.len(), s.offset, self.rows * self.residual_row_bytes())?.qwen_address())
     }
 }
 
@@ -34,10 +34,15 @@ impl OriginalVerifyWindow<'_> {
         }
         let s = self.physical.layout.span("R")?;
         let b = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        if rows * 40960 > s.bytes {
+        if rows * self.residual_row_bytes() > s.bytes {
             return Err(Error::InvalidSize);
         }
-        handle(b)?.checked_subspan(b.len(), s.offset, rows * 40960)
+        handle(b)?.checked_subspan(b.len(), s.offset, rows * self.residual_row_bytes())
+    }
+    /// Bytes of one row of the residual bank: all streams.
+    fn residual_row_bytes(&self) -> usize {
+        let g = self.physical.layout.geometry;
+        g.hc * g.n * 4
     }
 }
 

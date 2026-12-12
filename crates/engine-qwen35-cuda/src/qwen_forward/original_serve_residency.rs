@@ -29,7 +29,7 @@ use super::{
     original_serve_seed::SwapSources,
     original_serve_verifier::driver_error,
 };
-use crate::model_binding::weight_binding::ModelBinding;
+use crate::model_binding::weight_binding::{ModelBinding, RoutedShape};
 use crate::settings::EnvSource;
 use leleka_cuda_driver::{
     Context, MappedExpertBank, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream,
@@ -42,9 +42,12 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+/// The Flash-Next counts the unit tests of this tier pin; the tier itself takes layers, experts and experts per token
+/// from the bound model (`ResidencyState::shape`).
+#[cfg(test)]
 const LAYERS: usize = 48;
+#[cfg(test)]
 const EXPERTS: usize = 512;
-const TOP_K: usize = 10;
 /// expert_source.cpp `kMaxWindowEntries`.
 const MAX_WINDOW_ENTRIES: usize = 128;
 /// generate.cpp: a loan keeps at least this many slots for the decode tier.
@@ -130,6 +133,13 @@ pub(crate) struct ExpertTierConfig {
     /// 100k+ prompt
     /// replaces a good starting set with a worse one.
     pub(crate) seed_max_rows: usize,
+    /// Test override of the profile's `placement.expert_residency` (`LELEKA_ORIGINAL_SERVE_EXPERT_RESIDENCY`).
+    pub(crate) residency_override: Option<leleka_cuda_driver::ExpertResidency>,
+    /// Test override of the profile's `placement.warm_rate_mib_s` (`LELEKA_ORIGINAL_SERVE_WARM_MIB_S`).
+    pub(crate) warm_rate_override_mib_s: Option<u32>,
+    /// The operator's model profile file (`LELEKA_ORIGINAL_SERVE_MODEL_PROFILE`): preferred over the shipped profiles
+    /// when the placement is chosen for the measured host.
+    pub(crate) model_profile: Option<PathBuf>,
 }
 /// VRAM the per-request verifier (bank, canonical GDN image, window graphs, commit graph) takes at the start of a
 /// decode phase,
@@ -224,8 +234,10 @@ pub(crate) struct PcieAuto {
 }
 
 /// What survives requests: the routed counts of the adaptive tier (`drive.d.usage`) and the counters.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct ResidencyState {
+    /// The bound model's layers, experts and experts per token: the tables below are `layer * experts + expert`.
+    pub(crate) shape: RoutedShape,
     usage: Vec<f32>,
     pub(crate) stats: ResidencyStats,
     /// generate.cpp `--dump-routing FILE` (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`): every decode window row's routed
@@ -262,7 +274,7 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) adapt_tuning: AdaptTuning,
     /// The route tail skip rank of this decode phase (0 = off; `effective_tail_rank`).
     pub(in crate::qwen_forward) tail_rank: u32,
-    /// `layer * 512 + expert` -> the expert's pages are page-locked (`MappedExpertBank::locked_experts`); empty =
+    /// `layer * experts + expert` -> the expert's pages are page-locked (`MappedExpertBank::locked_experts`); empty =
     /// every expert may
     /// take the PCIe share. Filled only under `LELEKA_PCIE_LOCKED_ONLY` on a pageable bank.
     pub(in crate::qwen_forward) pcie_locked: Vec<bool>,
@@ -303,6 +315,11 @@ mod source_spans;
 #[cfg(test)]
 mod strata_pcie_auto_tests;
 pub(super) use source_spans::source_spans;
+mod full_residency;
+mod kv_window;
+pub(in crate::qwen_forward) use kv_window::kv_spec;
+pub(in crate::qwen_forward) use kv_window::resident_cells as kv_resident_cells;
+pub(in crate::qwen_forward) use full_residency::Request as PlacementRequest;
 mod open_tier;
 pub(in crate::qwen_forward) use open_tier::loan_slots;
 pub(in crate::qwen_forward) use open_tier::open_tier;

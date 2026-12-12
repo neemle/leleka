@@ -119,7 +119,8 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
     }
     /// The final FFN residual sits at the last layer, is the full ten-stream width and is finite.
     fn check_prefill_residual(&self, residual: &InjectedResidual, identity: TokenLayer) -> Result<()> {
-        if identity.layer().get() != self.session.layer_count - 1 || residual.streams().len() != 10240 {
+        let width = self.session.binding.dims().hc_width();
+        if identity.layer().get() != self.session.layer_count - 1 || residual.streams().len() != width {
             return Err(Error::IdentityMismatch);
         }
         if residual.streams().iter().any(|value| !value.is_finite()) {

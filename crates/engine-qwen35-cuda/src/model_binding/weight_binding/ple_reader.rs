@@ -7,12 +7,15 @@
 //! condition that prevents opening the reader falls back to that synchronous
 //! path, which stays the oracle.
 
-use super::{GlobalRole, InputBindingError, InputResult, ModelBinding, PLE_ROW_VALUES, PLE_ROWS, TensorRole, decode};
+use super::{GlobalRole, InputBindingError, InputResult, ModelBinding, PLE_ROWS, TensorRole, decode};
 use crate::settings::EnvSource;
 use leleka_model_format::ple_reader::{PleReader, PleReaderConfig, Ticket};
 use std::time::Duration;
 
-const ROW_BYTES: usize = 90;
+/// Bytes of one PLE row of `values` IQ4_NL numbers: 18 bytes a block of 32.
+pub(super) const fn row_bytes(values: usize) -> usize {
+    values / 32 * 18
+}
 const HEADS: usize = 16;
 
 /// Reader configuration, from `LELEKA_PLE_*` / `LELEKA_SSD_KEEPALIVE*`. A set
@@ -80,11 +83,11 @@ pub(crate) enum PlePending {
 }
 
 /// Decode one batch of 16 raw rows exactly as `ple_row` decodes a single one.
-pub(super) fn decode_batch(bytes: &[u8]) -> InputResult<Vec<Box<[f32]>>> {
-    if bytes.len() != HEADS * ROW_BYTES {
+pub(super) fn decode_batch(bytes: &[u8], values: usize) -> InputResult<Vec<Box<[f32]>>> {
+    if bytes.len() != HEADS * row_bytes(values) {
         return Err(InputBindingError::Read);
     }
-    bytes.chunks_exact(ROW_BYTES).map(|row| decode::row(20, row, PLE_ROW_VALUES)).collect()
+    bytes.chunks_exact(row_bytes(values)).map(|row| decode::row(20, row, values)).collect()
 }
 
 /// An unbuffered duplicate of `file`, accepted only if it names the same inode
@@ -130,14 +133,14 @@ impl ModelBinding {
             artifact.row_table_source(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding))
         };
         let source = match source {
-            Ok(source) if source.n_rows == PLE_ROWS && source.row_bytes == ROW_BYTES as u64 => source,
+            Ok(source) if self.is_ple_table(&source) => source,
             _ => {
                 eprintln!("leleka-ple-reader-unavailable: row table geometry; using synchronous reads");
                 return Ok(None);
             }
         };
         let mut config = PleReaderConfig::new(source.table_offset, source.n_rows);
-        config.row_bytes = ROW_BYTES;
+        config.row_bytes = row_bytes(self.dims().ple_width);
         config.max_inflight = policy.max_inflight;
         config.cache_rows = policy.cache_rows;
         config.io_threads = if policy.inline { Some(0) } else { None };
@@ -155,9 +158,14 @@ impl ModelBinding {
         Ok(Some(reader))
     }
 
+    /// Whether the row table has the rows and row size of the bound n-gram table.
+    fn is_ple_table(&self, source: &leleka_model_format::qwen4exp::RowTableSource) -> bool {
+        source.n_rows == self.constants.ple_rows() && source.row_bytes == row_bytes(self.dims().ple_width) as u64
+    }
+
     /// Start fetching the 16 rows of a token; bounds are checked first.
     pub(crate) fn ple_issue(&self, rows: &[u64; HEADS]) -> InputResult<PlePending> {
-        if rows.iter().any(|&row| row >= PLE_ROWS) {
+        if rows.iter().any(|&row| row >= self.constants.ple_rows()) {
             return Err(InputBindingError::Range);
         }
         match self.ple_reader()? {
@@ -175,7 +183,7 @@ impl ModelBinding {
             PlePending::Reader(ticket, _) => {
                 let reader = self.ple_reader()?.ok_or(InputBindingError::Read)?;
                 let bytes = reader.collect(ticket).map_err(|_| InputBindingError::Read)?;
-                decode_batch(&bytes)
+                decode_batch(&bytes, self.dims().ple_width)
             }
             PlePending::Rows(rows) => rows.iter().map(|&row| self.ple_row(row)).collect(),
         }
@@ -226,18 +234,21 @@ mod tests {
 
     #[test]
     fn decode_batch_equals_single_row_decoding_and_checks_length() {
-        let mut bytes = Vec::new();
-        for r in 0..HEADS {
-            for k in 0..ROW_BYTES {
-                // f16 1.0 scale per 18-byte block
-                bytes.push(if k % 18 < 2 { [0x00, 0x3C][k % 18] } else { (r * 5 + k) as u8 });
+        for (values, row_size) in [(160, 90), (128, 72)] {
+            assert_eq!(row_bytes(values), row_size);
+            let mut bytes = Vec::new();
+            for r in 0..HEADS {
+                for k in 0..row_size {
+                    // f16 1.0 scale per 18-byte block
+                    bytes.push(if k % 18 < 2 { [0x00, 0x3C][k % 18] } else { (r * 5 + k) as u8 });
+                }
             }
+            let batch = decode_batch(&bytes, values).unwrap();
+            for (r, row) in batch.iter().enumerate() {
+                let single = decode::row(20, &bytes[r * row_size..(r + 1) * row_size], values).unwrap();
+                assert_eq!((row, row.len()), (&single, values));
+            }
+            assert_eq!(decode_batch(&bytes[1..], values).unwrap_err(), InputBindingError::Read);
         }
-        let batch = decode_batch(&bytes).unwrap();
-        for (r, row) in batch.iter().enumerate() {
-            let single = decode::row(20, &bytes[r * ROW_BYTES..(r + 1) * ROW_BYTES], PLE_ROW_VALUES).unwrap();
-            assert_eq!(row, &single);
-        }
-        assert_eq!(decode_batch(&bytes[1..]).unwrap_err(), InputBindingError::Read);
     }
 }

@@ -3,8 +3,8 @@
 
 use super::{
     CHUNK_DEVICE_CHARGE, Cell, Context, Error, GdnChunkDevice, GdnChunkStart, GdnPrior, Operands, ROWS, Rc,
-    RecurrenceOperands, Reference, Result, STATE_ELEMENTS, allocate, convolve, driver_error, preflight_budget, recur,
-    upload, validate_values,
+    RecurrenceOperands, Reference, Result, allocate, convolve, driver_error, preflight_budget, recur, upload,
+    validate_values,
 };
 
 impl Operands {
@@ -22,12 +22,12 @@ pub(super) fn operands(row: usize) -> Operands {
     }
 }
 pub(super) fn convolution_input(row: usize) -> Vec<f32> {
-    (0..super::super::super::CHANNELS)
+    (0..10_240usize)
         .map(|i| if row == 2 && i.is_multiple_of(2) { -0.0 } else { ((i + row * 7) % 23) as f32 / 64.0 - 0.171875 })
         .collect()
 }
 pub(super) fn convolution_weights() -> Vec<f32> {
-    (0..4 * super::super::super::CHANNELS).map(|i| ((i % 7) as f32 - 3.0) / 32.0).collect()
+    (0..4 * 10_240).map(|i| ((i % 7) as f32 - 3.0) / 32.0).collect()
 }
 pub(super) fn difference(left: &[f32], right: &[f32]) -> Result<usize> {
     if left.len() != right.len() {
@@ -78,14 +78,14 @@ pub(super) fn component_owner<'ctx>(
     start: GdnChunkStart,
 ) -> Result<GdnChunkDevice<'ctx>> {
     let mut owner = GdnChunkDevice::empty(context, Rc::new(Cell::new(false)), start);
-    validate_values(owner.start.prior().values(), STATE_ELEMENTS)?;
+    validate_values(owner.start.prior().values(), 786_432)?;
     preflight_budget(
         context.budget_bytes(),
         context.allocated_bytes().checked_add(CHUNK_DEVICE_CHARGE).ok_or(Error::Overflow)?,
     )?;
     owner.history = Some(owner.start.prior().history().to_vec().into_boxed_slice());
     owner.state = Some(upload(context, owner.start.prior().values())?);
-    owner.next = Some(allocate(context, STATE_ELEMENTS)?);
+    owner.next = Some(allocate(context, 786_432)?);
     owner.guard = Some(context.gdn_state_finite_guard().map_err(driver_error)?);
     Ok(owner)
 }

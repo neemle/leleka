@@ -195,6 +195,7 @@ fn governor_args(
     crate::memory_governor::StartArgs {
         geometry: env.serving.geometry,
         kv_resident: options.kv_resident.unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
+        qsa_layers: env.serving.kernel_set.geometry.dims().qsa_layers(),
         gpu_budget_bytes: config.gpu_budget_bytes,
         kar_file_backed: inherited.map(InheritedKarArchive::file_backed),
         kar_sparse_bytes: inherited

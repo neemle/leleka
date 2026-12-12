@@ -273,4 +273,5 @@ fn guarded(guard: NanGuard, max_new: usize) -> (Fake, OriginalSpecController, Ve
 
 mod adaptation_join_failure_is_reported;
 mod config_rejects_out_of_range;
+mod draft_idle_chain;
 mod non_finite_window;

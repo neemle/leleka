@@ -174,9 +174,9 @@ impl QsaGeometry {
     }
 }
 
-/// What the INT8 KV of the twelve streamed QSA layers costs for one context and resident window (the Rust
-/// owners' actual sizes: `QsaPromptKv` resident pools, page table and resolver state in VRAM, the pinned
-/// mapped host copy, and the one model-owned staging pool of the prompt path). A Leleka extension next to
+/// What the INT8 KV of the streamed QSA layers (one set of owners per layer) costs for one context and resident
+/// window (the Rust owners' actual sizes: `QsaPromptKv` resident pools, page table and resolver state in VRAM,
+/// the pinned mapped host copy, and the one model-owned staging pool of the prompt path). A Leleka extension next to
 /// `memory_plan` (whose plan.hpp arithmetic charges the whole KV to VRAM and stays the admission rule).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KvStreamFootprint {
@@ -186,20 +186,18 @@ pub struct KvStreamFootprint {
     pub resident_pages: usize,
     /// VRAM of one layer: resident runs + page table + resolver state.
     pub layer_vram_bytes: usize,
-    /// VRAM of the twelve layers.
+    /// VRAM of all the QSA layers.
     pub vram_bytes: usize,
-    /// Pinned, device-mapped host memory of the twelve host copies.
+    /// Pinned, device-mapped host memory of the host copies of all the QSA layers.
     pub pinned_host_bytes: usize,
     /// The prompt path's staging pool (one per model, VRAM).
     pub stage_bytes: usize,
 }
 
-/// QSA layers of the served model.
-pub const QSA_LAYERS: usize = 12;
-
 impl QsaGeometry {
-    /// [`KvStreamFootprint`] of this context with `--kv-resident resident_cells`.
-    pub fn kv_stream_footprint(self, resident_cells: usize) -> R<KvStreamFootprint> {
+    /// [`KvStreamFootprint`] of this context over the `qsa_layers` QSA layers of the served model with
+    /// `--kv-resident resident_cells`.
+    pub fn kv_stream_footprint(self, resident_cells: usize, qsa_layers: usize) -> R<KvStreamFootprint> {
         let resident_pages = self.resident_pages_for(resident_cells)?;
         let layer_vram_bytes = self.resident_bytes_with(resident_pages, stream_map_bytes(resident_pages)?)?;
         Ok(KvStreamFootprint {
@@ -207,8 +205,8 @@ impl QsaGeometry {
             resident_cells,
             resident_pages,
             layer_vram_bytes,
-            vram_bytes: mul(layer_vram_bytes, QSA_LAYERS)?,
-            pinned_host_bytes: mul(self.mapped_host_bytes()?, QSA_LAYERS)?,
+            vram_bytes: mul(layer_vram_bytes, qsa_layers)?,
+            pinned_host_bytes: mul(self.mapped_host_bytes()?, qsa_layers)?,
             stage_bytes: self.stage_bytes()?,
         })
     }

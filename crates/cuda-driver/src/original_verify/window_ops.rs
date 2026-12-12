@@ -46,9 +46,9 @@ pub const UNBOUND_PRODUCERS: &[&str] = &[];
 /// graphs' lifetime with the expert source that defines them.
 #[derive(Clone, Debug)]
 pub struct OriginalVerifyExpertLayout {
-    blob_bytes: [usize; WINDOW_LAYERS],
+    blob_bytes: Vec<usize>,
     /// Gate, up and down bytes of one expert per layer (the three registered spans the PCIe copy kernel reads).
-    role_bytes: Option<[[usize; 3]; WINDOW_LAYERS]>,
+    role_bytes: Option<Vec<[usize; 3]>>,
 }
 
 /// The all-owner aggregate of one captured window graph: the GDN journal, the

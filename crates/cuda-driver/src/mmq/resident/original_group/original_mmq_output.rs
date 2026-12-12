@@ -2,7 +2,8 @@
 //! prompt Dm arena or Down slots, after proving shapes, owners, extents and non-overlap.
 
 use super::{
-    Context, D, DeviceBuffer, Error, OriginalGroupBank, OriginalMmqLayer, OriginalMmqOutput, Result, combine, ffi,
+    Context, D, DeviceBuffer, Error, GroupWidths, OriginalGroupBank, OriginalMmqLayer, OriginalMmqOutput, Result,
+    combine, ffi,
 };
 
 impl OriginalMmqOutput<'_, '_, '_> {
@@ -11,7 +12,7 @@ impl OriginalMmqOutput<'_, '_, '_> {
     pub fn copy_group_down_to_prompt(&self, read: &crate::OriginalDeviceGrRead<'_, '_, '_>) -> Result<()> {
         let layer = &*self.layer;
         let bank = layer.bank()?;
-        if !read.context_matches(bank.context) || read.rows() as u32 != layer.total / 10 {
+        if !read.context_matches(bank.context) || read.rows() as u32 != layer.total / GroupWidths::active().used() {
             return Err(Error::ContextMismatch);
         }
         let (dm, extent) = read.lease().span(crate::PrefillPhase::Moe, "Dm")?;
@@ -45,7 +46,8 @@ impl OriginalMmqOutput<'_, '_, '_> {
         }
         let start = layer.bounds[layer.next + expert] - layer.bounds[layer.next];
         let count = layer.counts[layer.next + expert];
-        let group_bytes = (layer.bounds[layer.next + layer.staged] - layer.bounds[layer.next]) as usize * 10240;
+        let rows = (layer.bounds[layer.next + layer.staged] - layer.bounds[layer.next]) as usize;
+        let group_bytes = GroupWidths::active().hidden_bytes(rows);
         let source = layer.handle(D, 0, group_bytes, 4)?;
         let handles = layer.down_column_handles(b, (source, group_bytes), (start, count), copies)?;
         if copies.windows(2).any(|w| w[0].0 >= w[1].0) {
@@ -90,10 +92,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<(ffi::BufferHandle, ffi::BufferHandle, usize)> {
         let start = self.bounds[self.next] as usize;
         let count = (self.bounds[self.next + self.staged] - self.bounds[self.next]) as usize;
-        let bytes = count.checked_mul(10240).ok_or(Error::InvalidProjectionShape)?;
+        let row_bytes = GroupWidths::active().hidden_bytes(1);
+        let bytes = count.checked_mul(row_bytes).ok_or(Error::InvalidProjectionShape)?;
         let source = self.handle(D, 0, bytes, 4)?;
         let destination =
-            dm.checked_subspan(extent, start.checked_mul(10240).ok_or(Error::InvalidProjectionShape)?, bytes)?;
+            dm.checked_subspan(extent, start.checked_mul(row_bytes).ok_or(Error::InvalidProjectionShape)?, bytes)?;
         Ok((source, destination, bytes))
     }
     /// (whole destination, its Down slot, the column's source span) of every requested copy.
@@ -106,12 +109,13 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<Vec<DownColumn>> {
         let mut handles = Vec::new();
         handles.try_reserve_exact(copies.len()).map_err(|_| Error::HostAllocation)?;
+        let row_bytes = GroupWidths::active().hidden_bytes(1);
         for (column, dest, slot) in copies.iter() {
             let dh = self.check_down_destination(b, dest, (*column, *slot, count), &handles)?;
             handles.push((
                 dh,
                 dh.moe_down_slot(*slot)?,
-                source.checked_subspan(group_bytes, (start + column) as usize * 10240, 10240)?,
+                source.checked_subspan(group_bytes, (start + column) as usize * row_bytes, row_bytes)?,
             ));
         }
         Ok(handles)
@@ -124,7 +128,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         (column, slot, count): (u32, u32, u32),
         prior: &[DownColumn],
     ) -> Result<ffi::BufferHandle> {
-        if column >= count || slot >= 10 || dest.bytes != 102400 {
+        let w = GroupWidths::active();
+        if column >= count || slot >= w.used() || dest.bytes != w.down_slots_bytes() {
             return Err(Error::InvalidProjectionShape);
         }
         if !std::ptr::eq(b.context, dest.context) {

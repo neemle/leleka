@@ -5,7 +5,8 @@ use super::{
 };
 use std::{cell::Cell, mem::size_of, rc::Rc};
 
-const BANKS: usize = 48 * 3;
+const CAPTURE_LAYERS: u8 = 48;
+const BANKS: usize = CAPTURE_LAYERS as usize * 3;
 const SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;
 const FUTURE_HEADROOM: u64 = 8 * 1024 * 1024 * 1024;
 
@@ -37,6 +38,8 @@ struct BankDescriptor {
     role: TensorRole,
     tensor_number: usize,
     raw_kind: u32,
+    /// Routed experts the bank holds, equal contiguous spans.
+    experts: u32,
     absolute_start: u64,
     file_size: u64,
     bytes: usize,

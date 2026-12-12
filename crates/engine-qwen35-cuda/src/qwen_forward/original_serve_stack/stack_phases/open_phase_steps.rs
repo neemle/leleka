@@ -48,7 +48,7 @@ pub(super) fn check_open<'ctx>(
             config.kv_resident
         )),
     })?;
-    if let Some(footprint) = config.kv_footprint(binding.serving().geometry) {
+    if let Some(footprint) = config.kv_footprint(binding.serving().geometry, binding.dims().qsa_layers()) {
         operator_note(&footprint.to_string());
     }
     // the model was bound and the context was created for the same serving context
@@ -58,12 +58,12 @@ pub(super) fn check_open<'ctx>(
     check_model_shape(binding)
 }
 
-/// The Original serve stack serves the 48-layer model with its MTP pack only.
+/// The Original serve stack serves a model whose layers are those of its kernel set, with its MTP weights only.
 fn check_model_shape(binding: &ModelBinding) -> std::result::Result<(), ServeFailure> {
-    if binding.layer_count() != 48 {
+    if binding.layer_count() as usize != binding.dims().layers {
         return Err(ServeFailure {
             error: Error::IdentityMismatch,
-            detail: Some("the Original serve stack serves the 48-layer model only".to_owned()),
+            detail: Some("the bound layers are not those of the kernel set".to_owned()),
         });
     }
     if !binding.has_mtp() {
@@ -80,8 +80,9 @@ fn check_model_shape(binding: &ModelBinding) -> std::result::Result<(), ServeFai
 /// The window policies the environment names: the first arm is live, the rest are parked with their controllers.
 pub(super) fn serve_policies(
     config: &StackConfig,
-    (serving_cells, settings): (u64, &crate::settings::Settings),
+    binding: &ModelBinding,
 ) -> std::result::Result<Policies, ServeFailure> {
+    let (serving_cells, settings) = (binding.input_constants().bound_cells(), binding.settings());
     let env = settings.env();
     let context = crate::qwen_forward::original_spec_controller::SpecContext::new(config.max_context, serving_cells);
     let mut settings = OriginalServeSettings::from_environment(context, VOCABULARY, config.coupled, env);
@@ -101,7 +102,24 @@ pub(super) fn serve_policies(
         }
     }
     let controller = settings.controller().map_err(at("settings.controller"))?;
-    Ok(Policies { settings, arm_label, arm_order, parked, verifier_max_t, controller })
+    let policies = Policies { settings, arm_label, arm_order, parked, verifier_max_t, controller };
+    check_draft_chains(binding, &policies)?;
+    Ok(policies)
+}
+
+/// A window policy whose MTP chain is zero drafts nothing: the controller skips the draft stage, every window is the
+/// committed token alone (no lookup rows when the suffix floor is zero too). It is the baseline that keeps the draft
+/// layer out of a run of the new model, so only the Qwen4-35B kernel set serves it.
+fn check_draft_chains(binding: &ModelBinding, policies: &Policies) -> std::result::Result<(), ServeFailure> {
+    let drafts_nothing = |s: &OriginalServeSettings| s.max_drafts() == 0;
+    let any = drafts_nothing(&policies.settings) || policies.parked.iter().any(|(_, s, _)| drafts_nothing(s));
+    if any && binding.serving().kernel_set.id != leleka_cuda_driver::QWEN4_35B.id {
+        return Err(ServeFailure {
+            error: Error::InvalidDimension,
+            detail: Some("a window policy without MTP drafts is served for the Qwen4-35B kernel set only".to_owned()),
+        });
+    }
+    Ok(())
 }
 
 /// The native head + embedding come first: with LELEKA_PROMPT_EMBED_ALIAS=1 the prompt path's token table aliases the

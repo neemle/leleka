@@ -171,9 +171,12 @@ impl<'ctx> OriginalVerifyQsaBinding<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
         geometry: OriginalVerifyGeometry,
-        layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12],
+        layers: Vec<OriginalVerifyQsaLayerWeights<'ctx>>,
     ) -> Result<Self> {
         geometry.validate()?;
+        if layers.len() != geometry.qsa_layers() {
+            return Err(Error::InvalidQwenShape);
+        }
         let this = Self { context, geometry, layers };
         this.validate_context(context)?;
         Ok(this)
@@ -181,13 +184,13 @@ impl<'ctx> OriginalVerifyQsaBinding<'ctx> {
     pub(super) fn sizes(g: &OriginalVerifyGeometry) -> [usize; 5] {
         [g.head_dim * 4, g.head_dim * 4, g.index_dim * 4, g.index_dim * g.n * 2, g.index_heads * g.index_dim * g.n * 2]
     }
-    /// Context equality, exact byte sizes and pairwise disjoint weights for all 12 layers.
+    /// Context equality, exact byte sizes and pairwise disjoint weights for every QSA layer.
     pub fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(context, self.context) {
             return Err(Error::ContextMismatch);
         }
         let sizes = Self::sizes(&self.geometry);
-        let mut spans = Vec::with_capacity(60);
+        let mut spans = Vec::with_capacity(5 * self.layers.len());
         for w in &self.layers {
             let bufs = [&w.attn_q_norm, &w.attn_k_norm, &w.index_q_norm, &w.index_k_proj, &w.index_q_proj];
             for (b, bytes) in bufs.into_iter().zip(sizes) {
@@ -202,7 +205,7 @@ impl<'ctx> OriginalVerifyQsaBinding<'ctx> {
         }
         Ok(())
     }
-    /// The admitted addresses of QSA layer `q` (0..12).
+    /// The admitted addresses of QSA layer `q` (`0..qsa_layers`).
     pub fn addrs(&self, q: usize) -> Result<QsaWeightAddrs> {
         let w = self.layers.get(q).ok_or(Error::InvalidQwenShape)?;
         let s = Self::sizes(&self.geometry);

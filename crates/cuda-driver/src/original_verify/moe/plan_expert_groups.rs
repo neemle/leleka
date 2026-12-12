@@ -3,10 +3,10 @@
 
 use super::super::down;
 use super::{
-    A, ArenaMap, COMBINE, DOWN_ENTRIES, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES,
-    EXPERTS, Error, ExpertBlob, ExpertTier, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs,
-    OriginalVerifyExpertFormats, OriginalVerifyGeometry, PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows,
-    expert_scratch, f32s, plan_word, proj,
+    A, ArenaMap, COMBINE, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES, EXPERTS, Error,
+    ExpertBlob, ExpertTier, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs, OriginalVerifyExpertFormats,
+    OriginalVerifyGeometry, PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows, expert_scratch, f32s, lowbit_down,
+    plan_word, proj,
 };
 
 /// The row arena the planners read, as a trait object (one place names the dyn).
@@ -52,7 +52,8 @@ pub(crate) fn plan_expert_groups(
 /// few block rows that the kernels striding over the groups take).
 fn group_kernels(knobs: &MoeKnobs, blob: &ExpertBlob, site: ExpertGroupSite) -> Result<GroupKernels> {
     let gate_up = GU_ENTRIES.iter().find(|e| e.0 == blob.gu_type).ok_or(Error::UnsupportedQwenOperation)?.1;
-    let down_entry = DOWN_ENTRIES.iter().find(|e| e.0 == blob.d_type).ok_or(Error::UnsupportedQwenOperation)?.1;
+    let set = crate::arch_ptx::active_kernel_set();
+    let down_entry = lowbit_down::down_entry(set, blob.d_type).ok_or(Error::UnsupportedQwenOperation)?;
     let sub16 = site.down_sub16.then(|| down::kernel_for(blob.d_type, blob.n_ff)).flatten();
     let strided_rows = (site.down_sub16 && site.tier == ExpertTier::Pcie).then_some(down::PCIE_GROUP_ROWS);
     Ok(GroupKernels {
@@ -210,7 +211,8 @@ impl GroupPlan {
         match kernel {
             DownKernel::Literal(entry) => {
                 let grid = [self.n_embd.div_ceil(8) as u32, self.cap as u32, 1];
-                Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), self.down_args(words))
+                let module = lowbit_down::module_of(entry);
+                Launch::new(module, entry, LaunchExtent::new(grid, [256, 1, 1], 0), self.down_args(words))
             }
             DownKernel::Sub16(sub16) => {
                 let grid = [self.n_embd.div_ceil(sub16.rows_per_block) as u32, striding_rows, 1];
@@ -248,7 +250,9 @@ pub(crate) fn plan_hit_add(arena: Arena<'_>, g: &OriginalVerifyGeometry, rows: R
 
 /// The MoE combine of a group. `batched` is the recorder's `dec_batch && n > 1 && native_combine`: ONE
 /// `native_moe_combine_multi` launch (`grid.y` = token). Otherwise `moe_combine_parts` per row:
-/// `native_moe_combine` (same kernel, one token) or the legacy double-precision `moe_combine`.
+/// `native_moe_combine` (same kernel, one token) or the legacy double-precision `moe_combine`. The planner calls
+/// `plan_combine_from` with the source it chose; the tests pin this form.
+#[cfg(test)]
 pub(crate) fn plan_combine(
     arena: Arena<'_>,
     g: &OriginalVerifyGeometry,
@@ -256,21 +260,39 @@ pub(crate) fn plan_combine(
     rows: Rows,
     batched: bool,
 ) -> Result<Vec<Launch>> {
+    plan_combine_from(arena, g, knobs, (rows, batched), "parts")
+}
+
+/// `plan_combine` over the routed products in the arena span `source` (`parts`, or `hit_out` when every product is a
+/// VRAM hit and the window records no hit add).
+pub(crate) fn plan_combine_from(
+    arena: Arena<'_>,
+    g: &OriginalVerifyGeometry,
+    knobs: &MoeKnobs,
+    (rows, batched): (Rows, bool),
+    source: &'static str,
+) -> Result<Vec<Launch>> {
     let n = check_rows(g, rows)?;
     if batched {
-        return combine_batched(arena, g, knobs, rows);
+        return combine_batched(arena, g, knobs, rows, source);
     }
     let mut out = Vec::with_capacity(n);
     for t in rows.begin..rows.end {
-        out.push(combine_row(arena, g, knobs, t)?);
+        out.push(combine_row(arena, g, knobs, t, source)?);
     }
     Ok(out)
 }
 
 /// The per-row combine launch of row `t`.
-fn combine_row(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, t: usize) -> Result<Launch> {
+fn combine_row(
+    arena: Arena<'_>,
+    g: &OriginalVerifyGeometry,
+    knobs: &MoeKnobs,
+    t: usize,
+    source: &'static str,
+) -> Result<Launch> {
     let (n_embd, k) = (g.n, g.k);
-    let parts = f32s(arena, "parts", t * k * n_embd, k * n_embd)?;
+    let parts = f32s(arena, source, t * k * n_embd, k * n_embd)?;
     let w = f32s(arena, "w", t * k, k)?;
     let shared = f32s(arena, "shared", t * n_embd, n_embd)?;
     let bo = f32s(arena, "bo", t * n_embd, n_embd)?;
@@ -301,13 +323,19 @@ fn combine_legacy(g: &OriginalVerifyGeometry, [parts, w, shared, bo]: [u64; 4]) 
 }
 
 /// ONE `native_moe_combine_multi` launch over all rows of the group.
-fn combine_batched(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, rows: Rows) -> Result<Vec<Launch>> {
+fn combine_batched(
+    arena: Arena<'_>,
+    g: &OriginalVerifyGeometry,
+    knobs: &MoeKnobs,
+    rows: Rows,
+    source: &'static str,
+) -> Result<Vec<Launch>> {
     let n = rows.len();
     let (n_embd, k, tb) = (g.n, g.k, rows.begin);
     if n < 2 || !knobs.native_combine {
         return Err(Error::InvalidQwenShape);
     }
-    let parts = f32s(arena, "parts", tb * k * n_embd, n * k * n_embd)?;
+    let parts = f32s(arena, source, tb * k * n_embd, n * k * n_embd)?;
     let w = f32s(arena, "w", tb * k, n * k)?;
     let shared = f32s(arena, "shared", tb * n_embd, n * n_embd)?;
     let bo = f32s(arena, "bo", tb * n_embd, n * n_embd)?;

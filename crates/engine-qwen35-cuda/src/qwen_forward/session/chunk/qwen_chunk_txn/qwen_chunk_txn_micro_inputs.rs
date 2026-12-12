@@ -117,7 +117,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn check_attention_micro(&self, layer: LayerId, first: usize, end: usize) -> Result<()> {
         if layer.get() != self.next_layer
-            || layer.get() >= 48
+            || layer.get() >= self.session.binding.layers()
             || self.next_row != first
             || self.attention.next != first
             || self.batch.layer.is_some()

@@ -4,9 +4,12 @@ use super::*;
 
 const STATE_WORDS: usize = 128 * 48 * 128;
 const HISTORY_WORDS: usize = 10240 * 3;
+const PLE_HISTORY_WORDS: usize = 9 * 10240;
 
+/// A seed of the 36 linear layers of Flash-Next, every layer the same two slices.
 fn seed<'s>(state: &'s [f32], history: &'s [f32], ple: &'s [f32]) -> OriginalVerifyRearm<'s> {
-    OriginalVerifyRearm { gdn_states: [state; 36], gdn_histories: [history; 36], ple_history: ple }
+    let all = |slice: &'s [f32]| -> &'s [&'s [f32]] { vec![slice; 36].leak() };
+    OriginalVerifyRearm { gdn_states: all(state), gdn_histories: all(history), ple_history: ple }
 }
 
 #[test]
@@ -17,8 +20,9 @@ fn a_seed_of_the_exact_shapes_passes_and_every_other_shape_is_refused() {
     assert_eq!(seed(&state, &history, &ple[1..]).check_shapes(), Err(Error::InvalidQwenShape));
     assert_eq!(seed(&state[1..], &history, &ple).check_shapes(), Err(Error::InvalidQwenShape));
     assert_eq!(seed(&state, &history[1..], &ple).check_shapes(), Err(Error::InvalidQwenShape));
-    let mut one_short = seed(&state, &history, &ple);
-    one_short.gdn_histories[35] = &history[..HISTORY_WORDS - 1];
+    let mut histories = vec![history.as_slice(); 36];
+    histories[35] = &history[..HISTORY_WORDS - 1];
+    let one_short = OriginalVerifyRearm { gdn_histories: &histories, ..seed(&state, &history, &ple) };
     assert_eq!(one_short.check_shapes(), Err(Error::InvalidQwenShape));
 }
 

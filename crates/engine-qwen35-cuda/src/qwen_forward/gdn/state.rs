@@ -1,6 +1,6 @@
 //! Immutable, owner-bound recurrent candidates. Session is the sole publisher.
 use super::super::contract::{Error, LayerId, Position, Result, TokenLayer};
-use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, validate_values};
+use super::{validate_values, GdnShape};
 use crate::model_binding::weight_binding::BindingIdentity;
 use std::rc::{Rc, Weak};
 
@@ -58,13 +58,14 @@ impl GdnPrior {
     }
 
     pub(in crate::qwen_forward) fn zero(binding: BindingIdentity, owner: &GdnOwner, layer: LayerId) -> Result<Self> {
+        let shape = GdnShape::of(binding.dims());
         Ok(Self(Rc::new(State {
             binding,
             owner: owner.clone(),
             layer,
             next_position: 0,
-            values: zeros(STATE_ELEMENTS)?,
-            history: zeros(HISTORY_ELEMENTS)?,
+            values: zeros(shape.state)?,
+            history: zeros(shape.history)?,
         })))
     }
     pub(in crate::qwen_forward) fn validate(
@@ -90,8 +91,9 @@ impl GdnPrior {
         history: Box<[f32]>,
     ) -> Result<Self> {
         let next_position = seal.validate_prior(prior)?;
-        validate_values(&values, STATE_ELEMENTS)?;
-        validate_values(&history, HISTORY_ELEMENTS)?;
+        let shape = GdnShape::of(prior.0.binding.dims());
+        validate_values(&values, shape.state)?;
+        validate_values(&history, shape.history)?;
         Ok(Self(Rc::new(State {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
@@ -108,8 +110,9 @@ impl GdnPrior {
         history: Box<[f32]>,
     ) -> Result<Self> {
         let next_position = seal.validate_prior(prior)?;
-        validate_values(&values, STATE_ELEMENTS)?;
-        validate_values(&history, HISTORY_ELEMENTS)?;
+        let shape = GdnShape::of(prior.0.binding.dims());
+        validate_values(&values, shape.state)?;
+        validate_values(&history, shape.history)?;
         Ok(Self(Rc::new(State {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
@@ -132,8 +135,9 @@ impl GdnPrior {
         if rows == 0 {
             return Err(Error::InvalidDimension);
         }
-        validate_values(&values, STATE_ELEMENTS)?;
-        validate_values(&history, HISTORY_ELEMENTS)?;
+        let shape = GdnShape::of(prior.0.binding.dims());
+        validate_values(&values, shape.state)?;
+        validate_values(&history, shape.history)?;
         let next_position = prior.next_position().checked_add(rows as u64).ok_or(Error::Overflow)?;
         Ok(Self(Rc::new(State {
             binding: prior.0.binding.clone(),
@@ -174,8 +178,9 @@ impl GdnPending {
         if identity.layer() != prior.layer() || identity.position().get() != prior.next_position() {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(&values, STATE_ELEMENTS)?;
-        validate_values(&history, HISTORY_ELEMENTS)?;
+        let shape = GdnShape::of(prior.0.binding.dims());
+        validate_values(&values, shape.state)?;
+        validate_values(&history, shape.history)?;
         let next_position = prior.next_position().checked_add(1).ok_or(Error::Overflow)?;
         let next = GdnPrior(Rc::new(State {
             binding: prior.0.binding.clone(),
@@ -190,7 +195,8 @@ impl GdnPending {
     #[cfg(test)]
     pub(in crate::qwen_forward) fn test_next(prior: &GdnPrior, identity: &TokenLayer) -> Result<Self> {
         // Explicit synthetic zero candidates for transaction tests only.
-        Self::new(prior, *identity, zeros(STATE_ELEMENTS)?, zeros(HISTORY_ELEMENTS)?)
+        let shape = GdnShape::of(prior.0.binding.dims());
+        Self::new(prior, *identity, zeros(shape.state)?, zeros(shape.history)?)
     }
     pub(in crate::qwen_forward) fn validate(&self, prior: &GdnPrior, identity: TokenLayer) -> Result<()> {
         if !self.prior.same_state(prior) || self.identity != identity {
@@ -233,8 +239,8 @@ mod tests {
             GdnPending::new(
                 prior,
                 identity,
-                vec![f32::NAN; STATE_ELEMENTS].into_boxed_slice(),
-                zeros(HISTORY_ELEMENTS).unwrap()
+                vec![f32::NAN; 786_432].into_boxed_slice(),
+                zeros(30_720).unwrap()
             )
             .err(),
             Some(Error::NonFinite)
@@ -251,7 +257,7 @@ mod tests {
         assert_prior_bound_to_owner(&prior, &binding, &owner, layer, pos);
         let rival = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
         let pending =
-            GdnPending::new(&prior, identity, zeros(STATE_ELEMENTS).unwrap(), zeros(HISTORY_ELEMENTS).unwrap())
+            GdnPending::new(&prior, identity, zeros(786_432).unwrap(), zeros(30_720).unwrap())
                 .unwrap();
         assert_eq!(pending.validate(&rival, identity), Err(Error::IdentityMismatch));
         assert_eq!(pending.validate(&prior, identity), Ok(()));

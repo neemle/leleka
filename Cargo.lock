@@ -1278,6 +1278,7 @@ dependencies = [
  "leleka-kar-codec",
  "leleka-memory",
  "leleka-model-format",
+ "leleka-model-profile",
  "leleka-obs",
  "leleka-offline-tools",
  "leleka-quant-core",
@@ -1337,6 +1338,7 @@ dependencies = [
  "leleka-experimental-ref",
  "leleka-libc-shim",
  "leleka-model-format",
+ "leleka-model-profile",
  "libc",
  "serde_json",
  "sha2",
@@ -1348,6 +1350,7 @@ version = "0.1.0"
 dependencies = [
  "leleka-context",
  "leleka-experimental-ref",
+ "leleka-model-profile",
  "serde_json",
 ]
 
@@ -1603,9 +1606,18 @@ name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
  "leleka-libc-shim",
+ "leleka-model-profile",
  "libc",
  "rustix",
  "sha2",
+]
+
+[[package]]
+name = "leleka-model-profile"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1652,6 +1664,8 @@ name = "leleka-offline-tools"
 version = "0.1.0"
 dependencies = [
  "leleka-model-format",
+ "leleka-model-profile",
+ "leleka-quant-core",
  "leleka-tokenizer",
  "serde_json",
  "sha2",

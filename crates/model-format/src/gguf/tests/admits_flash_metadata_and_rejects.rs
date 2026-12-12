@@ -5,7 +5,7 @@
 
 use super::{
     Digest, OwnedFixture, STREAM_BUFFER_BYTES, Sha256, VerifiedGgufFile, check_flash_next_profile, inspect, string,
-    tensor_index, tensor_sha256,
+    tensor_index, tensor_sha256, kernel_set_refusal,
 };
 
 type ProfileEntries = Vec<(&'static str, u32, Vec<u8>)>;
@@ -102,6 +102,21 @@ fn assert_every_integer_width_is_admitted(path: &std::path::Path) {
         write_profile(path, entries);
         check_flash_next_profile(path).unwrap();
     }
+}
+
+#[test]
+fn a_shape_whose_kernel_set_is_not_ready_is_refused_from_the_header() {
+    let path = std::env::temp_dir().join(format!("leleka-gguf-kernels-{}", std::process::id()));
+    write_profile(&path, good_profile());
+    assert_eq!(kernel_set_refusal(&path), None);
+    let mut entries = good_profile();
+    for (entry, value) in entries.iter_mut().zip([41u32, 2048, 16, 2, 256, 8]) {
+        entry.2 = value.to_le_bytes().to_vec();
+    }
+    write_profile(&path, entries);
+    assert!(kernel_set_refusal(&path).unwrap().contains("qwen4-35b"));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(kernel_set_refusal(&path), None);
 }
 
 #[test]

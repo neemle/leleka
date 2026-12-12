@@ -33,7 +33,7 @@ pub(super) struct ServeParts<'s, 'a, 'ctx> {
 }
 
 /// The pool, the QSA journal with its layer slots, and the PLE history image a host is built over.
-type HostTail<'h, 'ctx, P> = (&'h mut P, Rc<OriginalVerifyQsaJournal<'ctx>>, [usize; 12], &'h DeviceBuffer<'ctx>);
+type HostTail<'h, 'ctx, P> = (&'h mut P, Rc<OriginalVerifyQsaJournal<'ctx>>, &'h [usize], &'h DeviceBuffer<'ctx>);
 
 impl<'s, 'a, 'ctx> ServeParts<'s, 'a, 'ctx> {
     /// Serve the request over `pool`: build the host, run the engine over the verifier and the host, and take the
@@ -47,7 +47,7 @@ impl<'s, 'a, 'ctx> ServeParts<'s, 'a, 'ctx> {
         let ServeJob { request, sampling, key, committed, resources } = job;
         let DecodeResources { verifier, qsa, slots } = resources;
         let want_tail = begin_tail(&mut self.policy, &mut self.book);
-        let tail = (pool, Rc::clone(&qsa), slots, &**self.ple_history);
+        let tail = (pool, Rc::clone(&qsa), &slots[..], &**self.ple_history);
         let owners = host_owners((&self.ids, &self.reads, &mut self.owners, &mut self.extra), tail);
         let host = OriginalServeHost::new(owners, committed, self.policy.config.max_context as u64, sampling);
         let env = serve_env(&mut self.policy, &mut self.book, want_tail);

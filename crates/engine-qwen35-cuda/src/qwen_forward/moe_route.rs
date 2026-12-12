@@ -17,6 +17,17 @@ const COLUMNS: usize = 2560;
 const TILE_ROWS: usize = 64;
 const PROJECTION_BYTES: usize = TILE_ROWS * COLUMNS * 2 + COLUMNS * 4 + TILE_ROWS * 4;
 
+/// This router (the generic `router_top10_kernel` and the prefill micro-window's `route_kernel<16>`, both sealed PTX
+/// with no Qwen4-35B image) selects 10 of 512 experts. A model that routes another count has no kernel here:
+/// `Unsupported(MoeRoute)`. The Original serve path routes through the prompt device and the decode window, whose
+/// kernels the Qwen4-35B set carries (`is_compiled_selection`), and never reaches this router.
+pub(in crate::qwen_forward) fn admit_fixed_router(experts: u32, used: u32) -> Result<()> {
+    match (experts as usize, used as usize) {
+        (EXPERTS, SELECTED) => Ok(()),
+        _ => Err(Error::Unsupported(Stage::MoeRoute)),
+    }
+}
+
 /// Router logits admitted from the immediately preceding producer for one
 /// artifact-bound token/layer. The fixed array is finite before it can exist.
 pub(super) struct RouterLogits {
@@ -41,6 +52,13 @@ mod tests;
 #[cfg(test)]
 mod projection_tests {
     use super::*;
+    #[test]
+    fn the_fixed_router_serves_flash_next_alone_and_refuses_another_count_by_kernel() {
+        assert_eq!(admit_fixed_router(512, 10), Ok(()));
+        for (experts, used) in [(256, 8), (256, 10), (512, 8), (0, 0)] {
+            assert_eq!(admit_fixed_router(experts, used), Err(Error::Unsupported(Stage::MoeRoute)));
+        }
+    }
     #[test]
     fn projection_budget_counts_live_charge_before_weights_or_cuda() {
         assert_eq!(admit_projection_budget(1024, 1024 + 338176), Ok(()));

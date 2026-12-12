@@ -5,7 +5,7 @@ use super::{
     Context, CpuExpertPool, DenseWeightCache, DeviceRef, ExecutorOpening, KarPleCache, LoanTier, ModelBinding,
     MoeWeightCache, OriginalDraftCheckpoint, OriginalExpertCache, OriginalNativeOutput, OriginalNativePenaltyHistory,
     OriginalPrefillArena, OriginalPromptEmbedding, OriginalPromptExecutor, OriginalSessionCheckpoint,
-    PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
+    PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
     ServeConversation, ServeFailure, StackBlock, StackConfig, StackPoint, StackState, Weights, at, load_weights,
     loan_ladder, open_executor, open_expert_cache, open_prefix, report_kernel_selection, share_rt_dense_roles,
     vram_note,
@@ -114,8 +114,9 @@ fn prefill_arena<'ctx>(
 fn ple_buffers<'ctx>(
     context: &'ctx Context<'ctx>,
 ) -> std::result::Result<(DeviceRef<'ctx>, DeviceRef<'ctx>), ServeFailure> {
-    let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
-    let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
+    let shape = leleka_cuda_driver::OriginalHcShape::of(context.dims()).map_err(at("ple_shape"))?;
+    let ple_history = context.allocate(shape.ple_history_bytes()).map_err(at("ple_history"))?;
+    let ple_scratch = context.allocate(shape.ple_scratch_bytes()).map_err(at("ple_scratch"))?;
     Ok((DeviceRef::from_buffer(ple_history), DeviceRef::from_buffer(ple_scratch)))
 }
 
@@ -147,9 +148,9 @@ pub(super) fn open_tier<'ctx>(
     arena: &mut Option<OriginalPrefillArena<'ctx, 'ctx>>,
 ) -> std::result::Result<TierParts<'ctx>, ServeFailure> {
     let (binding, context, config, layout) = (ctx.binding, ctx.context, ctx.config, ctx.layout);
-    let prefix = open_prefix(config);
+    let prefix = open_prefix(config, binding.serving().kernel_set.id, binding.dims().qsa_layers());
     let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
-    let residency = ResidencyState::new(&config.expert_tier, &binding.settings().memory);
+    let residency = ResidencyState::new(&config.expert_tier, &binding.settings().memory, binding.routed_shape());
     report_kernel_selection();
     vram_note(context, "before expert tier");
     let (expert_cache, loan) = open_expert_cache(binding, context, moe, config, layout)?;

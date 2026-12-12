@@ -2,8 +2,8 @@
 //! `MoeMatrixKind` for routed and shared matrices, with the selection and row-range checks.
 
 use super::{
-    BindingIdentity, E, EXPERTS, FF, InputResult, Matrix, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,
-    MoeMatrixKind, MoeMatrixRole, N, SELECTED, TILE,
+    BindingIdentity, E, InputResult, Matrix, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind,
+    MoeMatrixRole, RoutedShape, TILE,
 };
 
 impl MoeExpertWeights {
@@ -12,7 +12,7 @@ impl MoeExpertWeights {
     }
     pub(super) fn matrix(&self, selection: MoeExpertSelection, role: MoeMatrixRole) -> InputResult<Matrix> {
         match selection {
-            MoeExpertSelection::Routed { slot } if slot < SELECTED => Ok(self.routed[index(role)]),
+            MoeExpertSelection::Routed { slot } if slot < self.selected.len() => Ok(self.routed[index(role)]),
             MoeExpertSelection::Routed { .. } => Err(E::Range),
             MoeExpertSelection::Shared => Ok(self.shared[index(role)]),
         }
@@ -57,9 +57,12 @@ pub(super) fn matrix_kind(raw: u32, routed: bool, down: bool) -> InputResult<Moe
 fn routed_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
     use MoeMatrixKind as K;
     match (down, raw) {
-        (false, 18) => Some(K::Iq3Xxs),
-        (false, 21) => Some(K::Iq3S),
-        (false, 22) => Some(K::Iq2S),
+        (false, 16) => Some(K::Iq2Xxs),
+        (false, 17) => Some(K::Iq2Xs),
+        (false, 29) => Some(K::Iq1M),
+        (false, 18) | (true, 18) => Some(K::Iq3Xxs),
+        (false, 21) | (true, 21) => Some(K::Iq3S),
+        (false, 22) | (true, 22) => Some(K::Iq2S),
         (false, 23) => Some(K::RoutedIq4Xs),
         (true, 20) => Some(K::RoutedIq4Nl),
         (true, 42) => Some(K::Q2_0),
@@ -73,45 +76,51 @@ fn shared_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
         (false, 13) => Some(K::Q5K),
         (false, 14) => Some(K::Q6K),
         (false, 23) => Some(K::DenseIq4Xs),
-        (true, 8) => Some(K::Q8_0),
+        (false, 8) | (true, 8) => Some(K::Q8_0),
         (true, 20) => Some(K::DenseIq4Nl),
         _ => None,
     }
 }
+/// The kind and row bytes of a matrix given as `(raw kind, dimensions, byte length)` and `(routed, down)`, checked
+/// against the expected kind, shape and packed extent of the model.
 pub(super) fn descriptor(
-    raw: u32,
-    dimensions: &[u64],
-    bytes: u64,
-    routed: bool,
-    down: bool,
+    shape: RoutedShape,
+    (raw, dimensions, bytes): (u32, &[u64], u64),
+    (routed, down): (bool, bool),
 ) -> InputResult<(MoeMatrixKind, usize)> {
     let kind = matrix_kind(raw, routed, down)?;
-    let (columns, rows) = if down { (FF, N) } else { (N, FF) };
-    let expected = [columns as u64, rows as u64, EXPERTS as u64];
+    let (columns, rows) = shape.matrix(down);
+    let expected = [columns as u64, rows as u64, shape.experts as u64];
     if dimensions != &expected[..if routed { 3 } else { 2 }] {
         return Err(E::Geometry);
     }
     let row_bytes = super::super::decode::row_bytes(raw, columns)?;
-    let extent =
-        row_bytes.checked_mul(rows).and_then(|v| v.checked_mul(if routed { EXPERTS } else { 1 })).ok_or(E::Geometry)?;
+    let extent = row_bytes
+        .checked_mul(rows)
+        .and_then(|v| v.checked_mul(if routed { shape.experts } else { 1 }))
+        .ok_or(E::Geometry)?;
     if bytes != extent as u64 {
         return Err(E::Geometry);
     }
     Ok((kind, row_bytes))
 }
-pub(super) fn validate_selected(ids: &[u32; SELECTED]) -> InputResult<()> {
-    let mut seen = [false; EXPERTS];
+/// Exactly the model's number of distinct experts, each below its expert count.
+pub(super) fn validate_selected(shape: RoutedShape, ids: &[u32]) -> InputResult<()> {
+    if ids.len() != shape.selected {
+        return Err(E::Range);
+    }
+    let mut seen = vec![false; shape.experts];
     for id in ids {
         let index = usize::try_from(*id).map_err(|_| E::Range)?;
-        if index >= EXPERTS || seen[index] {
+        if index >= shape.experts || seen[index] {
             return Err(E::Range);
         }
         seen[index] = true;
     }
     Ok(())
 }
-pub(super) fn validate_range(first: usize, count: usize, rows: usize) -> InputResult<()> {
-    let complete = first == 0 && count == rows && [FF, N].contains(&rows);
+pub(super) fn validate_range(shape: RoutedShape, first: usize, count: usize, rows: usize) -> InputResult<()> {
+    let complete = first == 0 && count == rows && [shape.ff, shape.n].contains(&rows);
     if count == 0 || (count > TILE && !complete) || first.checked_add(count).is_none_or(|end| end > rows) {
         return Err(E::Range);
     }

@@ -103,17 +103,9 @@ pub(crate) fn gdn_kh_usable(context: &crate::Context<'_>) -> bool {
         if admit().is_err() {
             return false;
         }
-        #[cfg(feature = "sm86")]
-        {
-            let Ok(guard) = context.enter() else { return false };
-            let native = crate::arch_ptx::native_sm120();
-            guard.finish().is_ok() && native
-        }
-        #[cfg(not(feature = "sm86"))]
-        {
-            let _ = context;
-            true
-        }
+        let Ok(guard) = context.enter() else { return false };
+        let native = crate::arch_ptx::native_sm120();
+        guard.finish().is_ok() && native
     })
 }
 /// `LELEKA_PREFILL_FAST_DEQUANT=0`: the original one-thread-per-32-values GDN weight dequantization (A/B arm).

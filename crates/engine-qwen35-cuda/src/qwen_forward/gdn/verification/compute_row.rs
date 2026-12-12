@@ -2,10 +2,10 @@
 //! replay on that workspace.
 
 use super::{
-    ActiveLease, BindingIdentity, COUNTS, Cell, Context, DEVICE_BYTES, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart,
-    GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, LayerId, LayerStorage, PoolRow, RESERVE, Rc, RefCell, ReplaySeal,
-    Result, SLOTS, STATE_ELEMENTS, Stage, TargetStepOrigin, TokenLayer, VALUES, VerifiedRow, VerifiedRowBuffers, Weak,
-    Workspace, allocate, chain, download, driver_error, validate_values,
+    ActiveLease, BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart, GdnPrior,
+    GdnStateFiniteGuard, LayerId, LayerStorage, PoolRow, ROWS_PER_LAYER, RESERVE, Rc, RefCell, ReplaySeal, Result,
+    Stage, TargetStepOrigin, TokenLayer, VerifiedRow, VerifiedRowBuffers, Weak, Workspace, allocate, chain, counts,
+    device_bytes, download, driver_error, slots, validate_values, GdnShape,
 };
 
 mod verified_row;

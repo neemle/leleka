@@ -52,7 +52,8 @@ fn counters(v: &Bare) -> (u64, u64, Option<u64>, [i32; 8]) {
 
 fn seeded<R>(use_seed: impl FnOnce(OriginalVerifyRearm<'_>) -> R) -> R {
     let (state, history, ple) = (vec![0.0f32; STATE_WORDS], vec![0.0f32; HISTORY_WORDS], vec![0.0f32; 9 * 10240]);
-    use_seed(OriginalVerifyRearm { gdn_states: [&state; 36], gdn_histories: [&history; 36], ple_history: &ple })
+    let (states, histories) = ([state.as_slice(); 36], [history.as_slice(); 36]);
+    use_seed(OriginalVerifyRearm { gdn_states: &states, gdn_histories: &histories, ple_history: &ple })
 }
 
 #[test]
@@ -102,7 +103,8 @@ fn a_seed_of_the_wrong_shape_is_refused_before_anything_else() {
     let mut verifier = busy();
     let (state, history) = (vec![0.0f32; STATE_WORDS], vec![0.0f32; HISTORY_WORDS]);
     let short_ple = vec![0.0f32; 9 * 10240 - 1];
-    let seed = OriginalVerifyRearm { gdn_states: [&state; 36], gdn_histories: [&history; 36], ple_history: &short_ple };
+    let (states, histories) = ([state.as_slice(); 36], [history.as_slice(); 36]);
+    let seed = OriginalVerifyRearm { gdn_states: &states, gdn_histories: &histories, ple_history: &short_ple };
     // even a failed verifier answers the shape first: the seed is checked before the state of the verifier
     verifier.failed = true;
     assert_eq!(verifier.rearm(seed), Err(Error::InvalidQwenShape));

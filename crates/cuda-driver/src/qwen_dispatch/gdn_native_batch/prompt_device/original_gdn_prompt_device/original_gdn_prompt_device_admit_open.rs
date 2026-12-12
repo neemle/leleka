@@ -2,16 +2,20 @@
 //! the batch owner, scratch and the two history buffers.
 
 use super::{
-    Context, DeviceBuffer, Error, GdnPrefillBatch, GdnPromptOptions, HISTORY, OriginalGdnPromptDevice, RESERVE, Result,
-    SCRATCH, STATUS_BYTES, TensorCoreState,
+    Context, DeviceBuffer, Error, GdnPrefillBatch, GdnPromptOptions, GdnWidths, OriginalGdnPromptDevice, RESERVE,
+    Result, STATUS_BYTES, TensorCoreState,
 };
+use crate::Dims;
 
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
-    pub fn device_bytes(capacity: usize) -> Result<usize> {
+    /// Device bytes of the prompt device of the model with `dims`: the dequantization scratch, the two history
+    /// buffers and the status words.
+    pub fn device_bytes(dims: Dims, capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(SCRATCH + 2 * HISTORY + STATUS_BYTES)
+        let w = GdnWidths::of(dims);
+        Ok(w.scratch_bytes() + 2 * w.history_words() * 4 + STATUS_BYTES)
     }
     pub(in super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -40,7 +44,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     }
     /// The device budget and the free memory must cover the owner plus its reserve.
     fn admit_budget(context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
-        let required = Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        let required = Self::device_bytes(context.dims(), capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -55,9 +59,10 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     fn open(&mut self) -> Result<()> {
         let context = self.context;
         self.batch = Some(context.gdn_prefill_batch_for_prompt(self.capacity)?);
-        self.scratch = Some(context.allocate(SCRATCH)?);
+        let w = GdnWidths::of(context.dims());
+        self.scratch = Some(context.allocate(w.scratch_bytes())?);
         for slot in &mut self.history {
-            *slot = Some(context.allocate(HISTORY)?)
+            *slot = Some(context.allocate(w.history_words() * 4)?)
         }
         if context.memory_info()?.0 < RESERVE {
             return Err(Error::BudgetExceeded);

@@ -1,8 +1,8 @@
 //! Step-local actual CUDA products; canonical finite host readbacks stay intact.
+use crate::qwen_forward::gdn::shape_of;
 use super::{
-    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixLayout,
-    HISTORY_ELEMENTS, MirrorAuthority, ReadoutClaim, Result, TokenLayer, VALUES, allocate, dispatch_projection,
-    download, driver_error, validate_values,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixLayout, MirrorAuthority,
+    ReadoutClaim, Result, TokenLayer, allocate, dispatch_projection, download, driver_error, validate_values, GdnShape,
 };
 use leleka_cuda_driver::GdnRowQueue;
 use std::{
@@ -17,7 +17,12 @@ pub(super) use fused::FusedInputs;
 
 // One physical whole QK owner. Only the original GdnQk kernel may write its
 // first4096 words; the remaining6144 words stay initialized positive zero.
-const QK_BYTES: usize = CHANNELS * 4;
+#[cfg(test)]
+const QK_BYTES: usize = 10_240 * 4;
+/// Bytes of the whole QK owner of a context's model.
+fn qk_bytes(context: &Context<'_>) -> usize {
+    shape_of(context).channels * 4
+}
 const QK_RESERVE: usize = 128 * 1024 * 1024;
 pub(in crate::qwen_forward) struct QkScratch<'ctx> {
     context: &'ctx Context<'ctx>,
@@ -162,7 +167,7 @@ mod retained_qk_gpu {
         Ok(h)
     }
     fn original<'ctx>(context: &'ctx Context<'ctx>, h: &DeviceBuffer<'_>, bad_tail: bool) -> Result<Box<[f32]>> {
-        let mut out = allocate(context, CHANNELS)?;
+        let mut out = allocate(context, 10_240)?;
         let operation = (|| {
             let mut zeros = vec![0u8; QK_BYTES];
             if bad_tail {
@@ -170,7 +175,7 @@ mod retained_qk_gpu {
             }
             out.copy_from(&zeros).map_err(driver_error)?;
             context.gdn_qk_l2_f32(h, &mut out, 1e-6).map_err(driver_error)?;
-            download(&out, CHANNELS)
+            download(&out, 10_240)
         })();
         let cleanup = out.release().map_err(driver_error);
         match operation {
@@ -187,8 +192,8 @@ mod retained_qk_gpu {
         a.iter().zip(b.iter()).any(|(a, b)| a.to_bits() != b.to_bits())
     }
     fn proof_inputs() -> [Vec<f32>; 3] {
-        let ordinary: Vec<f32> = (0..CHANNELS).map(|i| (i % 23) as f32 / 64. - 11. / 64.).collect();
-        let mut signed = vec![0.; CHANNELS];
+        let ordinary: Vec<f32> = (0..10_240).map(|i| (i % 23) as f32 / 64. - 11. / 64.).collect();
+        let mut signed = vec![0.; 10_240];
         for (i, value) in signed.iter_mut().enumerate() {
             if i % 2 == 0 {
                 *value = -0.;
@@ -245,7 +250,7 @@ mod retained_qk_gpu {
         Ok(actual.len())
     }
     fn refuse_short<'c>(context: &'c Context<'c>, slot: &mut DeviceBuffer<'_>) -> Result<()> {
-        let short = raw_h(context, &[0.; CHANNELS - 1])?;
+        let short = raw_h(context, &[0.; 10_240 - 1])?;
         let refused = matches!(normalize_retained_qk(context, &short, slot, 1e-6), Err(Error::InvalidDimension));
         let cleanup = short.release().map_err(driver_error);
         if !refused {

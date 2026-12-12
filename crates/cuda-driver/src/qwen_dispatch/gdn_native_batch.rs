@@ -342,6 +342,8 @@ mod gpu;
 mod prompt_device;
 pub use prompt_device::{GdnPromptOptions, OriginalGdnPromptDevice, OriginalGdnPromptState, OriginalGdnPromptWeights};
 
+mod gdn_widths;
+use gdn_widths::GdnWidths;
 mod pinned;
 use pinned::decode_statuses;
 pub(crate) use pinned::dequant_asset;

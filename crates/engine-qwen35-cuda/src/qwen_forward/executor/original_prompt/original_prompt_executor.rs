@@ -4,7 +4,7 @@
 
 use super::{
     BoundLayerKind, Carrier, ChunkCaches, ChunkDraft, ChunkInFlight, ChunkRollback, ChunkWork, Context,
-    DenseWeightCache, Dimension, DraftAttachmentTables, DraftAttachmentTarget, Error, ExecutorSizing, ExecutorTarget,
+    DenseWeightCache, DraftAttachmentTables, DraftAttachmentTarget, Error, ExecutorSizing, ExecutorTarget,
     GrNativeProfile, InputStage, KarPleCache, LayerId, ModelBinding, MoeWeightCache, OpenChunk, OriginalDraftKvPending,
     OriginalDraftSession, OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, OriginalMtpPrefill,
     OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalPromptDevice,

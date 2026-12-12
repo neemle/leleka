@@ -14,15 +14,17 @@
 //! this is not a 64 MiB libc stream-buffer/setvbuf policy.
 //!
 //! The Rust owners are closed to the shipped profile (256K cells, fixed 32768
-//! window, INT8 ring, 512 experts); `OriginalMtpLoadPlan::new` refuses any
-//! capture outside it instead of silently planning something the retained
-//! owners cannot represent.
+//! window, INT8 ring) and to the compiled draft shapes; `OriginalMtpLoadPlan::new`
+//! refuses any capture outside them instead of silently planning something the
+//! retained owners cannot represent.
 //!
 //! Trace: imported mtp.cpp SHA256
 //! 71d8a93f6edc18916a5df9954cba372833f3cfd4efd952e2aedaed089a8d3fb4;
 //! layer.cpp 9f4b15c92a0794872e0c2f86b4b822d4e88707d4c6e0e87dacb1ca9c1010cc5b;
 //! sampler.cu 035497c8880a7951641fd9274b42306852fcbcff09fadb40294c9cd6ddfb8b4c.
 //! Imported source is not labelled byte-equal to historical attested live code.
+
+use leleka_model_profile::DraftShape;
 
 pub const EXPERT_READ_BYTES: u64 = 64 << 20;
 pub const EXPERT_BLOB_BYTES: u64 = 1_382_400;
@@ -220,6 +222,8 @@ pub struct OriginalMtpKvStartup {
 pub struct OriginalMtpCapture {
     /// `cudaGetDevice` at load: the drafter lives on this device.
     pub device: i32,
+    /// The draft widths of the serving context's kernels.
+    pub shape: DraftShape,
     /// `g.n_expert` and `ss.k`.
     pub n_expert: u64,
     pub top_k: u64,

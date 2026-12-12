@@ -8,6 +8,7 @@ use super::{
     ResidentExpertBankSpan, Result, TOP_K, binding_error, borrow_experts, compute_into_sink, group_formats,
     output_offset, plan_experts_where, runtime_error, scatter, selection, sink_result, window_trace,
 };
+use crate::qwen_forward::contract::Stage;
 
 /// One group of CPU expert entries: its input rows, the sink their outputs are written to and which entries the CPU
 /// owns (`None`: all).
@@ -27,6 +28,9 @@ impl CpuExpertPool<'_> {
         sink: &mut OriginalVerifyCpuSink<'_, '_>,
         include: Option<&[bool]>,
     ) -> Result<()> {
+        if self.direct.is_none() && self.legacy.is_none() {
+            return self.run_without_native_kernels(&rows, sink, include);
+        }
         let count = rows.ids.len() / TOP_K;
         Self::admit_rows(&rows, count)?;
         let mut clock = window_trace::now();
@@ -43,6 +47,38 @@ impl CpuExpertPool<'_> {
         let (written, failure) = scatter_legacy(sink, count, include, (&plan, &results));
         window_trace::lap(window_trace::SCATTER, &mut clock);
         sink_result(written, failure)
+    }
+    /// A group of a model without native CPU expert kernels: every entry must belong to the GPU tiers (`include`
+    /// marks none), and the sink's destination is zeroed, as expert_source.cpp does for entries it does not compute.
+    /// An entry the CPU would own has no kernel to run on: `Unsupported(MoeExpert)`.
+    fn run_without_native_kernels(
+        &self,
+        rows: &OriginalVerifyCpuRows<'_>,
+        sink: &mut OriginalVerifyCpuSink<'_, '_>,
+        include: Option<&[bool]>,
+    ) -> Result<()> {
+        let shape = self.shape;
+        let entries = rows.ids.len();
+        if entries == 0
+            || entries % shape.selected != 0
+            || rows.layer >= shape.layers
+            || rows.activation.len() != entries / shape.selected * shape.n
+            || rows.route_weights.len() != entries
+            || include.is_some_and(|mask| mask.len() != entries)
+        {
+            return Err(Error::InvalidDimension);
+        }
+        if include.is_none_or(|mask| mask.iter().any(|&cpu| cpu)) {
+            return Err(Error::Unsupported(Stage::MoeExpert));
+        }
+        let written = sink.with_output(|out| {
+            if out.len() != entries * shape.n {
+                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+            }
+            out.fill(0.0);
+            Ok(())
+        });
+        sink_result(written, None)
     }
     fn admit_rows(rows: &OriginalVerifyCpuRows<'_>, count: usize) -> Result<()> {
         if rows.layer >= 48
@@ -218,7 +254,7 @@ fn prepare_legacy_jobs(
     for job in batch {
         let (first_row, first_slot) = job.pairs[0];
         let selected = selection(rows.ids, first_row)?;
-        let weights = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+        let weights = binding.moe_expert_weights(layer, &selected).map_err(binding_error)?;
         let members = [(&weights, first_slot)];
         let mut inputs: Vec<&[f32]> = Vec::new();
         inputs.try_reserve_exact(job.pairs.len()).map_err(|_| Error::InputAllocation)?;
@@ -243,7 +279,7 @@ fn validate_legacy_job(
     job: &ExpertJob,
 ) -> Result<()> {
     let (first_row, first_slot) = job.pairs[0];
-    let weights = binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?;
+    let weights = binding.moe_expert_weights(layer, &selection(rows.ids, first_row)?).map_err(binding_error)?;
     let members = [(&weights, first_slot)];
     binding.with_moe_routed_source(&members, binding_error, |source| {
         let keys = [

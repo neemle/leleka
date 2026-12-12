@@ -2,6 +2,7 @@
 use super::contract::{Error, Result, TokenLayer};
 use super::qsa_index::driver_error;
 use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, MoeWeightDescriptor};
+use leleka_cuda_driver::Dims;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, SharedTailRefusal,
 };
@@ -39,6 +40,39 @@ pub(super) struct TargetSharedWorkspace<'ctx> {
     context: &'ctx Context<'ctx>,
     workspace: SharedExpertWorkspace<'ctx>,
 }
+/// Packed bytes of one row of `columns` values of a GGUF kind a shared expert may use, if it may use it.
+fn packed_row_bytes(raw_kind: u32, columns: usize) -> Option<usize> {
+    let (elements, bytes) = match raw_kind {
+        8 => (32, 34),
+        12 => (256, 144),
+        13 => (256, 176),
+        14 => (256, 210),
+        20 => (32, 18),
+        23 => (256, 136),
+        _ => return None,
+    };
+    columns.is_multiple_of(elements).then_some(columns / elements * bytes)
+}
+/// A shared gate or up matrix of the model: a kind the shared experts read, `n` columns, `shared_ff` rows.
+fn gate_up_off(key: MoeWeightDescriptor, dims: Dims) -> bool {
+    let kind_ok = matches!(key.raw_kind, 8 | 12 | 13 | 14 | 23);
+    key.expert.is_some()
+        || !kind_ok
+        || !matches!(key.role, 0 | 1)
+        || key.rows != dims.shared_ff
+        || key.columns != dims.n
+        || packed_row_bytes(key.raw_kind, key.columns).and_then(|row| row.checked_mul(key.rows)) != Some(key.bytes)
+}
+/// A shared down matrix of the model: a kind the shared experts read, `shared_ff` columns, `n` rows.
+fn down_off(key: MoeWeightDescriptor, dims: Dims) -> bool {
+    let kind_ok = matches!(key.raw_kind, 8 | 20);
+    key.expert.is_some()
+        || !kind_ok
+        || key.role != 2
+        || key.rows != dims.n
+        || key.columns != dims.shared_ff
+        || packed_row_bytes(key.raw_kind, key.columns).and_then(|row| row.checked_mul(key.rows)) != Some(key.bytes)
+}
 fn gu_kind(key: MoeWeightDescriptor) -> Result<SharedGuKind> {
     let (kind, bytes) = match key.raw_kind {
         12 => (SharedGuKind::Q4K, 921_600),
@@ -68,23 +102,24 @@ fn down_kind(key: MoeWeightDescriptor) -> Result<SharedDownKind> {
     }
     Ok(kind)
 }
-/// The scalar gate is not the 2560-wide F32 vector of role 3.
-fn scalar_off(scalar: MoeWeightDescriptor) -> bool {
+/// The scalar gate is not the `n`-wide BF16 vector of role 3 (an F32 source is delivered as the BF16 it equals).
+fn scalar_off(scalar: MoeWeightDescriptor, dims: Dims) -> bool {
     scalar.expert.is_some()
         || scalar.role != 3
         || scalar.raw_kind != 30
         || scalar.rows != 1
-        || scalar.columns != 2560
-        || scalar.bytes != 5120
+        || scalar.columns != dims.n
+        || scalar.bytes != dims.n * 2
 }
-pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()> {
-    gu_kind(keys[0])?;
-    gu_kind(keys[1])?;
-    down_kind(keys[2])?;
+/// The four shared descriptors (gate, up, down, scalar) are the model's shared expert of one layer.
+pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4], dims: Dims) -> Result<()> {
+    if gate_up_off(keys[0], dims) || gate_up_off(keys[1], dims) || down_off(keys[2], dims) {
+        return Err(Error::InvalidDimension);
+    }
     if keys[0].role != 0
         || keys[1].role != 1
         || keys.iter().any(|key| key.layer != keys[0].layer)
-        || scalar_off(keys[3])
+        || scalar_off(keys[3], dims)
     {
         return Err(Error::InvalidDimension);
     }
@@ -131,7 +166,7 @@ impl<'ctx> TargetSharedWorkspace<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        validate_descriptors(keys)?;
+        validate_descriptors(keys, binding.dims())?;
         for (buffer, key) in buffers.iter().zip(keys) {
             if buffer.len() != key.bytes {
                 return Err(Error::IdentityMismatch);

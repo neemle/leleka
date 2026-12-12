@@ -2,12 +2,12 @@
 //! after rechecking the catalog and source, and ResidentExpertBankSpan exposes one expert's bytes and role.
 
 use super::{
-    BANKS, BindingError, LayerRole, Qwen4ExpArtifact, Rc, ResidentExpertBank, ResidentExpertBankLease,
+    BindingError, LayerRole, Qwen4ExpArtifact, Rc, ResidentExpertBank, ResidentExpertBankLease,
     ResidentExpertBankMember, ResidentExpertBankSpan, ResolvedTensor, SOURCE_CAP, TensorRole, plan_stream_rows, slot,
 };
 
 impl Qwen4ExpArtifact {
-    /// Short actual artifact borrow; result owns all144 existing allocations.
+    /// Short actual artifact borrow; result owns all existing allocations.
     pub fn resident_expert_bank_lease(&self) -> Result<ResidentExpertBankLease, BindingError> {
         let bank = self.resident_experts.as_ref().ok_or(BindingError::Role("resident_expert_source_absent"))?;
         if !bank_directory_ok(bank) {
@@ -32,7 +32,7 @@ impl Qwen4ExpArtifact {
         role: LayerRole,
     ) -> Result<ResidentExpertBankMember, BindingError> {
         let bank = self.resident_experts.as_ref().ok_or(BindingError::Role("resident_expert_source_absent"))?;
-        if !Rc::ptr_eq(&bank.banks, &lease.banks) || lease.banks.len() != BANKS {
+        if !Rc::ptr_eq(&bank.banks, &lease.banks) || lease.banks.len() != bank.report.bank_count as usize {
             return Err(BindingError::Geometry("resident_expert_directory"));
         }
         let role = TensorRole::Layer { layer, role };
@@ -44,9 +44,9 @@ impl Qwen4ExpArtifact {
         Ok(ResidentExpertBankMember { descriptor: member.descriptor, tensor: Rc::clone(&member.tensor) })
     }
 }
-/// The bank holds all 144 members and charged no more than the source cap.
+/// The bank holds every member it reported and charged no more than the source cap.
 fn bank_directory_ok(bank: &ResidentExpertBank) -> bool {
-    bank.banks.len() == BANKS && bank.report.bank_count == BANKS as u32 && bank.report.charged_bytes <= SOURCE_CAP
+    bank.banks.len() == bank.report.bank_count as usize && bank.report.charged_bytes <= SOURCE_CAP
 }
 
 impl ResidentExpertBankSpan {
@@ -81,11 +81,11 @@ impl ResidentExpertBank {
         tensor: &ResolvedTensor,
         expert: u32,
     ) -> Result<ResidentExpertBankSpan, BindingError> {
-        if expert >= 512 {
-            return Err(BindingError::Range("resident_expert"));
-        }
         self.tensor(role, tensor)?;
-        let rows = if matches!(role, TensorRole::Layer { role: LayerRole::FfnDownExperts, .. }) { 2560 } else { 640 };
+        let rows = match tensor.dimensions.as_slice() {
+            &[_, rows, experts] if u64::from(expert) < experts => rows,
+            _ => return Err(BindingError::Range("resident_expert")),
+        };
         let (offset, length) = plan_stream_rows(tensor, role, 0, rows, Some(u64::from(expert)))?;
         let offset = usize::try_from(offset).map_err(|_| BindingError::Range("resident_expert"))?;
         let length = usize::try_from(length).map_err(|_| BindingError::Range("resident_expert"))?;

@@ -302,7 +302,7 @@ impl Drop for OriginalExpertTierProbe<'_> {
 fn check_group_request(g: &OriginalVerifyGeometry, layer: usize, activation: &[f32], ids: &[i32]) -> Result<usize> {
     let (n, k) = (g.n, g.k);
     let rows = ids.len() / k;
-    if rows == 0 || rows > g.max_t || ids.len() != rows * k || activation.len() != rows * n || layer >= 48 {
+    if rows == 0 || rows > g.max_t || ids.len() != rows * k || activation.len() != rows * n || layer >= g.layers {
         return Err(Error::InvalidQwenShape);
     }
     Ok(rows)

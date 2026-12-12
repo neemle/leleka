@@ -27,7 +27,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         if layer.get() != self.next_layer
             || index != self.next_row
-            || layer.get() >= 48
+            || layer.get() >= self.session.binding.layers()
             || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
         {
             return Err(Error::IdentityMismatch);
@@ -78,7 +78,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     fn batch_cursor_off(&self, index: usize, layer: LayerId) -> bool {
         layer.get() != self.next_layer
             || index != self.next_row
-            || layer.get() >= 48
+            || layer.get() >= self.session.binding.layers()
             || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
             || self.batch.layer.is_some_and(|current| current != layer)
     }

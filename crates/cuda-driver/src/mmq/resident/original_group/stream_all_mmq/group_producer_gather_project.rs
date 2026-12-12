@@ -91,7 +91,7 @@ impl<'ctx> Producer<'_, '_, 'ctx> {
     }
     fn rejects_state(&self, rows: &crate::OriginalPromptRows<'_, '_, 'ctx>) -> bool {
         let p = &*self.layer;
-        rows.rows() as u32 != p.total / 10
+        rows.rows() as u32 != p.total / crate::mmq::resident::original_group::GroupWidths::active().used()
             || p.next != 0
             || p.staged != 0
             || p.completed
@@ -112,8 +112,8 @@ impl<'ctx> Producer<'_, '_, 'ctx> {
     }
     fn check_formats(&self) -> Result<()> {
         if self.formats[0] != self.formats[1]
-            || !FORMATS[..5].contains(&self.formats[0])
-            || !FORMATS[5..].contains(&self.formats[2])
+            || self.formats[0].is_down()
+            || !self.formats[2].is_down()
         {
             return Err(Error::UnsupportedProjection);
         }

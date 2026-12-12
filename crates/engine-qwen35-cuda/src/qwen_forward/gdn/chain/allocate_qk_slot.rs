@@ -1,15 +1,17 @@
 //! The retained whole-QK scratch slot of the GDN chain and the q/k normalisation that writes into it.
 //! One slot is lent to a chain at a time and must come back as the same allocation; a failed return forbids every
 //! later take. Also gives each chain `Role` its element count and the products and borrows their accessors.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    BindingIdentity, CHANNELS, Cell, Context, DeviceBuffer, Error, HISTORY_ELEMENTS, MirrorAuthority, Product,
-    QK_BYTES, QK_RESERVE, QkScratch, Rc, RecurrenceBorrow, RecurrenceParts, RefCell, Result, Role,
-    ScalarRecurrenceBorrow, TokenLayer, VALUES, allocate, download, driver_error,
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, MirrorAuthority, Product, QK_RESERVE, qk_bytes, QkScratch, Rc,
+    RecurrenceBorrow, RecurrenceParts, RefCell, Result, Role, ScalarRecurrenceBorrow, TokenLayer, allocate, download,
+    driver_error, GdnShape,
 };
 
 pub(super) fn allocate_qk_slot<'ctx>(context: &'ctx Context<'ctx>) -> Result<DeviceBuffer<'ctx>> {
-    let required = QK_BYTES.checked_add(QK_RESERVE).ok_or(Error::Overflow)?;
+    let qk_bytes = qk_bytes(context);
+    let required = qk_bytes.checked_add(QK_RESERVE).ok_or(Error::Overflow)?;
     if context.allocated_bytes().checked_add(required).is_none_or(|total| total > context.budget_bytes()) {
         return Err(Error::InputAllocation);
     }
@@ -17,8 +19,8 @@ pub(super) fn allocate_qk_slot<'ctx>(context: &'ctx Context<'ctx>) -> Result<Dev
     if free < required {
         return Err(Error::InputAllocation);
     }
-    let mut buffer = allocate(context, CHANNELS)?;
-    if let Err(primary) = buffer.copy_from(&[0u8; QK_BYTES]).map_err(driver_error) {
+    let mut buffer = allocate(context, shape_of(context).channels)?;
+    if let Err(primary) = buffer.copy_from(&vec![0u8; qk_bytes]).map_err(driver_error) {
         let _ = buffer.release();
         return Err(primary);
     }
@@ -30,12 +32,12 @@ pub(super) fn normalize_retained_qk(
     output: &mut DeviceBuffer<'_>,
     epsilon: f32,
 ) -> Result<Box<[f32]>> {
-    if h.len() != QK_BYTES || output.len() != QK_BYTES {
+    if h.len() != qk_bytes(context) || output.len() != qk_bytes(context) {
         return Err(Error::InvalidDimension);
     }
     context.gdn_qk_l2_f32(h, output, epsilon).map_err(driver_error)?;
     // Keep the entire original finite boundary, including the initialized tail.
-    download(output, CHANNELS)
+    download(output, shape_of(context).channels)
 }
 impl<'ctx> QkScratch<'ctx> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -85,7 +87,7 @@ impl<'ctx> QkScratch<'ctx> {
         // The private caller returns the SAME actual allocation after a
         // completed consumer. Transport failure forbids every future take.
         let mut slot = match self.buffer.try_borrow_mut() {
-            Ok(slot) if slot.is_none() && buffer.len() == QK_BYTES => slot,
+            Ok(slot) if slot.is_none() && buffer.len() == qk_bytes(self.context) => slot,
             _ => {
                 self.failed.set(true);
                 let _ = buffer.release();
@@ -114,15 +116,15 @@ impl<'ctx> QkScratch<'ctx> {
     }
 }
 impl Role {
-    pub(super) fn count(self) -> usize {
+    pub(super) fn count(self, shape: GdnShape) -> usize {
         match self {
-            Self::Input | Self::Out => 2560,
-            Self::Qkv | Self::Raw | Self::H | Self::Qk => CHANNELS,
-            Self::History | Self::NextHistory => HISTORY_ELEMENTS,
-            Self::Conv => 4 * CHANNELS,
-            Self::Alpha | Self::BetaRaw | Self::Dt | Self::A | Self::Gate | Self::Beta => 48,
-            Self::Readout | Self::Z | Self::Normalized => VALUES,
-            Self::Gamma => 128,
+            Self::Input | Self::Out => shape.mixed,
+            Self::Qkv | Self::Raw | Self::H | Self::Qk => shape.channels,
+            Self::History | Self::NextHistory => shape.history,
+            Self::Conv => 4 * shape.channels,
+            Self::Alpha | Self::BetaRaw | Self::Dt | Self::A | Self::Gate | Self::Beta => shape.heads,
+            Self::Readout | Self::Z | Self::Normalized => shape.values,
+            Self::Gamma => shape.head,
         }
     }
 }

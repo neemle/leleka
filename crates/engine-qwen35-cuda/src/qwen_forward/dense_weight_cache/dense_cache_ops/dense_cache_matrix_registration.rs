@@ -109,10 +109,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
         // Key retains one complete immutable matrix with the same total byte
         // charge as its former 160 tiles; per-row projection math is unchanged.
-        let key_matrix = ExpectedPleMatrix { role: PleMatrixRole::Key, rows: 10240, size_bytes: 52_428_800 };
+        let (n, hc) = (binding.dims().n, binding.dims().hc_width());
+        let key_matrix = ExpectedPleMatrix { role: PleMatrixRole::Key, rows: hc, size_bytes: n * hc * 2 };
         let key = self.add_ple_matrix(binding, &weights, key_matrix)?;
         // Value retains one whole immutable matrix; forty CTAs keep the original row arithmetic.
-        let value_matrix = ExpectedPleMatrix { role: PleMatrixRole::Value, rows: 2560, size_bytes: 2560 * 2560 * 2 };
+        let value_matrix = ExpectedPleMatrix { role: PleMatrixRole::Value, rows: n, size_bytes: n * n * 2 };
         let value = self.add_ple_matrix(binding, &weights, value_matrix)?;
         let conv = Self::ple_conv_bytes(&weights)?;
         let aux = [

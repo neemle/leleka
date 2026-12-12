@@ -1,6 +1,6 @@
 //! The owner loan of `OriginalVerifyQsaJournal` (ledger row Q7).
 //!
-//! The captured window graphs retain this journal and bind the addresses of the twelve index images and mapped K/V
+//! The captured window graphs retain this journal and bind the addresses of the index images and mapped K/V
 //! journals it owns. The prompt executor needs those owners again for the next request. `lend` hands them out without
 //! dropping the journal (and so the graphs), `take_back` receives them, and the journal accepts them only if every
 //! address the graphs bound is unchanged. While the owners are out every use of the journal is refused (the accessors
@@ -15,8 +15,8 @@ use super::{
 use crate::owner_loan::LoanError;
 use std::cell::{Ref, RefMut};
 
-/// The twelve index images and mapped journals of a loan.
-pub type OriginalQsaOwners<'ctx> = ([OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12]);
+/// The index images and mapped journals of a loan, one pair per QSA layer.
+pub type OriginalQsaOwners<'ctx> = (Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>);
 
 /// Every address one layer's captured kernels bind: the window addresses plus the image's tail and block position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,15 +71,15 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         RefMut::filter_map(held, Option::as_mut).map_err(|_| Error::InvalidQwenShape)
     }
 
-    /// The addresses of the twelve layers' owners, as the graphs bound them.
-    fn prints(&self) -> Result<[OwnerPrint; 12]> {
+    /// The addresses of the layers' owners, as the graphs bound them.
+    fn prints(&self) -> Result<Vec<OwnerPrint>> {
         let mut prints = Vec::new();
-        prints.try_reserve_exact(12).map_err(|_| Error::HostAllocation)?;
-        for layer in 0..12 {
+        prints.try_reserve_exact(self.layers()).map_err(|_| Error::HostAllocation)?;
+        for layer in 0..self.layers() {
             let (index, kv) = (self.index(layer)?, self.kv(layer)?);
             prints.push(print_of(&index, &kv)?);
         }
-        prints.try_into().map_err(|_| Error::InvalidQwenShape)
+        Ok(prints)
     }
 
     /// Whether the owners are out on loan.
@@ -87,7 +87,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         self.loan.try_borrow().map(|loan| loan.is_lent()).unwrap_or(true)
     }
 
-    /// Hand the twelve owners out (to the prompt executor) and keep the journal, and so the graphs that retain it.
+    /// Hand the owners out (to the prompt executor) and keep the journal, and so the graphs that retain it.
     /// Needs the journal idle: no window armed, every index published and standing where its journal does. The
     /// fingerprint of the owners' addresses is kept for `take_back`. Any use of the journal fails until then.
     pub fn lend(&self) -> Result<OriginalQsaOwners<'ctx>> {
@@ -99,21 +99,20 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         Ok((indices, mapped))
     }
 
-    /// Move the twelve values out of their cells: all twelve are borrowed and found full before the first moves.
-    pub(super) fn take_all<T>(&self, cells: &[RefCell<Option<T>>; 12]) -> Result<[T; 12]> {
+    /// Move the values out of their cells: all are borrowed and found full before the first moves.
+    pub(super) fn take_all<T>(&self, cells: &[RefCell<Option<T>>]) -> Result<Vec<T>> {
         let mut held = Vec::new();
-        held.try_reserve_exact(12).map_err(|_| Error::HostAllocation)?;
+        held.try_reserve_exact(cells.len()).map_err(|_| Error::HostAllocation)?;
         for cell in cells {
             held.push(cell.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?);
         }
         if held.iter().any(|value| value.is_none()) {
             return Err(Error::InvalidQwenShape);
         }
-        let taken: Vec<T> = held.iter_mut().filter_map(|value| value.take()).collect();
-        taken.try_into().map_err(|_| Error::InvalidQwenShape)
+        Ok(held.iter_mut().filter_map(|value| value.take()).collect())
     }
 
-    /// Receive the owners back. They must be the lent ones: every address the graphs bound unchanged, all twelve idle
+    /// Receive the owners back. They must be the lent ones: every address the graphs bound unchanged, all idle
     /// and standing at one position. Otherwise the journal is failed for good (the graph set must be retired) and the
     /// owners come back to the caller with the error, so that none is lost.
     pub fn take_back(
@@ -121,7 +120,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         owners: OriginalQsaOwners<'ctx>,
     ) -> std::result::Result<(), (Error, OriginalQsaOwners<'ctx>)> {
         let now = self.print_owners(&owners);
-        let end = owners.0[0].next_position();
+        let end = owners.0.first().map_or(0, OriginalQsaResidentIndex::next_position);
         let aligned = check_aligned(self.context, &owners.0, &owners.1, end);
         let outcome = match (aligned, self.loan.try_borrow_mut()) {
             (Ok(()), Ok(mut loan)) => loan.take_back(now.ok()),
@@ -140,13 +139,13 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         }
     }
 
-    fn print_owners(&self, owners: &OriginalQsaOwners<'ctx>) -> Result<[OwnerPrint; 12]> {
+    fn print_owners(&self, owners: &OriginalQsaOwners<'ctx>) -> Result<Vec<OwnerPrint>> {
         let mut prints = Vec::new();
-        prints.try_reserve_exact(12).map_err(|_| Error::HostAllocation)?;
+        prints.try_reserve_exact(owners.0.len()).map_err(|_| Error::HostAllocation)?;
         for (index, kv) in owners.0.iter().zip(owners.1.iter()) {
             prints.push(print_of(index, kv)?);
         }
-        prints.try_into().map_err(|_| Error::InvalidQwenShape)
+        Ok(prints)
     }
 
     /// Put the accepted owners in their cells and stand the journal at their position, disarmed.

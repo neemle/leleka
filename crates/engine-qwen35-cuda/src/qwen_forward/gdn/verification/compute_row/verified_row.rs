@@ -1,9 +1,10 @@
 //! One verified GDN row of MTP verification: the recurrence compute over the workspace buffers, plus the checks
 //! of the active lease and of a saved `VerifiedRow`. A refused lease invalidates every row minted under it.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    ActiveLease, BindingIdentity, Context, Error, GdnStateFiniteGuard, HISTORY_ELEMENTS, LayerId, Rc, Result,
-    TargetStepOrigin, TokenLayer, VALUES, VerifiedRow, VerifiedRowBuffers, download, driver_error, validate_values,
+    ActiveLease, BindingIdentity, Context, Error, GdnStateFiniteGuard, LayerId, Rc, Result, TargetStepOrigin,
+    TokenLayer, VerifiedRow, VerifiedRowBuffers, download, driver_error, validate_values, GdnShape,
 };
 
 pub(in super::super::super) fn compute_row(
@@ -23,7 +24,7 @@ pub(in super::super::super) fn compute_row(
     if !guard.check_next_state(next).map_err(driver_error)? {
         return Err(Error::NonFinite);
     }
-    download(readout, VALUES)
+    download(readout, shape_of(context).values)
 }
 impl ActiveLease {
     pub(in crate::qwen_forward) fn validate(
@@ -66,6 +67,6 @@ impl VerifiedRow {
             return Err(Error::IdentityMismatch);
         }
         self.row.validate(&self.start, index, &lease.binding)?;
-        validate_values(&self.history, HISTORY_ELEMENTS)
+        validate_values(&self.history, GdnShape::of(self.start.binding().dims()).history)
     }
 }

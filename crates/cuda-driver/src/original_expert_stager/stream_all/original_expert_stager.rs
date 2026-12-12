@@ -25,16 +25,14 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         ) -> (Result<T>, Option<OriginalPromptRows<'arena, 'loan, 'ctx>>),
     ) -> Result<(T, OriginalStreamAllCompleted<'arena, 'loan, 'ctx>)> {
         let OriginalStreamAllPass { first, end, options, host_allowance } = pass;
-        if first >= end || end > 48 {
-            return Err(Error::InvalidQwenShape);
-        }
+        let experts = self.pass_experts((first, end))?;
         if !std::ptr::eq(rows.context(), self.context) {
             return Err(Error::ContextMismatch);
         }
-        let count = usize::from(end - first).checked_mul(512).ok_or(Error::BudgetExceeded)?;
+        let count = usize::from(end - first).checked_mul(experts).ok_or(Error::BudgetExceeded)?;
         let (extra, original) = forward_costs(count)?;
         let remaining = self.admit_forward(extra, original, host_allowance, options)?;
-        let resident = resident_spans(&rows, (first, end), count)?;
+        let resident = resident_spans(&rows, (first, end), (experts, count))?;
         let lease = rows.lease_identity();
         let row_count = rows.rows();
         self.run_stream_all(rows, streams, OriginalStreamAllPass { host_allowance: remaining, ..pass }, move |scope| {
@@ -105,7 +103,7 @@ fn forward_costs(count: usize) -> Result<(usize, usize)> {
 fn resident_spans(
     rows: &OriginalPromptRows<'_, '_, '_>,
     (first, end): (u8, u8),
-    count: usize,
+    (experts, count): (usize, usize),
 ) -> Result<Vec<Option<(BufferHandle, usize)>>> {
     let mut resident = Vec::new();
     resident.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
@@ -113,7 +111,7 @@ fn resident_spans(
         return Err(Error::BudgetExceeded);
     }
     for layer in first..end {
-        for expert in 0..512 {
+        for expert in 0..experts {
             resident.push(rows.cache_expert_span(usize::from(layer), expert)?);
         }
     }
@@ -204,7 +202,7 @@ impl OriginalStreamAllForward<'_, '_, '_, '_, '_> {
         self.validate_rows(rows)?;
         self.scope.check_layer(layer, experts)?;
         self.scope.walk_layer(layer, experts, producer, |scope, layer, e| {
-            let index = usize::from(layer - scope.first) * 512 + e as usize;
+            let index = usize::from(layer - scope.first) * scope.experts + e as usize;
             self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)
         })
     }
@@ -245,7 +243,7 @@ impl<'f, 's, 'arena, 'loan, 'ctx> OriginalStreamAllForward<'f, 's, 'arena, 'loan
         self.scope.check_layer(layer, experts)?;
         producer.validate(self.scope.stager.context, rows, layer)?;
         self.scope.walk_grouped(layer, experts, producer, |scope, layer, expert| {
-            let index = usize::from(layer - scope.first) * 512 + expert as usize;
+            let index = usize::from(layer - scope.first) * scope.experts + expert as usize;
             self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)
         })
     }

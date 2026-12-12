@@ -15,6 +15,7 @@ mod cpu_budget;
 #[cfg(test)]
 mod concurrent_gdn_budget_regression {
     use super::*;
+    use crate::qwen_forward::gdn::GdnShape;
 
     const BUDGET: usize = 30_064_771_072;
     const ACTUAL_NATIVE_MOE: usize = 9_306_112;
@@ -35,7 +36,7 @@ mod concurrent_gdn_budget_regression {
     fn assert_layer36_refusal_boundary(live_gdn: usize, window: usize) {
         // Actual819a layer36 row0 refusal after intervening spill fills. The
         // once-at-chunk-start input reservation cannot cover later layer reuse.
-        let retained = crate::qwen_forward::gdn::FOUR_BORROW_BYTES;
+        let retained = GdnShape::FLASH_NEXT.four_borrow_bytes();
         assert_eq!(retained, 82_304);
         let live_with_inputs = live_gdn.checked_add(retained).unwrap();
         assert_eq!(live_with_inputs, 6_373_764);
@@ -52,7 +53,7 @@ mod concurrent_gdn_budget_regression {
 
     #[test]
     fn actual_micro64_failure_keeps_full_working_reserve() {
-        let live_gdn = crate::qwen_forward::gdn::chunk_device::CHUNK_DEVICE_CHARGE;
+        let live_gdn = crate::qwen_forward::gdn::chunk_device::chunk_device_charge(GdnShape::FLASH_NEXT);
         assert_eq!(live_gdn, 6_291_460);
         let window = profile_window_spill().unwrap();
         assert_eq!(window, 16_975_108);

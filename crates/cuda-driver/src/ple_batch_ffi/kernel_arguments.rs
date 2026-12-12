@@ -7,6 +7,19 @@ impl KernelArguments {
     pub(crate) fn new(values: Vec<BatchArg>) -> Self {
         Self { values: values.into_boxed_slice(), null: 0, pointers: Vec::new(), addresses: Vec::new() }
     }
+    /// The integer arguments in order (addresses and floats left out): what a plan test compares a width against.
+    #[cfg(test)]
+    pub(crate) fn integers(&self) -> Vec<i64> {
+        self.values
+            .iter()
+            .filter_map(|value| match value {
+                BatchArg::I32(x) => Some(i64::from(*x)),
+                BatchArg::I64(x) => Some(*x),
+                BatchArg::U32(x) => Some(i64::from(*x)),
+                _ => None,
+            })
+            .collect()
+    }
 }
 #[cfg(not(all(
     feature = "cuda-driver",

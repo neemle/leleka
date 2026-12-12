@@ -1,6 +1,8 @@
 //! OriginalMmqLayer buffer access and safety checks: bank spans and handles, arena alias refusal, the finite-scan
 //! status decoding, the activation quantizer lookup, and staging of one expert with source overlap proofs.
 
+use crate::mmq::resident::original_group::GroupWidths;
+
 use super::{
     D, DeviceBuffer, Error, FORMATS, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
     QueuedCommand, ROW_IDS, Result, STATUS, TMP, WD, WG, XQ, commands, ffi, layout,
@@ -30,8 +32,9 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<ffi::BufferHandle> {
         let (h, n) = self.span(index)?;
         let group = if self.arena.is_some() && matches!(index, H | D) {
+            let w = GroupWidths::active();
             (self.bounds[self.next] as usize)
-                .checked_mul(if index == H { 640 * 4 } else { 2560 * 4 })
+                .checked_mul(if index == H { w.ff_bytes(1) } else { w.hidden_bytes(1) })
                 .ok_or(Error::InvalidProjectionShape)?
         } else {
             0
@@ -83,7 +86,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let b = self.bank()?;
         let (f, rows) = Self::quantize_format(columns);
         let l = layout(f, rows, tokens, 64)?;
-        let ih = self.handle(input, 0, if ids.is_some() { b.capacity as usize * 10240 } else { l.input }, 16)?;
+        let capacity_bytes = GroupWidths::active().hidden_bytes(b.capacity as usize);
+        let ih = self.handle(input, 0, if ids.is_some() { capacity_bytes } else { l.input }, 16)?;
         let qh = self.handle(packed, 0, l.packed, 16)?;
         let mut cmds = commands()?;
         cmds.push(QueuedCommand::OriginalHelper(
@@ -98,14 +102,15 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     }
     /// The format and row count whose Q8 layout holds activations of `columns`.
     fn quantize_format(columns: u32) -> (MmqFormat, u32) {
-        if columns == 2560 { (MmqFormat::Iq3XxsGateUp, 1280) } else { (MmqFormat::Iq4NlDown, 2560) }
+        let w = GroupWidths::active();
+        if columns == w.hidden() { (MmqFormat::Iq3XxsGateUp, w.gate_up()) } else { (MmqFormat::Iq4NlDown, w.hidden()) }
     }
     pub(crate) fn quantizer(&self) -> Result<ffi::FunctionHandle> {
         self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.quantizer.ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn quantize_device_mixed(&self, input: ffi::BufferHandle) -> Result<()> {
         let b = self.bank()?;
-        let l = layout(MmqFormat::Iq3XxsGateUp, 1280, self.total, 64)?;
+        let l = layout(MmqFormat::Iq3XxsGateUp, GroupWidths::active().gate_up(), self.total, 64)?;
         let qh = self.handle(XQ, 0, l.packed, 16)?;
         let ids = self.handle(ROW_IDS, 0, self.total as usize * 4, 4)?;
         let mut cmds = commands()?;
@@ -148,8 +153,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             return Err(Error::InvalidProjectionShape);
         }
         if formats[0] != formats[1]
-            || !FORMATS[..5].contains(&formats[0])
-            || !FORMATS[5..].contains(&formats[2])
+            || formats[0].is_down()
+            || !formats[2].is_down()
             || self.formats.is_some_and(|f| f != formats)
         {
             return Err(Error::UnsupportedProjection);

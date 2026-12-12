@@ -3,45 +3,55 @@
 
 #[cfg(not(target_os = "linux"))]
 use super::backing;
-use super::{EXPERT_BLOB, File, InputBindingError, InputResult, MAX_READ, MAX_ROWS, MtpExpertMatrix, MtpKind, MtpRows};
+use super::{
+    File, InputBindingError, InputResult, MAX_READ, MAX_ROWS, MtpExpertMatrix, MtpExpertRef, MtpKind, MtpRows,
+};
+use leleka_cuda_driver::DraftShape;
 
 pub(super) fn read_expert_rows(
     experts: &File,
-    expert: u32,
-    matrix: MtpExpertMatrix,
+    shape: &DraftShape,
+    which: MtpExpertRef,
     first: usize,
     count: usize,
 ) -> InputResult<MtpRows> {
-    if expert >= 512 {
+    if which.expert as usize >= shape.experts {
         return Err(InputBindingError::Range);
     }
-    let (rows, columns) = match matrix {
-        MtpExpertMatrix::Gate | MtpExpertMatrix::Up => (640, 2560),
-        MtpExpertMatrix::Down => (2560, 640),
+    let (rows, columns) = match which.matrix {
+        MtpExpertMatrix::Gate | MtpExpertMatrix::Up => (shape.ff, shape.n),
+        MtpExpertMatrix::Down => (shape.n, shape.ff),
     };
     let blocks = columns / 64;
     let (_, bytes) = row_range(rows, blocks * 18, first, count)?;
     let mut out = allocate(bytes)?;
-    let base = u64::from(expert).checked_mul(EXPERT_BLOB).ok_or(InputBindingError::Range)?;
+    let blob = shape.expert_blob_bytes() as u64;
+    let base = u64::from(which.expert).checked_mul(blob).ok_or(InputBindingError::Range)?;
     for r in 0..count {
-        let (codes, scales) = read_expert_row(experts, matrix, first + r, blocks, base)?;
+        let planes = planes_of(shape, which.matrix, first + r);
+        let (codes, scales) = read_expert_row(experts, planes, blocks, base)?;
         interleave_q2(&codes, &scales, &mut out[r * blocks * 18..(r + 1) * blocks * 18])?;
     }
     Ok(MtpRows { kind: MtpKind::Q2_0, rows: count, columns, bytes: out })
 }
 
+/// Which stored row holds `row` of a matrix, and where its code and scale planes start inside a blob. The gate and up
+/// rows are stored interleaved.
+fn planes_of(shape: &DraftShape, matrix: MtpExpertMatrix, row: usize) -> (usize, u64, u64) {
+    let gate_up_scales = shape.expert_scales_at() as u64;
+    match matrix {
+        MtpExpertMatrix::Gate => (row * 2, 0, gate_up_scales),
+        MtpExpertMatrix::Up => (row * 2 + 1, 0, gate_up_scales),
+        MtpExpertMatrix::Down => (row, shape.expert_down_codes_at() as u64, shape.expert_down_scales_at() as u64),
+    }
+}
+
 fn read_expert_row(
     experts: &File,
-    matrix: MtpExpertMatrix,
-    row: usize,
+    (packed_row, code_base, scale_base): (usize, u64, u64),
     blocks: usize,
     base: u64,
 ) -> InputResult<(Vec<u8>, Vec<u8>)> {
-    let (packed_row, code_base, scale_base) = match matrix {
-        MtpExpertMatrix::Gate => (row * 2, 0, 1_228_800),
-        MtpExpertMatrix::Up => (row * 2 + 1, 0, 1_228_800),
-        MtpExpertMatrix::Down => (row, 819_200, 1_331_200),
-    };
     let block_start = packed_row.checked_mul(blocks).ok_or(InputBindingError::Range)?;
     let code_offset = base
         .checked_add(code_base)

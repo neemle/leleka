@@ -42,7 +42,7 @@ use super::{
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
     original_serve_verifier::{
-        AssembleFailure, AssembleInputs, DecodeResources, PLE_HISTORY_BYTES, RearmSeed, ServeFailure, VerifyWeights,
+        AssembleFailure, AssembleInputs, DecodeResources, RearmSeed, ServeFailure, VerifyWeights,
         assemble_with_window_fallback, cluster_topk_requested, disassemble, seed_ple_history,
     },
     original_spec_controller::{OriginalSpecController, SpecError},
@@ -60,7 +60,7 @@ use crate::model_binding::weight_binding::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, DeviceRef, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy,
-    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
+    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats,
     PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
@@ -173,10 +173,14 @@ struct StackState {
     session: ParkedSession,
     draft: OriginalDraftCheckpoint,
 }
-/// The K/V cells and index rows of one block of the twelve resident QSA layers.
+/// The K/V cells and index rows of one block of the resident QSA layers.
 struct StackBlock(ParkedBlock);
-/// Bytes of one cell across the twelve layers: INT8 K+V with scales (1056 B) and the pooled index key (128 B).
-const PARKED_BYTES_PER_TOKEN: usize = 12 * (1056 + 128);
+/// Bytes of one cell of one QSA layer: INT8 K+V with scales (1056 B) and the pooled index key (128 B).
+const PARKED_BYTES_PER_CELL_LAYER: usize = 1056 + 128;
+/// Bytes of one cell across the `qsa_layers` sparse attention layers of the model.
+const fn parked_bytes_per_token(qsa_layers: usize) -> usize {
+    qsa_layers * PARKED_BYTES_PER_CELL_LAYER
+}
 /// Expected size of a parked state before one was measured (GDN/PLE images, the draft ring, the index tails).
 const PARKED_STATE_ESTIMATE: usize = 120 << 20;
 

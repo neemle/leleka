@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 leleka-model-format = { path = "../model-format" }
 leleka-context = { path = "../context" }
+leleka-model-profile = { path = "../model-profile" }
 leleka-cuda-model = { path = "../cuda-model" }
 leleka-experimental-ref = { path = "../experimental-ref" }
 # sha256 of the opt-in draft-vocabulary subset file (LELEKA_DRAFT_VOCAB); same version as model-format
@@ -19,8 +20,7 @@ default = []
 cuda-driver = []
 # Model-free GPU probes of the Original expert tier (slot fill from caller bytes); never a production path.
 expert-tier-probe = []
-# Embed the sm_86 companions of the sealed sm_120 PTX (crates/cuda-driver/ptx-sm86) and swap them
-# in at module-load time on 8.6 <= cc < 12.0 devices. Off by default: the default build is the sm_120 one.
+# No effect: every build embeds the sm_86 companions and picks by the device. The name stays because build scripts pass it.
 sm86 = []
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]

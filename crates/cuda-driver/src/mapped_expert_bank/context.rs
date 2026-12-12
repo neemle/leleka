@@ -36,7 +36,11 @@ impl Context<'_> {
         lease: &ResidentExpertBankLease,
         members: &[ResidentExpertBankMember],
     ) -> Result<(usize, bool)> {
-        if lease.bank_count() != BANKS || members.len() != BANKS {
+        if lease.bank_count() == 0
+            || lease.bank_count() % 3 != 0
+            || lease.bank_count() > BANKS
+            || members.len() != lease.bank_count()
+        {
             return Err(Error::InvalidSize);
         }
         let page = api::page_size()?;
@@ -54,7 +58,7 @@ impl Context<'_> {
         page: usize,
     ) -> Result<(Vec<(usize, usize)>, usize)> {
         let mut ranges = Vec::new();
-        ranges.try_reserve_exact(BANKS).map_err(|_| Error::HostAllocation)?;
+        ranges.try_reserve_exact(members.len()).map_err(|_| Error::HostAllocation)?;
         let mut extra = 0usize;
         for (n, member) in members.iter().enumerate() {
             let (range, added) = Self::member_range(lease, member, n, (page, &ranges))?;
@@ -73,6 +77,11 @@ impl Context<'_> {
         TensorRole::Layer { layer: (n / 3) as u8, role }
     }
 
+    /// The member holds one or more whole experts, each a multiple of 16 bytes.
+    fn whole_experts(member: &ResidentExpertBankMember) -> bool {
+        member.experts() > 0 && !member.bytes().is_empty() && member.bytes().len().is_multiple_of(member.experts() * 16)
+    }
+
     /// The page-rounded range of member `n` and the bytes the rounding adds; it may not overlap a prior range.
     fn member_range(
         lease: &ResidentExpertBankLease,
@@ -82,8 +91,7 @@ impl Context<'_> {
     ) -> Result<((usize, usize), usize)> {
         if !member.belongs_to_lease(lease)
             || member.role() != Self::bank_role(n)
-            || member.bytes().is_empty()
-            || !member.bytes().len().is_multiple_of(512 * 16)
+            || !Self::whole_experts(member)
         {
             return Err(Error::InvalidSize);
         }
@@ -108,7 +116,7 @@ impl Context<'_> {
         extra: usize,
     ) -> Result<Vec<RegisteredBank>> {
         let mut banks = Vec::new();
-        banks.try_reserve_exact(BANKS).map_err(|_| Error::HostAllocation)?;
+        banks.try_reserve_exact(lease.bank_count()).map_err(|_| Error::HostAllocation)?;
         let metadata = member_capacity
             .checked_mul(size_of::<ResidentExpertBankMember>())
             .and_then(|n| n.checked_add(banks.capacity() * size_of::<RegisteredBank>()))

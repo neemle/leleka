@@ -3,7 +3,7 @@
 
 use super::{
     EXPERTS, Error, Instant, LAYERS, N, NONE, OriginalFileExpertSource, OriginalFileSourceBlob, Result, Stage, abi,
-    key, size_of, vec_filled,
+    size_of, vec_filled,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
@@ -12,14 +12,14 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         primary: &[(i32, i32, usize)],
         additional: &[(i32, i32)],
     ) -> Result<(Vec<usize>, usize)> {
-        let omit = omit_table(primary, additional)?;
+        let omit = self.omit_table(primary, additional)?;
         let mut offsets = vec_filled(N, NONE)?;
         let mut bytes = 0usize;
-        for l in 0..LAYERS {
+        for l in 0..self.layers {
             if self.layer_bytes[l] == 0 {
                 return Err(Error::InvalidSize);
             }
-            for e in 0..EXPERTS {
+            for e in 0..self.experts {
                 let i = l * EXPERTS + e;
                 if omit[i] == 0 {
                     offsets[i] = bytes;
@@ -103,7 +103,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
     pub fn prepare_blob(&mut self, l: usize, e: usize) -> Result<()> {
         self.live()?;
-        let k = key(l, e)?;
+        let k = self.key(l, e)?;
         if self.has_resident(l, e) || self.overrides.get(k).copied().unwrap_or(NONE) != NONE {
             return Ok(());
         }
@@ -117,7 +117,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
     pub fn blob(&self, l: usize, e: usize) -> Result<OriginalFileSourceBlob<'_, 'ctx>> {
         self.live()?;
-        let k = key(l, e)?;
+        let k = self.key(l, e)?;
         let off = self.offsets.get(k).copied().unwrap_or(NONE);
         let n = self.layer_bytes[l];
         let (bytes, alias) = if off != NONE {
@@ -165,7 +165,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
     pub fn copy_blob(&self, l: usize, e: usize, out: &mut [u8]) -> Result<()> {
         self.live()?;
-        let k = key(l, e)?;
+        let k = self.key(l, e)?;
         let n = self.layer_bytes[l];
         if out.len() != n {
             return Err(Error::InvalidSize);
@@ -196,11 +196,11 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
     pub fn warm(&mut self, l: usize, experts: &[i64]) -> Result<()> {
         self.live()?;
-        if l >= LAYERS {
+        if l >= self.layers {
             return Ok(());
         }
         for &e in experts {
-            if e < 0 || e >= EXPERTS as i64 || self.has_resident(l, e as usize) {
+            if e < 0 || e >= self.experts as i64 || self.has_resident(l, e as usize) {
                 continue;
             }
             let k = l * EXPERTS + e as usize;
@@ -227,25 +227,27 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
 }
 
-/// Per expert: bit 0 = a primary (resident) member, bit 1 = an additional one; refuses duplicates.
-fn omit_table(primary: &[(i32, i32, usize)], additional: &[(i32, i32)]) -> Result<Vec<u8>> {
-    let mut omit = vec_filled(N, 0u8)?;
-    for &(l, e, _) in primary {
-        let i = key(l as usize, e as usize)?;
-        if omit[i] & 1 != 0 {
-            return Err(Error::InvalidSize);
+impl OriginalFileExpertSource<'_> {
+    /// Per expert: bit 0 = a primary (resident) member, bit 1 = an additional one; refuses duplicates.
+    fn omit_table(&self, primary: &[(i32, i32, usize)], additional: &[(i32, i32)]) -> Result<Vec<u8>> {
+        let mut omit = vec_filled(N, 0u8)?;
+        for &(l, e, _) in primary {
+            let i = self.key(l as usize, e as usize)?;
+            if omit[i] & 1 != 0 {
+                return Err(Error::InvalidSize);
+            }
+            omit[i] |= 1;
         }
-        omit[i] |= 1;
+        for &(l, e) in additional {
+            if l < 0 || e < 0 {
+                return Err(Error::InvalidSize);
+            }
+            let i = self.key(l as usize, e as usize)?;
+            if omit[i] != 0 {
+                return Err(Error::InvalidSize);
+            }
+            omit[i] |= 2;
+        }
+        Ok(omit)
     }
-    for &(l, e) in additional {
-        if l < 0 || e < 0 {
-            return Err(Error::InvalidSize);
-        }
-        let i = key(l as usize, e as usize)?;
-        if omit[i] != 0 {
-            return Err(Error::InvalidSize);
-        }
-        omit[i] |= 2;
-    }
-    Ok(omit)
 }

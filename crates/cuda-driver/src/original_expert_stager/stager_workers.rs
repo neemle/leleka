@@ -3,7 +3,8 @@
 //! Apart from `original_expert_stager_lifecycle`, which is the owner side.
 
 use super::{
-    Active, Arc, AtomicBool, AtomicU8, DeviceBuffer, Error, Flight, JoinHandle, MAX_JOBS, META_CAP, Ordering,
+    Active, Arc, AtomicBool, AtomicU8, DeviceBuffer, Error, Flight, JoinHandle, MAX_EXPERTS, MAX_JOBS, MAX_LAYERS,
+    META_CAP, Ordering,
     OriginalExpertStager, OriginalStagerJob, ResidentExpertBankMember, Result, Shared, Slot, abi, size_of,
     stream_all, thread,
 };
@@ -191,11 +192,11 @@ pub(super) fn metadata(ring: usize, threads: usize) -> Result<usize> {
         .checked_mul(size_of::<OriginalStagerJob>() + size_of::<abi::CopyJob>() + 2 * size_of::<AtomicU8>())
         .and_then(|n| {
             n.checked_add(
-                512 * (2 * size_of::<usize>() + size_of::<AtomicBool>())
+                MAX_EXPERTS as usize * (2 * size_of::<usize>() + size_of::<AtomicBool>())
                     + size_of::<stream_all::EventBank>()
                     + 2 * size_of::<usize>()
                     + ring * (size_of::<Slot>() + size_of::<abi::WorkerSlot>())
-                    + 144 * size_of::<ResidentExpertBankMember>()
+                    + 3 * MAX_LAYERS as usize * size_of::<ResidentExpertBankMember>()
                     + threads * size_of::<JoinHandle<()>>()
                     + 256 * size_of::<DeviceBuffer<'_>>()
                     + size_of::<Flight<'_>>()

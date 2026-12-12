@@ -80,6 +80,7 @@ pub(super) fn gate_up_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat
         13 => Ok(GdnNativeFormat::Q5K),
         14 => Ok(GdnNativeFormat::Q6K),
         23 => Ok(GdnNativeFormat::Iq4Xs),
+        8 => Ok(GdnNativeFormat::Q8_0),
         _ => Err(Error::InvalidDimension),
     }
 }

@@ -3,7 +3,7 @@
 
 use super::super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaPublication;
 use super::{
-    DenseWeightCache, DevicePhase, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior,
+    DenseWeightCache, DevicePhase, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior,
     Position, PromptPublication, PromptWeights, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal,
     Result, STATE_CAPACITY, TargetStepOrigin, TokenId, draft,
 };
@@ -27,8 +27,8 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     }
     /// A GDN slot holds a prior valid at the end position, and a non-GDN slot holds none: whether it is required.
     fn publish_gdn_slot(&self, gdn: &Option<GdnPrior>, slot: usize, end: Position) -> Result<bool> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
         if self.session.gdn_layers[slot] {
+            let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
             gdn.as_ref().ok_or(Error::IdentityMismatch)?.validate(
                 &self.session.binding,
                 &self.session.gdn_owner,
@@ -65,10 +65,10 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         (layer_slot, seal): (&Option<ResidentQsaLayer<'driver>>, &Option<ResidentQsaSeal<'driver>>),
         slot: usize,
     ) -> Result<bool> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
         if !self.session.qsa_layers[slot] {
             return if seal.is_some() || layer_slot.is_some() { Err(Error::IdentityMismatch) } else { Ok(false) };
         }
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         let seal = seal.as_ref().ok_or(Error::IdentityMismatch)?;
         self.check_qsa_seal((binding, dense), seal, (layer, slot))?;
         if layer_slot.is_none() {
@@ -97,7 +97,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         }
         let mut required_gdn = 0u64;
         let mut required_qsa = 0u64;
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             required_gdn |= u64::from(self.publish_gdn_slot(&gdn[slot], slot, end)?) << slot;
             required_qsa |=
                 u64::from(self.publish_qsa_slot((binding, dense), (&layers[slot], &qsa[slot]), slot)?) << slot;
@@ -115,14 +115,14 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         qsa: &mut [Option<ResidentQsaSeal<'driver>>; STATE_CAPACITY],
     ) -> Result<Vec<(usize, ResidentQsaPublication<'l, 'driver>)>> {
         let mut permits = Vec::new();
-        permits.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        permits.try_reserve_exact(binding.dims().qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for (slot, layer) in layers.iter_mut().enumerate() {
             if let Some(layer) = layer {
                 let seal = qsa[slot].take().ok_or(Error::IdentityMismatch)?;
                 permits.push((slot, layer.prepare_publication(binding, dense, self.session, seal)?));
             }
         }
-        if permits.len() != 12 {
+        if permits.len() != binding.dims().qsa_layers() {
             return Err(Error::IdentityMismatch);
         }
         Ok(permits)

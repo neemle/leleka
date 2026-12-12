@@ -2,7 +2,7 @@
 //! verifier weight views, prompt and GDN scratch, GDN/QSA workspaces, buffers and close. Shared imports live here.
 
 use super::{
-    ALL_MIRROR_BYTES, BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, DeviceBuffer, DeviceRef,
+    BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, DeviceBuffer, DeviceRef,
     Error, GdnInputLease, GdnInputScratch, GdnMatrixKind, GdnMatrixRole, GdnResident, GdnStateMirror,
     GdnVerificationWorkspace, GrBatchInjectWorkspace, GrResident, GrRole, GrScratch, ModelBinding,
     OriginalVerifyGdnProjections, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyNativeMatrix,

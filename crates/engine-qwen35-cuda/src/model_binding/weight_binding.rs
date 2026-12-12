@@ -7,6 +7,7 @@ use std::{cell::RefCell, fmt, rc::Rc};
 mod decode;
 
 mod served_artifact;
+mod part_rows;
 pub(crate) use served_artifact::ServedArtifact;
 
 mod gr;
@@ -22,7 +23,7 @@ mod ple;
 pub(crate) use ple::{PleMatrixRole, PleWeights};
 
 mod mtp;
-pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights, pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
+pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights, rt_dense_name, rt_dense_roles, rt_dense_shape};
 
 mod ple_reader;
 pub(crate) use ple_reader::PlePending;
@@ -36,6 +37,7 @@ mod qsa;
 pub(crate) use moe_expert::MoeRoutedSourceScope;
 pub(crate) use moe_expert::{
     MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeRows, MoeWeightDescriptor,
+    RoutedShape,
 };
 pub(crate) use qsa::{QsaMatrixKind, QsaMatrixRole, QsaWeights};
 
@@ -79,6 +81,7 @@ impl<'a> TensorSignature<'a> {
 /// What one binding stamps on everything built from it: the serving context in cells, fixed when the model is bound.
 pub(crate) struct BindingSeal {
     serving_cells: u64,
+    dims: leleka_cuda_driver::Dims,
 }
 
 /// The identity of one model binding: two identities match only when they are clones of the same one.
@@ -104,6 +107,8 @@ pub(crate) struct InputConstants {
     context_length: u32,
     /// The serving context in cells (the bound of every `Position`), fixed when the model is bound.
     serving_cells: u32,
+    /// Rows of the n-gram table the file holds.
+    ple_rows: u64,
 }
 
 pub(crate) struct ModelBinding {
@@ -144,8 +149,9 @@ mod tests {
     }
     #[test]
     fn exact_model_identity_is_retained_and_not_reconstructible_from_value() {
-        let first = BindingIdentity::new(262_144);
-        let second = BindingIdentity::new(262_144);
+        let dims = leleka_cuda_driver::FLASH_NEXT.geometry.dims();
+        let first = BindingIdentity::new(262_144, dims);
+        let second = BindingIdentity::new(262_144, dims);
         assert!(first.matches(&first.clone()));
         assert!(!first.matches(&second));
     }
@@ -164,5 +170,7 @@ pub(crate) use native_output::NativeOutputRole;
 mod binding_identity;
 mod model_binding;
 mod validate_ple_descriptor;
+#[cfg(test)]
+mod qwen4_real_shards_tests;
 use validate_ple_descriptor::bind_layers;
 use validate_ple_descriptor::validate_ple_descriptor;

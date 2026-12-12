@@ -88,7 +88,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     }
     /// `Verifier::set_pcie_mode` of the graphs about to be recorded (0 DMA, 2 copy kernel; 1, the mapped arena, is not
     /// ported): fixed by the first recorded window, so `publish_gpu_plan` stages the way every graph reads.
-    pub(crate) fn set_pcie_mode(&mut self, mode: u8, roles: Option<[[usize; 3]; 48]>) -> Result<()> {
+    pub(crate) fn set_pcie_mode(&mut self, mode: u8, roles: Option<Vec<[usize; 3]>>) -> Result<()> {
         if self.active || !matches!(mode, 0 | 2) || (mode == 2 && roles.is_none()) {
             return Err(Error::InvalidQwenShape);
         }
@@ -99,6 +99,17 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         bank.pcie_mode = mode;
         bank.pcie_roles = roles;
+        Ok(())
+    }
+    /// `WindowPolicy::resident_only` of the graphs about to be recorded: fixed by the first recorded window, like the
+    /// PCIe mode, so the plan checks match what every graph reads.
+    pub(crate) fn set_resident_only(&mut self, resident_only: bool) -> Result<()> {
+        let recorded = self.window.iter().any(Option::is_some) || self.commit.is_some();
+        let bank = self.bank.as_mut().ok_or(Error::ContextPoisoned)?;
+        if self.active || (recorded && bank.resident_only != resident_only) {
+            return Err(Error::InvalidQwenShape);
+        }
+        bank.resident_only = resident_only;
         Ok(())
     }
     pub fn set_split(&mut self, on: bool) -> Result<()> {
@@ -181,10 +192,17 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     }
 }
 
+/// The model shape the sealed fused commit kernels (`draft_commit.ptx`, `draft_commit_qsa.ptx`) are compiled for.
+fn fused_commit_shape(g: &OriginalVerifyGeometry) -> bool {
+    let flash = leleka_model_profile::FLASH_NEXT.geometry.dims();
+    g.layers == flash.layers && g.gdn_layers() == flash.gdn_layers() && g.value_heads == flash.value_heads
+}
+
 /// sm_120 only: the fused kernels have no sm_86 companion (ptx-sm86/MANIFEST.json), another card keeps the Original's
-/// commit graph.
+/// commit graph. Another model shape than the one they are compiled for keeps it too.
 fn fused_commit_enabled<'ctx, R: OriginalVerifyGraphResources<'ctx>>(resources: &R) -> Result<bool> {
     Ok(crate::original_verify::draft::fused_commit()
+        && fused_commit_shape(&resources.verifier_journal().geometry())
         && resources
             .verifier_journal()
             .window_device_attribute(crate::original_verify::gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?
@@ -218,15 +236,16 @@ fn capture_fused_layers<'ctx, R: OriginalVerifyGraphResources<'ctx>>(
     record_extra: &mut impl FnMut(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
 ) -> Result<()> {
     r.verifier_journal().capture_commit_gdn_fused(capture)?;
+    let qsa_layers = r.verifier_journal().geometry().qsa_layers();
     if r.verifier_qsa().capture_commit_fused(r.verifier_journal(), capture)? {
-        for layer in (3..48).step_by(4) {
+        for layer in (0..qsa_layers).map(window_plan::qsa_layer) {
             record_extra(capture, r, layer)?;
         }
         return Ok(());
     }
-    let mut qi = 0;
-    for layer in 0..48 {
-        if layer % 4 == 3 {
+    let (mut qi, layers) = (0, r.verifier_journal().geometry().layers);
+    for layer in 0..layers {
+        if window_plan::is_qsa_layer(layer) {
             r.verifier_qsa().capture_commit_layer(r.verifier_journal(), capture, qi)?;
             record_extra(capture, r, layer)?;
             qi += 1
@@ -240,9 +259,9 @@ fn capture_plain_layers<'ctx, R: OriginalVerifyGraphResources<'ctx>>(
     r: &mut R,
     record_extra: &mut impl FnMut(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
 ) -> Result<()> {
-    let (mut gi, mut qi) = (0, 0);
-    for layer in 0..48 {
-        if layer % 4 == 3 {
+    let (mut gi, mut qi, layers) = (0, 0, r.verifier_journal().geometry().layers);
+    for layer in 0..layers {
+        if window_plan::is_qsa_layer(layer) {
             r.verifier_qsa().capture_commit_layer(r.verifier_journal(), capture, qi)?;
             record_extra(capture, r, layer)?;
             qi += 1

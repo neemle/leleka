@@ -58,9 +58,9 @@ fn admit_step_resources(
     admit_budget(context.allocated_bytes(), context.budget_bytes())
 }
 fn admitted_weights(binding: &ModelBinding, layer: LayerId, route: &RoutedExperts) -> Result<MoeExpertWeights> {
-    let ids = std::array::from_fn(|i| route.experts()[i].get());
+    let ids = route.experts().iter().map(|expert| expert.get()).collect::<Vec<u32>>();
     // All seven descriptors and all ten IDs admitted before CUDA work.
-    let weights = binding.moe_expert_weights(layer.get(), ids).map_err(binding_error)?;
+    let weights = binding.moe_expert_weights(layer.get(), &ids).map_err(binding_error)?;
     if !weights.matches(&binding.identity(), layer.get()) {
         return Err(Error::IdentityMismatch);
     }

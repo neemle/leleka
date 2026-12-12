@@ -8,8 +8,8 @@ use super::{
 };
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
-    /// `initialize` over the rows in place: each row's 10240 residual-stream values and 2560 PLE embedding
-    /// values, in row order. The same finite refusal and the same device bytes, staged in one pass per buffer
+    /// `initialize` over the rows in place: each row's residual-stream values (hc * n) and PLE embedding values (n),
+    /// in row order. The same finite refusal and the same device bytes, staged in one pass per buffer
     /// instead of a caller concatenation, a finite scan and a byte conversion.
     pub fn initialize_rows<'arena, 'loan>(
         &mut self,
@@ -19,10 +19,11 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
         self.validate(&lease, workspace)?;
         let t = lease.rows();
-        if rows.len() != t || rows.iter().any(|(s, e)| s.len() != 10240 || e.len() != 2560) {
+        let dims = self.dims();
+        if rows.len() != t || rows.iter().any(|(s, e)| s.len() != dims.hc_width() || e.len() != dims.n) {
             return Err(Error::InvalidQwenShape);
         }
-        let (s, e) = stage_rows(rows, t)?;
+        let (s, e) = stage_rows(rows, (dims.hc_width(), dims.n))?;
         self.upload_initial(lease, workspace, s, e)
     }
     pub(in super::super) fn upload_initial<'arena, 'loan>(
@@ -32,8 +33,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         s: Vec<u8>,
         e: Vec<u8>,
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
-        let rh = Self::span(&lease, S::R, 40960)?;
-        let eh = Self::span(&lease, S::PleEmbedding, 10240)?;
+        let dims = self.dims();
+        let rh = Self::span(&lease, S::R, dims.hc_width() * 4)?;
+        let eh = Self::span(&lease, S::PleEmbedding, dims.n * 4)?;
         let guard = match self.context.enter() {
             Ok(g) => g,
             Err(err) => {
@@ -76,32 +78,35 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         guards: PhaseGuards<'_>,
     ) -> Result<()> {
         let PhaseGuards { rows: t, stride, order, labels } = guards;
-        let status = self.status()?;
-        let mut buffers = RunBuffers::new(commands, t * stride * 4)?;
-        let blas = workspace.blas()?;
-        let guard = self.enter_for_run(lease)?;
+        let status = super::super::traced("run status", self.status())?;
+        let mut buffers = super::super::traced("run buffers", RunBuffers::new(commands, t * stride * 4))?;
+        let blas = super::super::traced("run blas", workspace.blas())?;
+        let guard = super::super::traced("run enter", self.enter_for_run(lease))?;
         // LELEKA_PREFILL_DEFER_GUARDS (experimental, deferred_status.rs): the status words are zeroed and read back on
         // the stream and looked at later (ring full, or before results leave the device); PLE (stride 10) and the
         // profiling mode stay immediate.
         let defer = crate::deferred_status::enabled() && stride != 10 && !crate::command_profile::enabled();
         let spec = (status, t * stride * 4, stride);
         let op = self.begin_status(blas, spec, defer, &buffers.zero);
-        let op = self.launch_commands(blas, &mut buffers.commands, op)?;
+        let launched = self.launch_commands(blas, &mut buffers.commands, op);
+        let op = super::super::traced("run launch", launched)?;
         let parts = ((lease, workspace), (guard, op, buffers), (spec, order, labels));
-        if defer {
+        let finished = if defer {
             self.finish_deferred(parts.0, parts.1, parts.2)
         } else {
             self.finish_immediate(parts.0, parts.1, parts.2)
-        }
+        };
+        super::super::traced("run finish", finished)
     }
 }
 
-/// Each row's 10240 stream values and 2560 PLE embedding values as little-endian bytes, finite-checked in one pass.
-fn stage_rows(rows: &[(&[f32], &[f32])], t: usize) -> Result<(Vec<u8>, Vec<u8>)> {
+/// Each row's stream values (`widths.0`) and PLE embedding values (`widths.1`) as little-endian bytes, finite-checked
+/// in one pass.
+fn stage_rows(rows: &[(&[f32], &[f32])], widths: (usize, usize)) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut s = Vec::new();
-    s.try_reserve_exact(t * 10240 * 4).map_err(|_| Error::HostAllocation)?;
+    s.try_reserve_exact(rows.len() * widths.0 * 4).map_err(|_| Error::HostAllocation)?;
     let mut e = Vec::new();
-    e.try_reserve_exact(t * 2560 * 4).map_err(|_| Error::HostAllocation)?;
+    e.try_reserve_exact(rows.len() * widths.1 * 4).map_err(|_| Error::HostAllocation)?;
     let mut finite = true;
     for (streams, embedding) in rows {
         for x in streams.iter() {

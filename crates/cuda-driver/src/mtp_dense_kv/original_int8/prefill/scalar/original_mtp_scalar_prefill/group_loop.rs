@@ -118,7 +118,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let ScalarOperands { staged, embedding, .. } = operands;
         let io = self.group_io(span.row_count)?;
         let at = (call.tokens.len(), span.first_row, span.row_count);
-        let copies = Self::group_copies(&io, records, (staged.rh, staged.rbytes), at)?;
+        let copies = self.group_copies(&io, records, (staged.rh, staged.rbytes), at)?;
         if self.needs_capture(span.row_count, call.policy.per_group_sync)? {
             let wh = &staged.wh;
             let cap = Cap { io, wh, eh: staged.eh, t: span.row_count, policy: call.policy, ring, embedding };

@@ -3,6 +3,10 @@ use super::{
     A, BufferHandle, C, Error, LaunchGeometry, NativeBatchWorkspace, OriginalPromptDevice, OriginalPromptRows,
     PhaseGuards, PromptInputStage, Result, S, ScanExtent, bytes, combine, kernel, scan_gr,
 };
+use crate::Dims;
+
+/// Rows of the PLE cache one chunk row names, one per PLE head.
+const PLE_ROWS_PER_TOKEN: usize = 16;
 
 const STAGE_ORDER: [usize; 3] = [5, 6, 7];
 const STAGE_NAMES: [&str; 8] = [
@@ -31,6 +35,7 @@ pub(super) struct StageSpans {
     index_h: BufferHandle,
     updates_h: Option<BufferHandle>,
     flags: BufferHandle,
+    dims: Dims,
 }
 
 /// The PLE cache and books handles, validated and rejected against the workspace.
@@ -47,20 +52,20 @@ fn ple_handles(
     Ok((cache_h, books_h))
 }
 
-/// Row and embedding counts of the chunk agree.
-fn rows_well_formed(t: usize, input: &PromptInputStage<'_, '_>, unique: usize) -> bool {
+/// Row and embedding counts of the chunk agree; an embedding row is `n` little-endian f32.
+fn rows_well_formed(t: usize, input: &PromptInputStage<'_, '_>, (unique, n): (usize, usize)) -> bool {
     t != 0
         && input.embedding_index.len() == t
-        && input.ple_slots.len() == t * 16
+        && input.ple_slots.len() == t * PLE_ROWS_PER_TOKEN
         && !input.embedding_rows.is_empty()
-        && input.embedding_rows.len().is_multiple_of(10240)
+        && input.embedding_rows.len().is_multiple_of(n * 4)
         && unique <= t
 }
 
 /// The cache update records, cache buffer and books are of the expected sizes.
 fn cache_well_formed(t: usize, input: &PromptInputStage<'_, '_>, (misses, parts): (usize, usize)) -> bool {
     input.ple_updates.len().is_multiple_of(56)
-        && misses <= t * 16
+        && misses <= t * PLE_ROWS_PER_TOKEN
         && input.ple_cache.bytes == 64 << 20
         && input.ple_books.bytes != 0
         && input.ple_books.bytes.is_multiple_of(8)
@@ -74,10 +79,11 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         t: usize,
         input: &PromptInputStage<'_, 'ctx>,
     ) -> Result<(usize, usize, usize)> {
-        let unique = input.embedding_rows.len() / 10240;
+        let n = self.dims().n;
+        let unique = input.embedding_rows.len() / (n * 4);
         let misses = input.ple_updates.len() / 56;
         let parts = input.ple_books.bytes / 8;
-        if !rows_well_formed(t, input, unique) || !cache_well_formed(t, input, (misses, parts)) {
+        if !rows_well_formed(t, input, (unique, n)) || !cache_well_formed(t, input, (misses, parts)) {
             return Err(Error::InvalidQwenShape);
         }
         if !std::ptr::eq(input.ple_cache.context, self.context) || !std::ptr::eq(input.ple_books.context, self.context)
@@ -95,13 +101,40 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         input: &PromptInputStage<'_, 'ctx>,
         (t, unique, misses, parts): (usize, usize, usize, usize),
     ) -> Result<StageSpans> {
-        let rh = Self::span(lease, S::R, 40960)?;
-        let eh = Self::span(lease, S::PleEmbedding, 10240)?;
-        let bh = Self::span(lease, S::Block, 10240)?.checked_subspan(t * 10240, 0, unique * 10240)?;
+        let dims = self.dims();
+        let (rh, eh, bh) = Self::staged_rows(lease, dims, (t, unique))?;
         let (cache_h, books_h) = ple_handles(input, workspace)?;
         let (slots_h, index_h, updates_h) = self.landing_spans(workspace, t, misses)?;
         let flags = self.status()?;
-        Ok(StageSpans { t, unique, misses, parts, rh, eh, bh, cache_h, books_h, slots_h, index_h, updates_h, flags })
+        Ok(StageSpans {
+            t,
+            unique,
+            misses,
+            parts,
+            rh,
+            eh,
+            bh,
+            cache_h,
+            books_h,
+            slots_h,
+            index_h,
+            updates_h,
+            flags,
+            dims,
+        })
+    }
+
+    /// The residual rows, the PLE embedding rows and the distinct embedding rows (in the Block span) of the chunk.
+    fn staged_rows(
+        lease: &OriginalPromptRows<'_, '_, 'ctx>,
+        dims: Dims,
+        (t, unique): (usize, usize),
+    ) -> Result<(BufferHandle, BufferHandle, BufferHandle)> {
+        let row = dims.n * 4;
+        let rh = Self::span(lease, S::R, dims.hc_width() * 4)?;
+        let eh = Self::span(lease, S::PleEmbedding, row)?;
+        let bh = Self::span(lease, S::Block, row)?.checked_subspan(t * row, 0, unique * row)?;
+        Ok((rh, eh, bh))
     }
 
     /// The landing scratch of exactly `total` bytes, allocated on first use.
@@ -129,7 +162,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         let cap = self.capacity;
         let slot_bytes = cap * 64;
         let index_bytes = (cap * 4).next_multiple_of(16);
-        let total = slot_bytes + index_bytes + cap * 16 * 56;
+        let total = slot_bytes + index_bytes + cap * PLE_ROWS_PER_TOKEN * 56;
         let sh = self.scratch_handle(workspace, total)?;
         let slots_h = sh.checked_subspan(total, 0, t * 64)?;
         let index_h = sh.checked_subspan(total, slot_bytes, t * 4)?;
@@ -212,16 +245,17 @@ fn word_bytes(input: &PromptInputStage<'_, '_>, t: usize) -> Result<(Vec<u8>, Ve
 
 /// The launches of one staged initialization: cache update, PLE decode, embedding broadcast, finite scan.
 pub(super) fn stage_commands(sp: &StageSpans) -> Result<Vec<C>> {
-    let (t, flags) = (sp.t, sp.flags);
+    let (t, flags, dims) = (sp.t, sp.flags, sp.dims);
     let mut v = Vec::new();
     v.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
     if let Some(h) = sp.updates_h {
         let update = vec![A::Address(sp.cache_h), A::Address(h), A::U32(sp.misses as u32)];
         kernel(&mut v, 3, 0, LaunchGeometry::new((sp.misses * 64).div_ceil(256), 256), update);
     }
-    kernel(&mut v, 3, 1, LaunchGeometry::new((t * 16 * 160).div_ceil(256), 256), decode_arguments(sp));
-    kernel(&mut v, 3, 2, LaunchGeometry::new((t * 2560).div_ceil(256), 256), broadcast_arguments(sp));
-    scan_gr(&mut v, sp.rh, flags, ScanExtent::new(10240, t), 7);
+    let decoded = t * PLE_ROWS_PER_TOKEN * dims.ple_width;
+    kernel(&mut v, 3, 1, LaunchGeometry::new(decoded.div_ceil(256), 256), decode_arguments(sp));
+    kernel(&mut v, 3, 2, LaunchGeometry::new((t * dims.n).div_ceil(256), 256), broadcast_arguments(sp));
+    scan_gr(&mut v, sp.rh, flags, ScanExtent::new(dims.hc_width(), t), 7);
     Ok(v)
 }
 
@@ -232,7 +266,7 @@ fn decode_arguments(sp: &StageSpans) -> Vec<A> {
         A::Address(sp.books_h),
         A::Address(sp.eh),
         A::U32(sp.parts as u32),
-        A::I64((sp.t * 16) as i64),
+        A::I64((sp.t * PLE_ROWS_PER_TOKEN) as i64),
         A::Address(sp.flags),
         A::U32(8),
         A::U32(6),
@@ -263,3 +297,6 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         self.run(lease, workspace, v, PhaseGuards { rows: t, stride: 8, order: &STAGE_ORDER, labels: &STAGE_NAMES })
     }
 }
+
+#[cfg(test)]
+mod tests;

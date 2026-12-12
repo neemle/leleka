@@ -2,8 +2,8 @@
 //! layer and expert, and how a bank or file source validates itself and turns a job into a raw copy job.
 
 use super::{
-    Error, FileSource, LayerRole, OriginalStagerJob, OriginalStagerOptions, ResidentExpertBankLease,
-    ResidentExpertBankMember, ResidentExpertBankSpan, Result, Source, TensorRole, abi, thread,
+    Error, FileSource, LayerRole, MAX_EXPERTS, MAX_LAYERS, OriginalStagerJob, OriginalStagerOptions,
+    ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan, Result, Source, TensorRole, abi, thread,
 };
 
 impl OriginalStagerOptions {
@@ -47,10 +47,37 @@ impl OriginalStagerJob {
         }
     }
     pub fn expert(&self) -> u32 {
-        self.file.map_or_else(|| self.spans.as_ref().map_or(512, |s| s[0].expert()), |(_, e)| e)
+        self.file.map_or_else(|| self.spans.as_ref().map_or(u32::MAX, |s| s[0].expert()), |(_, e)| e)
+    }
+}
+impl FileSource {
+    /// The file source has routed experts for this layer and expert.
+    fn holds(&self, layer: u8, expert: u32) -> bool {
+        self.lease.member(layer, LayerRole::FfnGateExperts).is_ok_and(|m| (expert as usize) < m.experts())
     }
 }
 impl Source {
+    /// Trunk layers that have routed experts.
+    pub(super) fn layers(&self) -> usize {
+        self.file.as_ref().map_or(self.members.len() / 3, |file| file.lease.layers())
+    }
+    /// The source has routed experts for this layer and expert.
+    fn holds(&self, layer: u8, expert: u32) -> bool {
+        if usize::from(layer) >= self.layers() {
+            return false;
+        }
+        match &self.file {
+            Some(file) => file.holds(layer, expert),
+            None => self.members.get(usize::from(layer) * 3).is_some_and(|m| (expert as usize) < m.experts()),
+        }
+    }
+    /// Routed experts of one layer; zero for a layer the source does not hold.
+    pub(super) fn experts_of(&self, layer: u8) -> usize {
+        match &self.file {
+            Some(file) => file.lease.member(layer, LayerRole::FfnGateExperts).map_or(0, |m| m.experts()),
+            None => self.members.get(usize::from(layer) * 3).map_or(0, |m| m.experts()),
+        }
+    }
     pub(super) fn charge(&self) -> u64 {
         self.lease.as_ref().map_or_else(
             || {
@@ -64,7 +91,7 @@ impl Source {
         )
     }
     pub(super) fn raw_at(&self, layer: u8, expert: u32, capacity: usize) -> Result<abi::CopyJob> {
-        if layer >= 48 || expert >= 512 {
+        if !self.holds(layer, expert) {
             return Err(Error::InvalidSize);
         }
         let roles = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
@@ -87,7 +114,7 @@ impl Source {
         if m.role() != (TensorRole::Layer { layer, role: r }) {
             return Err(Error::InvalidQwenShape);
         }
-        let n = m.bytes().len() / 512;
+        let n = m.bytes().len() / m.experts().max(1);
         let first = (expert as usize).checked_mul(n).ok_or(Error::InvalidSize)?;
         m.bytes().get(first..first + n).ok_or(Error::InvalidSize)
     }
@@ -100,7 +127,7 @@ impl Source {
     fn validate_file(f: &FileSource) -> Result<usize> {
         f.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let mut maximum = 0;
-        for l in 0..48u8 {
+        for l in 0..f.lease.layers() as u8 {
             maximum = maximum.max(Self::file_layer_bytes(f, l)?);
         }
         Ok(maximum)
@@ -115,14 +142,17 @@ impl Source {
         Ok(n)
     }
     fn validate_bank(&self) -> Result<usize> {
-        if self.lease.as_ref().ok_or(Error::InvalidSize)?.bank_count() != 144
-            || self.members.len() != 144
-            || self.members.capacity() > 144
+        let banks = self.lease.as_ref().ok_or(Error::InvalidSize)?.bank_count();
+        if banks == 0
+            || banks % 3 != 0
+            || banks > 3 * MAX_LAYERS as usize
+            || self.members.len() != banks
+            || self.members.capacity() > banks
         {
             return Err(Error::InvalidQwenShape);
         }
         let mut maximum = 0usize;
-        for layer in 0..48u8 {
+        for layer in 0..self.layers() as u8 {
             maximum = maximum.max(self.bank_layer_bytes(layer)?);
         }
         Ok(maximum)
@@ -134,7 +164,7 @@ impl Source {
         {
             let m = &self.members[usize::from(layer) * 3 + index];
             self.check_member(m, layer, role)?;
-            bytes = bytes.checked_add(m.bytes().len() / 512).ok_or(Error::InvalidSize)?;
+            bytes = bytes.checked_add(m.bytes().len() / m.experts().max(1)).ok_or(Error::InvalidSize)?;
         }
         Ok(bytes)
     }
@@ -142,7 +172,9 @@ impl Source {
         if m.role() != (TensorRole::Layer { layer, role })
             || !m.belongs_to_lease(self.lease.as_ref().ok_or(Error::InvalidSize)?)
             || m.bytes().is_empty()
-            || m.bytes().len() % 512 != 0
+            || m.experts() == 0
+            || m.experts() > MAX_EXPERTS as usize
+            || m.bytes().len() % m.experts() != 0
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -154,7 +186,7 @@ impl Source {
         if let Some(file) = &self.file {
             return Self::file_copy_job(file, j, layer, expert, capacity);
         }
-        if layer >= 48 || expert >= 512 {
+        if !self.holds(layer, expert) {
             return Err(Error::InvalidQwenShape);
         }
         self.bank_copy_job(j, layer, expert, capacity)
@@ -166,7 +198,7 @@ impl Source {
         expert: u32,
         capacity: usize,
     ) -> Result<abi::CopyJob> {
-        if j.file != Some((layer, expert)) || layer >= 48 || expert >= 512 {
+        if j.file != Some((layer, expert)) || !file.holds(layer, expert) {
             return Err(Error::InvalidSize);
         }
         let roles = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
@@ -185,7 +217,7 @@ impl Source {
         let spans = j.spans.as_ref().ok_or(Error::InvalidSize)?;
         for (i, span) in spans.iter().enumerate() {
             let member = &self.members[usize::from(layer) * 3 + i];
-            let bytes = member.bytes().len() / 512;
+            let bytes = member.bytes().len() / member.experts().max(1);
             if !span.belongs_to(member)
                 || span.role() != member.role()
                 || span.expert() != expert

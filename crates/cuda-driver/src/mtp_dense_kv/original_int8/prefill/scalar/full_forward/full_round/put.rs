@@ -4,7 +4,7 @@
 use super::{
     DirectVerifierRows, Error, F, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8, NativeHeadSelection,
     OriginalMtpDraftProgram, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpScalarPrefill,
-    OriginalVerifyWindow, RESIDUAL_ROW_BYTES, Rc, Result, StagedSource, combine, full_mapped, push,
+    OriginalVerifyWindow, Rc, Result, StagedSource, combine, full_mapped, push,
 };
 
 pub(super) fn put(m: &mut full_mapped::MappedOwner, max_t: usize, row: usize, cell: usize) -> Result<()> {
@@ -35,12 +35,17 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let source = window.residuals()?.qwen_address();
         let dest = self.check_staging_window(source, rows)?;
         self.install_staged(window, selection, rows)?;
+        let row_bytes = self.residual_row_bytes();
         self.run_staging(|| {
             for t in 0..rows {
-                self.inner.modules[13].copy_sync(dest + (t * 40960) as u64, source, 40960)?;
+                self.inner.modules[13].copy_sync(dest + (t * row_bytes) as u64, source, row_bytes)?;
             }
             Ok(())
         })
+    }
+    /// Bytes of one verifier residual row: the hyper-connection streams in f32.
+    pub(super) fn residual_row_bytes(&self) -> usize {
+        self.shape().hc_width() * 4
     }
     /// The mapped window address the `rows` repeated residual rows are copied to; it must not overlap the source row.
     fn check_staging_window(&self, source: u64, rows: usize) -> Result<u64> {
@@ -48,8 +53,9 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         if source % 16 != 0 {
             return Err(Error::InvalidSize);
         }
-        let dest = o.mapped_address(o.mapped_window_offset(), rows * 40960)?;
-        if overlap(source, 40960, dest, rows * 40960)? {
+        let row_bytes = self.residual_row_bytes();
+        let dest = o.mapped_address(o.mapped_window_offset(), rows * row_bytes)?;
+        if overlap(source, row_bytes, dest, rows * row_bytes)? {
             return Err(Error::OutputAliasesInput);
         }
         Ok(dest)
@@ -149,10 +155,11 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         window.validate_mtp_geometry()?;
         self.check_verifier_rows(&window, rows, first_repeat)?;
         let source = window.actual_mtp_residual_bank(rows)?.qwen_address();
-        let dest = scalar.address(0, rows * 40960)?;
-        check_direct_bank(source, dest, rows)?;
+        let row_bytes = self.residual_row_bytes();
+        let dest = scalar.address(0, rows * row_bytes)?;
+        check_direct_bank(source, dest, (rows, row_bytes))?;
         let mut result = self.prepare_round(scalar, ring, rows, policy)?;
-        replace_residual_copy(&mut result, rows, (dest, source))?;
+        replace_residual_copy(&mut result, (rows, row_bytes), (dest, source))?;
         result.direct_window = Some(window);
         Ok(result)
     }
@@ -184,11 +191,15 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     }
 }
 /// Swap the program's fifth `before` command (the residual copy) for a copy from the verifier's own bank.
-fn replace_residual_copy(result: &mut OriginalMtpDraftProgram<'_>, rows: usize, (dest, src): (u64, u64)) -> Result<()> {
+fn replace_residual_copy(
+    result: &mut OriginalMtpDraftProgram<'_>,
+    (rows, row_bytes): (usize, usize),
+    (dest, src): (u64, u64),
+) -> Result<()> {
     if result.before.len() != 5 || result.before[4].asset != 10 || result.before[4].index != 1 {
         return Err(Error::InvalidQwenShape);
     }
-    let n4 = rows * 10240 / 4;
+    let n4 = rows * row_bytes / 16;
     let mut replacement = Vec::new();
     push(
         &mut replacement,
@@ -221,14 +232,14 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
 /// it waits for these copies only, not for a verifier commit queued on another stream. A failed copy skips the fence
 /// (the caller poisons the context); a failed fence is an error.
 pub(super) fn copy_rows_then_fence(
-    rows: usize,
+    (rows, row_bytes): (usize, usize),
     dst: u64,
     src: u64,
     copy: &mut dyn FnMut(u64, u64, usize) -> Result<()>,
     fence: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
     for row in 0..rows {
-        copy(dst + (row * RESIDUAL_ROW_BYTES) as u64, src, RESIDUAL_ROW_BYTES)?;
+        copy(dst + (row * row_bytes) as u64, src, row_bytes)?;
     }
     fence()
 }
@@ -248,6 +259,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let (src, dst) = row0_self_copy(&window, rows)?;
         self.install_staged(window, selection, rows)?;
         self.run_staging(|| {
+            let rows = (rows, self.residual_row_bytes());
             copy_rows_then_fence(rows, dst, src, &mut |d, s, n| o.modules[13].copy_sync(d, s, n), &mut || {
                 o.modules[13].fence_legacy_stream()
             })
@@ -265,8 +277,8 @@ fn row0_self_copy(window: &OriginalVerifyWindow<'_>, rows: usize) -> Result<(u64
     Ok((src, dst))
 }
 /// The verifier's bank and the scalar destination must be 16-byte aligned and disjoint.
-fn check_direct_bank(source: u64, dest: u64, rows: usize) -> Result<()> {
-    if source % 16 != 0 || dest % 16 != 0 || overlap(source, rows * 40960, dest, rows * 40960)? {
+fn check_direct_bank(source: u64, dest: u64, (rows, row_bytes): (usize, usize)) -> Result<()> {
+    if source % 16 != 0 || dest % 16 != 0 || overlap(source, rows * row_bytes, dest, rows * row_bytes)? {
         return Err(Error::OutputAliasesInput);
     }
     Ok(())

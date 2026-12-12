@@ -212,10 +212,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn gr(&self, binding: &ModelBinding, role: GrRole) -> Result<&GrResident> {
         self.check(binding)?;
         self.hit()?;
+        let layers = binding.layer_count();
         let index = match role {
-            GrRole::Attention(l) if l < 48 => l as usize * 2,
-            GrRole::Ffn(l) if l < 48 => l as usize * 2 + 1,
-            GrRole::Final => 96,
+            GrRole::Attention(l) if l < layers => l as usize * 2,
+            GrRole::Ffn(l) if l < layers => l as usize * 2 + 1,
+            GrRole::Final => layers as usize * 2,
             _ => return Err(Error::InvalidLayer),
         };
         self.gr.get(index).ok_or(Error::InvalidLayer)

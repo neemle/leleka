@@ -150,8 +150,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         transient: usize,
     ) -> Result<[MoeWeightDescriptor; 4]> {
         self.validate(binding, context)?;
-        let weights =
-            binding.moe_expert_weights(layer.get(), std::array::from_fn(|slot| slot as u32)).map_err(binding_error)?;
+        let weights = binding.moe_expert_weights_first(layer.get()).map_err(binding_error)?;
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }

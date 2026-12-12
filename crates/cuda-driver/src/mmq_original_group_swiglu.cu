@@ -1,3 +1,4 @@
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 // Literal prefill/moe_mmq.cu swiglu_kernel; only export name changes.
 extern "C" __global__ void leleka_original_mmq_swiglu(const float* __restrict__ gu, float* __restrict__ h, int64_t rows, int64_t n_ff, bool interleaved) {
@@ -25,5 +26,5 @@ extern "C" __global__ void leleka_original_mmq_gu_finite(const unsigned* source,
  unsigned* status,unsigned mode,unsigned amount,unsigned tail) {
     const unsigned i=blockIdx.x*blockDim.x+threadIdx.x;
     if(i<amount && (source[i]&0x7f800000u)==0x7f800000u)
-        atomicOr(status,i%1280u<640u?1u:2u);
+        atomicOr(status,i%(2u*LK_N_FF)<unsigned(LK_N_FF)?1u:2u);
 }

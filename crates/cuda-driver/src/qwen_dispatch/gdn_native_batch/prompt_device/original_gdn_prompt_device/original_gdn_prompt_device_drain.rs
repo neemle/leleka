@@ -3,8 +3,8 @@
 //! and host buffers, because driver work may still reference them.
 
 use super::{
-    DeviceCommand, Error, GdnBatchStage, GdnStream, HISTORY, HISTORY_WORDS, Handles, KernelModule,
-    NativeBatchWorkspace, OriginalGdnPromptDevice, Result, SLOTS, STATUS_BYTES, combine, decode_statuses, ffi, staging,
+    DeviceCommand, Error, GdnBatchStage, GdnStream, GdnWidths, Handles, KernelModule, NativeBatchWorkspace,
+    OriginalGdnPromptDevice, Result, SLOTS, STATUS_BYTES, combine, decode_statuses, ffi, staging,
 };
 use crate::CurrentGuard;
 use crate::ple_batch_ffi::{GdnGemmLayout, GemmDims, GemmOperands, LinearLaunch};
@@ -18,15 +18,15 @@ struct Host {
 }
 
 impl Host {
-    fn new(history: &[f32]) -> Result<Self> {
-        let mut history_bytes = staging(HISTORY)?;
+    fn new(history: &[f32], w: GdnWidths) -> Result<Self> {
+        let mut history_bytes = staging(w.history_words() * 4)?;
         for (x, b) in history.iter().zip(history_bytes.as_chunks_mut::<4>().0) {
             b.copy_from_slice(&x.to_le_bytes())
         }
         let flags = staging(STATUS_BYTES)?;
-        let final_history = staging(HISTORY)?;
+        let final_history = staging(w.history_words() * 4)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(HISTORY_WORDS).map_err(|_| Error::HostAllocation)?;
+        values.try_reserve_exact(w.history_words()).map_err(|_| Error::HostAllocation)?;
         Ok(Self { history_bytes, flags, final_history, values })
     }
     /// Retains the command and host staging buffers of a failed drain; the decoded values are released normally.
@@ -55,7 +55,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         history: &[f32],
         run: (&Handles, usize),
     ) -> Result<Box<[f32]>> {
-        let host = Host::new(history)?;
+        let host = Host::new(history, self.widths())?;
         let host = self.execute(workspace, (commands, host), run)?;
         self.decode_run(host)
     }

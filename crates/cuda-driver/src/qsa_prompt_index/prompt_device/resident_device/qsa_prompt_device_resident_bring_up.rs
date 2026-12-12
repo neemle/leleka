@@ -129,12 +129,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         }
         KernelModule::load(
             concat!(include_str!("../../../offline_native_dequant_f16.ptx"), "\0").as_bytes(),
-            &[
-                c"leleka_native_dequant_f16_q4_k",
-                c"leleka_native_dequant_f16_q5_k",
-                c"leleka_native_dequant_f16_q6_k",
-                c"leleka_native_dequant_f16_iq4_xs",
-            ],
+            crate::qsa_native_batch::QSA_DEQUANT_ENTRIES,
         )
     }
 }

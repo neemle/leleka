@@ -3,10 +3,10 @@
 //! non-finite sources are refused without moving the owner.
 
 use super::{
-    BUDGET, BindingIdentity, CHUNK_DEVICE_CHARGE, ChunkReadout, Context, Counts, DeviceBuffer, Dimension, Driver,
-    Error, GdnChunkDevice, GdnChunkRow, GdnChunkSeal, GdnPrior, GdnStateFiniteGuard, LayerId, Operands, Rc, Reference,
-    Result, STATE_ELEMENTS, TestGdnComponentRows, component_owner, convolution_input, convolution_weights, convolve,
-    difference, download, driver_error, operands, reference, require, upload,
+    BUDGET, BindingIdentity, CHUNK_DEVICE_CHARGE, ChunkReadout, Context, Counts, DeviceBuffer, Dimension, Driver, Error,
+    GdnChunkDevice, GdnChunkRow, GdnChunkSeal, GdnPrior, GdnStateFiniteGuard, LayerId, Operands, Rc, Reference, Result,
+    TestGdnComponentRows, component_owner, convolution_input, convolution_weights, convolve, difference, download,
+    driver_error, operands, reference, require, upload,
 };
 
 // The prior, the same-PTX reference and the row sources every stage of the component proof uses.
@@ -120,7 +120,7 @@ impl Fixture {
     }
 
     fn check_interior(&self, owner: &GdnChunkDevice<'_>, index: usize, counts: &mut Counts) -> Result<()> {
-        let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+        let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
         let (state, history) = if index == 63 {
             (&self.expected.state64, &self.expected.history64)
         } else {
@@ -148,7 +148,7 @@ impl Fixture {
 
     // The sealed state and history become the canonical prior, compared with the reference at row 65.
     fn canonical_seal(&self, owner: &mut GdnChunkDevice<'_>, seal: &GdnChunkSeal, counts: &mut Counts) -> Result<()> {
-        let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+        let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
         // Actual canonical factory, but TEST-ONLY seal: no genuine layer/cache adoption claim.
         let canonical = GdnPrior::from_chunk_boundary(
             &self.prior,
@@ -170,7 +170,7 @@ impl Fixture {
     fn finite_scan(&self, context: &Context<'_>, counts: &mut Counts) -> Result<()> {
         let mut state = upload(context, &self.expected.state64)?;
         let mut guard = context.gdn_state_finite_guard().map_err(driver_error)?;
-        for word in [17usize, STATE_ELEMENTS - 17] {
+        for word in [17usize, 786_432 - 17] {
             self.scan_word(context, (&mut state, &mut guard), word)?;
             counts.guards += 2;
         }
@@ -194,7 +194,7 @@ impl Fixture {
 
     // NaN in actual source state reaches recurrence and next-state guard.
     fn nan_source_rejections<'c>(&self, context: &'c Context<'c>, weights: &[f32], counts: &mut Counts) -> Result<()> {
-        for word in [17usize, STATE_ELEMENTS - 17] {
+        for word in [17usize, 786_432 - 17] {
             self.nan_source_word(context, weights, word)?;
             counts.guards += 1;
         }

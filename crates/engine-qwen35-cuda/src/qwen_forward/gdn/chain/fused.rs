@@ -3,6 +3,7 @@
 //! default `fused_gdn_conv_l2` + `fused_gdn_ab` + `fused_gdn_step_norm`; every stage output has a complete finite
 //! scan; nothing is published unless the whole drain was clean (the pending `y` operand becomes a `DeviceProduct`
 //! only then, exactly like `run_row_queue`).
+use crate::qwen_forward::gdn::shape_of;
 use super::{
     Chain, DeviceBuffer, DeviceOperand, DeviceProduct, Error, Product, Result, Role, allocate, download, driver_error,
     validate_values,
@@ -77,7 +78,7 @@ impl<'ctx> Chain<'ctx> {
         if self.verification_pool.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(inputs.prior_history, Role::NextHistory.count())?;
+        validate_values(inputs.prior_history, Role::NextHistory.count(shape_of(self.context)))?;
         // Product allocations first: all of them are chain slots, so any later refusal is freed by the ordinary
         // drain. The candidate history slot is seeded with the canonical prior (the Original updates it in place).
         let slots = self.reserve_fused_slots(Self::reserve_device)?;
@@ -87,8 +88,8 @@ impl<'ctx> Chain<'ctx> {
         // A completed numerical refusal is the same NonFinite as the decomposed chain's full readback validation;
         // neither the candidate state nor the history is returned.
         let (state, history) = completion.into_fetched().map_err(|_| Error::NonFinite)?;
-        validate_values(&history, Role::NextHistory.count())?;
-        validate_values(&state, super::super::STATE_ELEMENTS)?;
+        validate_values(&history, Role::NextHistory.count(shape_of(self.context)))?;
+        validate_values(&state, shape_of(self.context).state)?;
         Ok((self.fused_row(slots, history), state))
     }
     fn reserve_fused_slots(
@@ -198,7 +199,7 @@ impl<'ctx> Chain<'ctx> {
         let is_fixed = fixed.is_some();
         let buffer = match fixed {
             Some(buffer) => buffer,
-            None => allocate(self.context, role.count())?,
+            None => allocate(self.context, role.count(shape_of(self.context)))?,
         };
         let operand = self.track_device(role, buffer);
         if is_fixed {
@@ -211,7 +212,7 @@ impl<'ctx> Chain<'ctx> {
         if self.verification_pool.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(inputs.prior_history, Role::NextHistory.count())
+        validate_values(inputs.prior_history, Role::NextHistory.count(shape_of(self.context)))
     }
     pub(in crate::qwen_forward::gdn) fn run_fused_verification_row(
         &mut self,
@@ -232,7 +233,8 @@ impl<'ctx> Chain<'ctx> {
             return Err(Error::NonFinite);
         }
         self.journal_fused_qk(&slots.h)?;
-        let history = download(self.operand_buffer(&slots.next, Role::NextHistory)?, Role::NextHistory.count())?;
+        let count = Role::NextHistory.count(shape_of(self.context));
+        let history = download(self.operand_buffer(&slots.next, Role::NextHistory)?, count)?;
         Ok(self.fused_row(slots, history))
     }
     fn drain_fused_verification_row(
@@ -252,10 +254,10 @@ impl<'ctx> Chain<'ctx> {
     // Copy all actual bytes into the separately owned QK journal slot; do
     // not relabel H or reconstruct a caller-supplied numeric certificate.
     fn journal_fused_qk(&mut self, h: &DeviceOperand) -> Result<()> {
-        let h_values = download(self.operand_buffer(h, Role::H)?, Role::H.count())?;
+        let h_values = download(self.operand_buffer(h, Role::H)?, Role::H.count(shape_of(self.context)))?;
         let qk = self.reserve_fused_verified(Role::Qk)?;
         let mut qk_bytes = Vec::new();
-        qk_bytes.try_reserve_exact(Role::Qk.count() * 4).map_err(|_| Error::InputAllocation)?;
+        qk_bytes.try_reserve_exact(Role::Qk.count(shape_of(self.context)) * 4).map_err(|_| Error::InputAllocation)?;
         for value in &h_values {
             qk_bytes.extend_from_slice(&value.to_le_bytes());
         }

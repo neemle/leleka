@@ -1,6 +1,6 @@
 //! Weight bindings of the Original verifier window that the dense cache owns: the hyper-connection weights
-//! of the 48 layers, the final mixer and the PLE block (`OriginalVerifyGrBinding`), and the QSA norms and
-//! indexer projections of the twelve QSA layers (`OriginalVerifyQsaBinding`). They are shared handles
+//! of every layer, the final mixer and the PLE block (`OriginalVerifyGrBinding`), and the QSA norms and
+//! indexer projections of the QSA layers (`OriginalVerifyQsaBinding`). They are shared handles
 //! (`DeviceRef`) to the cache's own allocations: the very buffers the prompt path reads, so the window and the
 //! prefill cannot disagree about a weight, and a held assembly keeps them alive without borrowing the cache.
 //! Native MMVQ projections are `original_verify_projections`; router and shared experts live in the MoE cache
@@ -77,8 +77,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
     ) -> Result<OriginalVerifyGrBinding<'ctx>> {
         self.check(binding)?;
         let mut layers = Vec::new();
-        layers.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
-        for layer in 0..48u32 {
+        layers.try_reserve_exact(binding.layer_count() as usize).map_err(|_| Error::InputAllocation)?;
+        for layer in 0..binding.layer_count() {
             layers.push(HcLayerBuffers {
                 attention: self.verify_gr_half(binding, GrRole::Attention(layer))?,
                 ffn: self.verify_gr_half(binding, GrRole::Ffn(layer))?,
@@ -106,7 +106,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             index_q_proj: self.handle(index_q)?,
         })
     }
-    /// The twelve QSA layers' Q/K norms, indexer Q norm and the BF16 indexer K/Q projections.
+    /// The QSA layers' Q/K norms, indexer Q norm and the BF16 indexer K/Q projections.
     pub(in crate::qwen_forward) fn original_verify_qsa(
         &self,
         binding: &ModelBinding,
@@ -114,15 +114,13 @@ impl<'ctx> DenseWeightCache<'ctx> {
     ) -> Result<OriginalVerifyQsaBinding<'ctx>> {
         self.check(binding)?;
         let mut layers = Vec::new();
-        layers.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        layers.try_reserve_exact(geometry.qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             if layer.kind() != BoundLayerKind::Qsa {
                 continue;
             }
             layers.push(self.verify_qsa_layer(binding, layer.index())?);
         }
-        let layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12] =
-            layers.try_into().map_err(|_| Error::InvalidDimension)?;
         OriginalVerifyQsaBinding::new(self.context, *geometry, layers).map_err(driver_error)
     }
     /// The router matrix of `layer` for the verifier window's MoE binding (a shared handle).

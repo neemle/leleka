@@ -2,20 +2,21 @@
 //! shape and finiteness) and the read-only view of `InputReady` (binding, token, position, streams, PLE rows).
 
 use super::{
-    BindingIdentity, EMBEDDING_VALUES, Error, InputError, InputReady, Position, ResidualStreams, Result, StagedInput,
-    TokenId, binding_error,
+    BindingIdentity, Error, InputError, InputReady, Position, ResidualStreams, Result, StagedInput, TokenId,
+    binding_error,
 };
 
 impl ResidualStreams {
-    pub(super) fn broadcast(embedding: &[f32]) -> Result<Self> {
-        if embedding.len() != EMBEDDING_VALUES {
+    /// The embedding of one token copied to the four residual streams; `width` is the model's hidden width.
+    pub(super) fn broadcast(embedding: &[f32], width: usize) -> Result<Self> {
+        if embedding.len() != width {
             return Err(Error::InvalidDimension);
         }
         if embedding.iter().any(|v| !v.is_finite()) {
             return Err(Error::NonFinite);
         }
         let mut values = Vec::new();
-        values.try_reserve_exact(4 * EMBEDDING_VALUES).map_err(|_| Error::InputAllocation)?;
+        values.try_reserve_exact(4 * width).map_err(|_| Error::InputAllocation)?;
         for _ in 0..4 {
             values.extend_from_slice(embedding);
         }

@@ -1,10 +1,11 @@
 // Literal imported Strata prefill GR helpers/kernels. Export-only adaptation.
 // Root compiles this asset after integrated source port; placeholder PTX refuses.
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cstdint>
 #include <cmath>
-constexpr int N=2560, HC=4, D=N*HC, LR=320;
+constexpr int N=LK_N_EMBD, HC=4, D=N*HC, LR=LK_HC_LR;
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);

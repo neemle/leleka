@@ -3,9 +3,9 @@
 
 #[cfg(test)]
 use super::CandidateFixture;
-use super::{DriverError, Error, KEY_HEADS, Result, Stage, VALUE_HEADS, WIDTH};
+use super::{DriverError, Error, Result, Stage};
 #[cfg(test)]
-use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, TokenLayer, validate_values};
+use super::{TokenLayer, validate_values};
 
 pub(in super::super) fn driver_error(error: DriverError) -> Error {
     if crate::driver_errors_traced() {
@@ -37,13 +37,17 @@ pub(super) fn validate_candidates(
     history: Box<[f32]>,
     output: Box<[f32]>,
 ) -> Result<CandidateFixture> {
-    validate_values(&state, STATE_ELEMENTS)?;
-    validate_values(&history, HISTORY_ELEMENTS)?;
+    validate_values(&state, 786_432)?;
+    validate_values(&history, 30_720)?;
     validate_values(&output, 2560)?;
     Ok((identity, state, history, output))
 }
 // Exact original native state address, never a head-major reinterpretation.
+// The layout is pinned on the Flash-Next widths: 128 x 48 x 128 state, 16 key heads.
+#[cfg(test)]
 pub(super) fn state_index(row: usize, head: usize, column: usize) -> Result<usize> {
+    const WIDTH: usize = 128;
+    const VALUE_HEADS: usize = 48;
     if row >= WIDTH || head >= VALUE_HEADS || column >= WIDTH {
         return Err(Error::InvalidDimension);
     }
@@ -53,9 +57,10 @@ pub(super) fn state_index(row: usize, head: usize, column: usize) -> Result<usiz
         .and_then(|v| v.checked_add(column))
         .ok_or(Error::Overflow)
 }
+#[cfg(test)]
 pub(super) fn key_head(head: usize) -> Result<usize> {
-    if head >= VALUE_HEADS {
+    if head >= 48 {
         return Err(Error::InvalidDimension);
     }
-    Ok(head % KEY_HEADS)
+    Ok(head % 16)
 }

@@ -17,8 +17,11 @@ use super::window_record::Rows;
 use crate::{Error, Result};
 
 pub(crate) const E_COMBINE_VEC4: &str = "leleka_verify_combine_k10_vec4";
-/// The routed experts per token the vector kernel is written for (Qwen3.5-122B-A10B: top-10).
-const ROUTED_EXPERTS: usize = 10;
+/// The routed experts per token the loaded image is compiled for (`LK_N_EXPERT_USED`: 10 in the sealed Flash-Next
+/// image, 8 in the q4_lite one); the entry keeps its Flash-Next name.
+fn routed_experts() -> usize {
+    crate::arch_ptx::active_kernel_set().geometry.experts_used as usize
+}
 /// Column quartets a block covers (`__launch_bounds__(128)` of the kernel).
 const QUARTETS_PER_BLOCK: usize = 128;
 const VECTOR_ALIGN: u64 = 16;
@@ -70,12 +73,14 @@ pub(crate) fn prepare(journal: &super::OriginalVerifyGdnJournal<'_>) -> Result<C
 }
 
 /// What the vector combine needs from the window: the geometry, whether the Original's native combine is the scalar
-/// path being replaced (`MoeKnobs::native_combine`), and the recorder's `batched` flag.
+/// path being replaced (`MoeKnobs::native_combine`), the recorder's `batched` flag, and the arena buffer the routed
+/// products are read from (`parts`, or `hit_out` when every expert of the window is resident).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CombineSite {
     pub rows: Rows,
     pub batched: bool,
     pub native_combine: bool,
+    pub source: &'static str,
 }
 
 /// The launches of `plan_combine` as `leleka_verify_combine_k10_vec4`: ONE launch over all rows of the group when
@@ -88,14 +93,14 @@ pub(crate) fn plan_combine_vec4(
 ) -> Result<Option<Vec<Launch>>> {
     let rows = site.rows;
     check_rows(g, site)?;
-    if !site.native_combine || g.k != ROUTED_EXPERTS || g.n % 4 != 0 {
+    if !site.native_combine || g.k != routed_experts() || g.n % 4 != 0 {
         return Ok(None);
     }
     let groups: Vec<(usize, usize)> =
         if site.batched { vec![(rows.begin, rows.len())] } else { (rows.begin..rows.end).map(|t| (t, 1)).collect() };
     let mut launches = Vec::with_capacity(groups.len());
     for (first, tokens) in groups {
-        match combine_launch(arena, g, first, tokens)? {
+        match combine_launch(arena, g, site.source, (first, tokens))? {
             Some(launch) => launches.push(launch),
             None => return Ok(None),
         }
@@ -116,13 +121,13 @@ fn check_rows(g: &OriginalVerifyGeometry, site: CombineSite) -> Result<()> {
 fn combine_launch(
     arena: &(impl ArenaMap + ?Sized),
     g: &OriginalVerifyGeometry,
-    first: usize,
-    tokens: usize,
+    source: &str,
+    (first, tokens): (usize, usize),
 ) -> Result<Option<Launch>> {
     let (n, k) = (g.n, g.k);
     let floats = |name: &str, per_token: usize| arena.span(name, first * per_token * 4, tokens * per_token * 4);
     let (parts, weights, shared, out) =
-        (floats("parts", k * n)?, floats("w", k)?, floats("shared", n)?, floats("bo", n)?);
+        (floats(source, k * n)?, floats("w", k)?, floats("shared", n)?, floats("bo", n)?);
     if [parts, shared, out].iter().any(|a| a % VECTOR_ALIGN != 0) {
         return Ok(None);
     }

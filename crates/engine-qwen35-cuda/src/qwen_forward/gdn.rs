@@ -16,7 +16,7 @@ mod state;
 use state::GdnStateKey;
 pub(super) use state::{GdnOwner, GdnPending, GdnPrior};
 mod mirror;
-pub(super) use mirror::{ALL_MIRROR_BYTES, GdnStateMirror};
+pub(super) use mirror::GdnStateMirror;
 mod input_scratch;
 pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
 mod chain;
@@ -31,18 +31,64 @@ mod fused_t1_step;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) mod prefill_batch;
 pub(in crate::qwen_forward) mod verification;
-const WIDTH: usize = 128;
-const KEY_HEADS: usize = 16;
-const VALUE_HEADS: usize = 48;
-const CHANNELS: usize = 10240;
-const VALUES: usize = 6144;
-const HISTORY_ELEMENTS: usize = CHANNELS * 3;
-const STATE_ELEMENTS: usize = WIDTH * VALUE_HEADS * WIDTH;
-// Recurrence: two786432 state buffers + Q/K/V/gates/output = 6357376B.
+/// The widths of one GDN layer of a model: the sizes of its recurrent state, convolution history and per-token
+/// vectors, all taken from the model's `Dims`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::qwen_forward) struct GdnShape {
+    /// Hidden width: the mixed activation a layer reads.
+    pub(in crate::qwen_forward) mixed: usize,
+    /// Convolution channels: queries, keys and values.
+    pub(in crate::qwen_forward) channels: usize,
+    /// Width of the value state, and of the layer's output.
+    pub(in crate::qwen_forward) values: usize,
+    /// Width of the query (and of the key) vector.
+    pub(in crate::qwen_forward) qk: usize,
+    /// Value heads: the width of the gate and of the beta vectors.
+    pub(in crate::qwen_forward) heads: usize,
+    /// Elements of the convolution history (three steps of every channel).
+    pub(in crate::qwen_forward) history: usize,
+    /// Elements of the recurrent state.
+    pub(in crate::qwen_forward) state: usize,
+    /// The head width of the recurrence (the state size of one head).
+    pub(in crate::qwen_forward) head: usize,
+    /// Layers of the model, and the spacing of its sparse-attention layers.
+    pub(in crate::qwen_forward) layers: usize,
+    pub(in crate::qwen_forward) interval: usize,
+}
+impl GdnShape {
+    /// The Flash-Next widths, which the tests pin.
+    pub(in crate::qwen_forward) const FLASH_NEXT: Self = Self::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
+    pub(in crate::qwen_forward) const fn of(dims: leleka_cuda_driver::Dims) -> Self {
+        let channels = dims.conv_channels();
+        Self {
+            mixed: dims.n,
+            channels,
+            values: dims.value_width(),
+            qk: dims.key_heads * dims.state_size,
+            heads: dims.value_heads,
+            history: channels * 3,
+            state: dims.state_size * dims.value_heads * dims.state_size,
+            head: dims.state_size,
+            layers: dims.layers,
+            interval: dims.full_interval,
+        }
+    }
+    /// Bytes of the recurrent state.
+    pub(in crate::qwen_forward) const fn state_bytes(self) -> usize {
+        self.state * 4
+    }
+    /// Bytes the four-borrow scratch of a layer charges.
+    pub(in crate::qwen_forward) const fn four_borrow_bytes(self) -> usize {
+        (2 * self.channels + 2 * self.heads) * 4
+    }
+}
+/// The GDN widths of the model a context was created for.
+pub(in crate::qwen_forward) fn shape_of(context: &Context<'_>) -> GdnShape {
+    GdnShape::of(context.dims())
+}
 // Independent projection tile peak < 1MiB; convolution < 0.5MiB.
 const DEVICE_PEAK: usize = 128 * 1024 * 1024;
 type CandidatePair = (Box<[f32]>, Box<[f32]>);
-pub(in crate::qwen_forward) const FOUR_BORROW_BYTES: usize = (2 * CHANNELS + 48 + 48) * 4;
 pub(super) struct GdnReady {
     identity: TokenLayer,
     binding: BindingIdentity,
@@ -133,8 +179,8 @@ mod tests {
         assert_eq!(key_head(48), Err(Error::InvalidDimension));
     }
     fn assert_poisoned_candidate_refused(target: usize, prior: &[f32], prior_bits: &[u32]) {
-        let mut state = vec![0.0; STATE_ELEMENTS];
-        let mut history = vec![0.0; HISTORY_ELEMENTS];
+        let mut state = vec![0.0; 786_432];
+        let mut history = vec![0.0; 30_720];
         let mut output = vec![0.0; 2560];
         let values = match target {
             0 => &mut state,
@@ -158,7 +204,7 @@ mod tests {
             validate_candidates(
                 identity(),
                 prior.to_vec().into_boxed_slice(),
-                vec![0.0; HISTORY_ELEMENTS - 1].into_boxed_slice(),
+                vec![0.0; 30_720 - 1].into_boxed_slice(),
                 vec![0.0; 2560].into_boxed_slice()
             ),
             Err(Error::InvalidDimension)
@@ -168,7 +214,7 @@ mod tests {
         let ready = validate_candidates(
             identity(),
             prior.into_boxed_slice(),
-            vec![-0.0; HISTORY_ELEMENTS].into_boxed_slice(),
+            vec![-0.0; 30_720].into_boxed_slice(),
             vec![-0.0; 2560].into_boxed_slice(),
         )
         .unwrap();
@@ -176,8 +222,27 @@ mod tests {
         assert!(ready.1.iter().chain(ready.2.iter()).chain(ready.3.iter()).all(|v| v.to_bits() == 0x80000000));
     }
     #[test]
+    fn the_flash_next_shape_is_the_old_fixed_widths() {
+        let shape = GdnShape::FLASH_NEXT;
+        assert_eq!((shape.mixed, shape.channels, shape.values, shape.qk), (2560, 10_240, 6144, 2048));
+        assert_eq!((shape.heads, shape.head, shape.history, shape.state), (48, 128, 30_720, 786_432));
+        assert_eq!((shape.layers, shape.interval), (48, 4));
+        assert_eq!(shape.state_bytes(), 3_145_728);
+        assert_eq!(shape.four_borrow_bytes(), 82_304);
+        assert_eq!(chunk_device::chunk_device_charge(shape), 6_291_460);
+        assert_eq!(verification::device_bytes(shape), 18_350_596);
+    }
+    #[test]
+    fn the_qwen4_shape_follows_its_widths() {
+        let shape = GdnShape::of(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        assert_eq!((shape.mixed, shape.channels, shape.values, shape.qk), (2048, 8192, 4096, 2048));
+        assert_eq!((shape.heads, shape.head, shape.history, shape.state), (32, 128, 24_576, 524_288));
+        assert_eq!((shape.layers, shape.interval), (40, 4));
+        assert_eq!(chunk_device::chunk_device_charge(shape), 4_194_308);
+    }
+    #[test]
     fn every_candidate_validates_before_ready_publication() {
-        let prior = vec![-0.0_f32; STATE_ELEMENTS];
+        let prior = vec![-0.0_f32; 786_432];
         let prior_bits: Vec<_> = prior.iter().map(|v| v.to_bits()).collect();
         for target in 0..3 {
             assert_poisoned_candidate_refused(target, &prior, &prior_bits);
@@ -246,6 +311,7 @@ mod driver_error;
 pub(super) use driver_error::driver_error;
 #[cfg(test)]
 use driver_error::key_head;
+#[cfg(test)]
 #[cfg(test)]
 use driver_error::state_index;
 #[cfg(test)]

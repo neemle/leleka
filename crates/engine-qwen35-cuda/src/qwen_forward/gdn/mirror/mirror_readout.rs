@@ -1,7 +1,8 @@
 //! The readout of one mirror step: the device buffer and the finite host values read back from it.
 //! Only the recurrence producer can pair the buffer with its readback; dropping it frees the device buffer.
+use crate::qwen_forward::gdn::shape_of;
 
-use super::{DeviceBuffer, Error, MirrorReadout, Rc, ReadoutClaim, Result, VALUES, driver_error, validate_values};
+use super::{DeviceBuffer, Error, MirrorReadout, Rc, ReadoutClaim, Result, driver_error, validate_values, GdnShape};
 
 impl<'ctx> MirrorReadout<'ctx> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -19,10 +20,10 @@ impl<'ctx> MirrorReadout<'ctx> {
         if !self.same_owner(claim) {
             return Err(Error::IdentityMismatch);
         }
-        if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
+        if self.buffer.as_ref().is_none_or(|b| b.len() != shape_of(self.context).values * 4) {
             return Err(Error::InvalidDimension);
         }
-        validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
+        validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, shape_of(self.context).values)?;
         Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
     }
     fn same_owner(&self, claim: ReadoutClaim<'_, '_>) -> bool {

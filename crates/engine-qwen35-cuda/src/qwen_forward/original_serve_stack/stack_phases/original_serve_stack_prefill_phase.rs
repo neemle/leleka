@@ -6,6 +6,7 @@ use super::{
     PromptPlan, Rc, Result, ResumePoint, SeedReport, ServeRequest, SpecError, dbg_el, original_serve_residency,
     original_serve_seed, plan_error, profile,
 };
+use crate::model_binding::weight_binding::RoutedShape;
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Condition `prompt[resume..n-1]` through the batched Original prefill, one chunk transaction at a time
@@ -64,7 +65,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         // LELEKA_ORIGINAL_SERVE_SEED: the MoE stage adds its host-known route counts per (layer, expert)
         let seeding = self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
         if seeding {
-            self.moe.capture_prompt_routing(true, self.config.expert_tier.seed_decay);
+            let entries = self.binding.routed_shape().table_len();
+            self.moe.capture_prompt_routing(Some(entries), self.config.expert_tier.seed_decay);
         }
         Ok(seeding)
     }
@@ -103,12 +105,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let (max, keep, usage) = (tier.seed_swaps, tier.seed_keep, tier.seed_usage);
         let Some(cache) = self.expert_cache.as_mut() else { return Ok(()) };
         let started = self.config.clock.now();
-        if seed_rows_capped(tier.seed_max_rows, counts, self.binding.settings().diagnostics.seed_trace) {
+        let shape = self.binding.routed_shape();
+        if seed_rows_capped(shape, tier.seed_max_rows, counts, self.binding.settings().diagnostics.seed_trace) {
             return Ok(());
         }
-        let swaps = original_serve_seed::plan(counts, cache, (max, keep), tier.adapt_tuning);
+        let swaps = original_serve_seed::plan(shape, counts, cache, (max, keep), tier.adapt_tuning);
         let planned = self.config.clock.since(started);
-        let mut report = original_serve_seed::summarize(counts, &swaps);
+        let mut report = original_serve_seed::summarize(shape, counts, &swaps);
         let mut sources = original_serve_seed::SwapSources {
             binding: self.binding,
             moe: &self.moe,
@@ -136,17 +139,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if usage.len() != prompt.len() || self.config.expert_tier.adapt_every != 0 {
             return;
         }
-        let mut slots = [0usize; 48];
-        let mut initial = vec![false; 48 * 512];
+        let shape = self.binding.routed_shape();
+        let mut slots = vec![0usize; shape.layers];
+        let mut initial = vec![false; shape.table_len()];
         for &(layer, expert) in self.tier.initial_owners.iter().flatten() {
             slots[layer] += 1;
-            initial[layer * 512 + expert] = true;
+            initial[layer * shape.experts + expert] = true;
         }
         let total: f64 = usage.iter().map(|&u| f64::from(u)).sum();
         if total <= 0.0 {
             return;
         }
-        let (by_prompt, oracle, by_initial) = coverage_by_layer(usage, &prompt, (&slots, &initial));
+        let (by_prompt, oracle, by_initial) = coverage_by_layer(shape, (usage, &prompt), (&slots, &initial));
         // Opt-in: `seed_counts` is only recorded under LELEKA_SEED_TRACE, so this returns early (and prints nothing)
         // otherwise.
         eprintln!(
@@ -291,11 +295,11 @@ fn trace_action(action: &crate::backend::original_prompt::PromptAction) {
     );
 }
 /// True when the prompt routed more rows than the seed cap allows (the seed is skipped).
-fn seed_rows_capped(max_rows: usize, counts: &[f32], seed_trace: bool) -> bool {
+fn seed_rows_capped(shape: RoutedShape, max_rows: usize, counts: &[f32], seed_trace: bool) -> bool {
     if max_rows == 0 {
         return false;
     }
-    let rows = original_serve_seed::summarize(counts, &[]).rows;
+    let rows = original_serve_seed::summarize(shape, counts, &[]).rows;
     if rows <= max_rows as u64 {
         return false;
     }
@@ -315,18 +319,22 @@ fn trace_seed_report(report: &SeedReport, seed_trace: bool) {
 }
 /// What the decode's routing hits per layer in the prompt's top experts, the decode's own top experts and the
 /// starting set.
-fn coverage_by_layer(usage: &[f32], prompt: &[f32], (slots, initial): (&[usize; 48], &[bool])) -> (f64, f64, f64) {
+fn coverage_by_layer(
+    shape: RoutedShape,
+    (usage, prompt): (&[f32], &[f32]),
+    (slots, initial): (&[usize], &[bool]),
+) -> (f64, f64, f64) {
     let (mut by_prompt, mut oracle, mut by_initial) = (0f64, 0f64, 0f64);
-    for layer in 0..48 {
-        let range = layer * 512..(layer + 1) * 512;
-        let mut order: Vec<usize> = (0..512).collect();
+    for layer in 0..shape.layers {
+        let range = layer * shape.experts..(layer + 1) * shape.experts;
+        let mut order: Vec<usize> = (0..shape.experts).collect();
         order.sort_by(|&a, &b| prompt[range.start + b].total_cmp(&prompt[range.start + a]));
         by_prompt += order.iter().take(slots[layer]).map(|&e| f64::from(usage[range.start + e])).sum::<f64>();
         let mut best: Vec<f32> = usage[range.clone()].to_vec();
         best.sort_by(|a, b| b.total_cmp(a));
         oracle += best.iter().take(slots[layer]).map(|&u| f64::from(u)).sum::<f64>();
-        by_initial +=
-            (0..512).filter(|&e| initial[range.start + e]).map(|e| f64::from(usage[range.start + e])).sum::<f64>();
+        let held = (0..shape.experts).filter(|&e| initial[range.start + e]);
+        by_initial += held.map(|e| f64::from(usage[range.start + e])).sum::<f64>();
     }
     (by_prompt, oracle, by_initial)
 }

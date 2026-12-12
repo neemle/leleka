@@ -10,7 +10,8 @@ pub const USAGE: &str = concat!(
     "tools draft-vocab --gguf FIRST.gguf [--base IDS.bin] [--add han,kana,hangul,cjk_punct,cjk,cyrillic]",
     " [--out IDS.bin] [--stats]|",
     "tools make-profile [TRACE ...] (--base PROFILE.bin | --no-base) --out PROFILE.bin [--n-expert N]|",
-    "tools mtp-rt --gguf mtp-q2_0.gguf --out DIR [--n-expert N]"
+    "tools mtp-rt --gguf mtp-q2_0.gguf --out DIR [--n-expert N]|",
+    "tools mtp-rt-from-model --gguf SHARD-WITH-THE-DRAFT-BLOCK.gguf --out DIR"
 );
 
 struct Flags<'a> {
@@ -89,7 +90,11 @@ fn run_make_profile(flags: &Flags, rest: &[String]) -> Result<String> {
     })
 }
 
-fn run_mtp_rt(flags: &Flags) -> Result<String> {
+/// Both builders of the draft pack: from the converted MTP checkpoint, or from the draft block of a model file.
+fn run_mtp_rt(command: &str, flags: &Flags) -> Result<String> {
+    if command == "mtp-rt-from-model" {
+        return mtp_rt::model_block::run(Path::new(flags.required("--gguf")?), Path::new(flags.required("--out")?));
+    }
     let geometry = mtp_rt::Geometry {
         n_expert: match flags.value("--n-expert")? {
             Some(n) => n.parse()?,
@@ -114,7 +119,7 @@ pub fn run(args: &[String]) -> Result<String> {
         }
         "draft-vocab" => run_draft_vocab(&flags),
         "make-profile" => run_make_profile(&flags, rest),
-        "mtp-rt" => run_mtp_rt(&flags),
+        name @ ("mtp-rt" | "mtp-rt-from-model") => run_mtp_rt(name, &flags),
         other => Err(format!("unknown tools subcommand {other}; usage: leleka-api {USAGE}").into()),
     }
 }

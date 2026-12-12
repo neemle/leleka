@@ -154,34 +154,65 @@ impl Tile {
 }
 
 impl MmqFormat {
-    pub(crate) fn index(self) -> usize {
+    /// The row of the entry tables of this format; the formats only the grouped prompt module serves have none.
+    pub(crate) fn index(self) -> Result<usize> {
         match self {
-            Self::Iq3XxsGateUp => 0,
-            Self::Iq2SGateUp => 1,
-            Self::Iq4NlDown => 2,
-            Self::Q2Down => 3,
-            Self::Iq3SGateUp => 4,
-            Self::Iq4XsGateUp => 5,
-            Self::Iq4NlGateUp => 2,
+            Self::Iq3XxsGateUp => Ok(0),
+            Self::Iq2SGateUp => Ok(1),
+            Self::Iq4NlDown | Self::Iq4NlGateUp => Ok(2),
+            Self::Q2Down => Ok(3),
+            Self::Iq3SGateUp => Ok(4),
+            Self::Iq4XsGateUp => Ok(5),
+            _ => Err(Error::UnsupportedProjection),
         }
     }
-    pub(crate) fn entry(self, tile: Tile) -> &'static CStr {
-        MMQ_ENTRIES[self.index()][tile.index()]
+    pub(crate) fn entry(self, tile: Tile) -> Result<&'static CStr> {
+        Ok(MMQ_ENTRIES[self.index()?][tile.index()])
     }
-    pub(crate) fn fixup_entry(self, tile: Tile) -> &'static CStr {
-        MMQ_FIXUP_ENTRIES[self.index()][tile.index()]
+    pub(crate) fn fixup_entry(self, tile: Tile) -> Result<&'static CStr> {
+        Ok(MMQ_FIXUP_ENTRIES[self.index()?][tile.index()])
     }
-    /// (rows, columns, qk, block bytes, shared bytes) of the format's matrix.
+    /// Whether the format is the Down projection of an expert (its matrix is hidden x ff, not ff x hidden).
+    pub(crate) fn is_down(self) -> bool {
+        matches!(self, Self::Iq4NlDown | Self::Q2Down | Self::Iq3XxsDown | Self::Iq3SDown | Self::Iq2SDown)
+    }
+    /// The formats whose kernels and layout exist only for the Qwen4-35B kernel set.
+    pub(crate) fn qwen4_only(self) -> bool {
+        matches!(
+            self,
+            Self::Iq2XxsGateUp
+                | Self::Iq2XsGateUp
+                | Self::Iq3XxsDown
+                | Self::Iq3SDown
+                | Self::Iq2SDown
+                | Self::Iq1MGateUp
+        )
+    }
+    /// Words of shared memory per row of the weight tile: the Q3_K layout of the IQ2_XS / IQ2_S kernels, else Q8_0.
+    pub(crate) fn tile_stride(self) -> u32 {
+        if matches!(self, Self::Iq2SGateUp | Self::Iq2XsGateUp | Self::Iq2SDown) { 84 } else { 76 }
+    }
+    /// (qk, block bytes, shared bytes) of the format; the rows and columns follow the active profile.
+    fn block(self) -> (u32, usize, u32) {
+        match self {
+            Self::Iq3XxsGateUp | Self::Iq3XxsDown => (256, 98, 48384),
+            Self::Iq2SGateUp | Self::Iq2SDown => (256, 82, 52480),
+            Self::Iq4NlDown | Self::Iq4NlGateUp => (32, 18, 48384),
+            Self::Q2Down => (64, 18, 48384),
+            Self::Iq3SGateUp | Self::Iq3SDown => (256, 110, 48384),
+            Self::Iq4XsGateUp => (256, 136, 48384),
+            Self::Iq2XxsGateUp => (256, 66, 48384),
+            Self::Iq1MGateUp => (256, 56, 48384),
+            Self::Iq2XsGateUp => (256, 74, 52480),
+        }
+    }
+    /// (rows, columns, qk, block bytes, shared bytes) of the format's matrix, in the geometry of the active kernel set.
     fn geometry(self) -> (u32, u32, u32, usize, u32) {
-        match self {
-            Self::Iq3XxsGateUp => (640, 2560, 256, 98, 48384),
-            Self::Iq2SGateUp => (640, 2560, 256, 82, 52480),
-            Self::Iq4NlDown => (2560, 640, 32, 18, 48384),
-            Self::Q2Down => (2560, 640, 64, 18, 48384),
-            Self::Iq3SGateUp => (640, 2560, 256, 110, 48384),
-            Self::Iq4XsGateUp => (640, 2560, 256, 136, 48384),
-            Self::Iq4NlGateUp => (640, 2560, 32, 18, 48384),
-        }
+        let dims = crate::arch_ptx::active_kernel_set().geometry.dims();
+        let (ff, hidden) = (dims.ff as u32, dims.n as u32);
+        let (rows, columns) = if self.is_down() { (hidden, ff) } else { (ff, hidden) };
+        let (qk, block_bytes, shared) = self.block();
+        (rows, columns, qk, block_bytes, shared)
     }
     pub(crate) fn layout(self, tokens: u32) -> Result<Layout> {
         if !(1..=64).contains(&tokens) {
@@ -216,7 +247,7 @@ impl MmqFormat {
             _ => Tile::J64,
         };
         let j = l.tile.width();
-        let stride = if self == Self::Iq2SGateUp { 84 } else { 76 };
+        let stride = self.tile_stride();
         l.shared = 128 * stride * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024;
         Ok(l)
     }

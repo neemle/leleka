@@ -112,7 +112,7 @@ pub(super) fn open_job(
     if keys.iter().any(|k| k.layer != layer || k.expert != Some(expert)) {
         return Err(Error::IdentityMismatch);
     }
-    let format = validate_triplet(keys).map_err(runtime_error)?;
+    let format = validate_triplet(binding.routed_shape(), keys).map_err(runtime_error)?;
     let spans = job_bank_spans(source)?;
     let ready = held.as_ref().is_some_and(|h| same_spans(h, &spans));
     Ok((spans, format, ready))

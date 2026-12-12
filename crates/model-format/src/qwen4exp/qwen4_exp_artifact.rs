@@ -2,18 +2,17 @@
 //! read API: tensor lookup and streaming of rows, expert rows, whole matrices and the token embedding table.
 
 use super::{
-    BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PINNED_IDENTITIES, Qwen4ExpArtifact,
-    Qwen4ExpTopology, ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, io,
-    plan_row, plan_stream_rows, topology, validate_logical_views, validate_owner_index_split,
-    validate_owner_metadata_split,
+    BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PinnedModel, Qwen4ExpArtifact, Qwen4ExpTopology,
+    ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, io, plan_row,
+    plan_stream_rows, topology, validate_logical_views, validate_owner_index_split, validate_owner_metadata_split,
 };
 
 impl Qwen4ExpArtifact {
     pub fn bind(shard0: VerifiedGgufFile, shard1: VerifiedGgufFile) -> Result<Self, BindingError> {
         let owners = [shard0, shard1];
+        let model = PinnedModel::by_tensor_total(owners[0].index().summary.split_tensors_count);
         for (index, owner) in owners.iter().enumerate() {
-            let (size, digest) = PINNED_IDENTITIES[index];
-            if owner.index().summary.file_size != size || owner.artifact_sha256() != digest {
+            if !model.is_pinned_shard(index, owner.index().summary.file_size, owner.artifact_sha256()) {
                 return Err(BindingError::Identity(index as u8));
             }
         }
@@ -93,7 +92,10 @@ impl Qwen4ExpArtifact {
     pub fn stream_token_embedding(&mut self, consume: impl FnMut(&[u8]) -> io::Result<()>) -> Result<(), BindingError> {
         let tensor =
             self.roles.get(&TensorRole::Global(GlobalRole::TokenEmbedding)).ok_or(BindingError::Role("not_present"))?;
-        if tensor.shard != 0 || tensor.dimensions != [2560, 248320] || tensor.byte_length == 0 {
+        if tensor.shard != 0
+            || tensor.dimensions != [u64::from(self.topology.embedding_length), 248_320]
+            || tensor.byte_length == 0
+        {
             return Err(BindingError::Range("token_embedding_extent"));
         }
         self.shards[tensor.shard as usize]

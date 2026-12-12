@@ -8,6 +8,7 @@ use super::{
     open_checked_context, open_driver, original_serve, probe_experimental_plan, serve_commands, start_governor,
 };
 use leleka_cuda_driver::Context;
+use leleka_model_format::gguf::header_kernel_set;
 
 /// Everything one Load needs from its owner thread.
 #[derive(Clone, Copy)]
@@ -31,12 +32,18 @@ pub(super) struct LoadEnv<'a> {
     pub(super) clock: SystemClock,
 }
 
+/// The serving context follows the shape the model file declares, from the binding to every CUDA module load.
+fn serving_of_model(env: &LoadEnv<'_>) -> leleka_cuda_driver::ServingContext {
+    header_kernel_set(&env.config.shard0).map_or(env.serving, |set| env.serving.with_kernel_set(set))
+}
+
 pub(super) fn serve_load(
     env: &LoadEnv<'_>,
     model: ModelDescriptor,
     requested: RuntimeConfig,
 ) -> Result<(), BackendError> {
     crate::load_clock::begin();
+    let env = &LoadEnv { serving: serving_of_model(env), ..*env };
     let experimental_plan = admit_load(env, &model, &requested)?;
     let governed = start_governor(env)?;
     let (bound, identity) = bind_model(env, &requested, model)?;

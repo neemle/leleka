@@ -2,9 +2,9 @@
 //! request flow (`RequestOwners`) and the serve device (`ServeDevice`), plus lent-slot refill and tier reports.
 
 use super::{
-    Clock, Error, OriginalServeStack, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, ParkedBlock, PrefixDevice,
+    Clock, Error, OriginalServeStack, PARKED_STATE_ESTIMATE, ParkedBlock, PrefixDevice,
     PromptWeights, RequestOwners, Result, ServeDevice, ServeError, ServeOutcome, ServeRequest, SpecError, StackBlock,
-    StackState, operator_text, original_serve_residency, profile,
+    StackState, operator_text, original_serve_residency, parked_bytes_per_token, profile,
 };
 
 /// The prefix cache's device side over the stack's own owners.
@@ -15,7 +15,7 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         Ok(self.session.target_origin()?.next_position())
     }
     fn estimate(&self, block_tokens: usize) -> (usize, usize) {
-        (PARKED_STATE_ESTIMATE, block_tokens * PARKED_BYTES_PER_TOKEN)
+        (PARKED_STATE_ESTIMATE, block_tokens * parked_bytes_per_token(self.binding.dims().qsa_layers()))
     }
     fn park_state(&mut self) -> Result<StackState> {
         if let Some(error) = self.state.broken {

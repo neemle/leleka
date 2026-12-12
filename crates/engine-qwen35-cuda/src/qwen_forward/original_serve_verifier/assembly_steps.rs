@@ -4,35 +4,36 @@
 use super::{
     AssembleFailure, AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput,
     OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyQsaJournal,
-    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, PLE_HISTORY_BYTES,
-    QSA_CLUSTER_DEFAULT, QsaOwners, Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry,
-    window_cap_after,
+    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, QSA_CLUSTER_DEFAULT, QsaOwners,
+    Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry, window_cap_after,
 };
-use leleka_cuda_driver::{DeviceRef, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry};
+use leleka_cuda_driver::{
+    DeviceRef, OriginalHcShape, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry,
+};
 
 type Window<'ctx> = OriginalVerifyWindowResources<'ctx>;
 type Qsa<'ctx> = Rc<OriginalVerifyQsaJournal<'ctx>>;
 
-/// The physical QSA owners split into their slots, resident indices and mapped journals (twelve layers each).
-pub(super) type QsaParts<'ctx> =
-    ([usize; 12], [OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12]);
+/// The physical QSA owners split into their slots, resident indices and mapped journals (one per QSA layer).
+pub(super) type QsaParts<'ctx> = (Vec<usize>, Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>);
 
 /// What the assembly checks before it consumes the owners: the geometry, the canonical GDN image and the QSA gamma.
-pub(super) type Prepared<'ctx> = (OriginalVerifyGeometry, OriginalVerifyCanonicalGdn<'ctx>, [DeviceRef<'ctx>; 12]);
+pub(super) type Prepared<'ctx> = (OriginalVerifyGeometry, OriginalVerifyCanonicalGdn<'ctx>, Vec<DeviceRef<'ctx>>);
 
 impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     /// Everything that can be refused WITHOUT consuming the owners.
     pub(super) fn prepare_assembly(&self, max_t: usize) -> std::result::Result<Prepared<'ctx>, ServeFailure> {
         let (binding, dense, context) = (self.binding, self.weights.dense, self.context);
         let (base, ple_history, blobs) = (self.base, self.ple_history, self.blobs);
-        let geometry = verify_geometry(max_t, self.max_cells, blobs)?;
+        let staging = leleka_cuda_driver::OriginalVerifyExtent::staging_blobs_of(binding.serving().kernel_set, max_t);
+        let geometry = verify_geometry((max_t, self.max_cells), blobs, staging)?;
         blobs.layout()?;
         let priors = gdn_layer_priors(binding, base)?;
-        let states: [&[f32]; 36] = std::array::from_fn(|i| priors[i].values());
-        let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
-        let canonical = context.original_verify_canonical_gdn(states, histories)?;
+        let states: Vec<&[f32]> = priors.iter().map(|p| p.values()).collect();
+        let histories: Vec<&[f32]> = priors.iter().map(|p| p.history()).collect();
+        let canonical = context.original_verify_canonical_gdn(&states, &histories)?;
         // PLE history: the seeded device image the commit graph keeps current.
-        if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
+        if base.ple.is_none() || ple_history.len() != OriginalHcShape::of(context.dims())?.ple_history_bytes() {
             return Err(Error::InvalidDimension.into());
         }
         let gamma = dense.original_verify_qsa_gamma(binding)?;
@@ -40,10 +41,8 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     }
 }
 
-/// From here the owners move into the journal: the twelve resident layers in ascending slot order.
-pub(super) fn split_owners<'ctx>(
-    owners: QsaOwners<'ctx>,
-) -> std::result::Result<QsaParts<'ctx>, AssembleFailure<'ctx>> {
+/// From here the owners move into the journal: the resident layers in ascending slot order.
+pub(super) fn split_owners<'ctx>(owners: QsaOwners<'ctx>) -> QsaParts<'ctx> {
     let mut slots = Vec::new();
     let mut indices = Vec::new();
     let mut mapped = Vec::new();
@@ -54,12 +53,7 @@ pub(super) fn split_owners<'ctx>(
             mapped.push(kv);
         }
     }
-    let slots: [usize; 12] = slots.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let indices: [OriginalQsaResidentIndex<'ctx>; 12] =
-        indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
-        mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    Ok((slots, indices, mapped))
+    (slots, indices, mapped)
 }
 
 /// The borrowed inputs of the window aggregates and the recording.
@@ -141,14 +135,14 @@ fn build_aggregates<'a, 'ctx>(
 fn record_windows<'ctx>(
     mut verifier: OriginalVerifier<'ctx, Window<'ctx>>,
     aggregates: Aggregates<'ctx>,
-    shape: (usize, u8),
+    shape: (usize, WindowLegs),
     window_cap: &mut Option<usize>,
 ) -> std::result::Result<OriginalVerifier<'ctx, Window<'ctx>>, ServeFailure> {
-    let (max_t, pcie_mode) = shape;
+    let (max_t, legs) = shape;
     let (mut windows, commit) = aggregates;
     let _ = leleka_cuda_driver::original_capture_timing::take();
     let _p = super::super::original_serve_profile::span("assemble.record_all");
-    let policy = window_policy(pcie_mode);
+    let policy = window_policy(legs);
     let recorded = verifier.record_all(
         policy,
         |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
@@ -169,11 +163,20 @@ fn record_windows<'ctx>(
 /// the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+,
 /// the driver
 /// turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
-fn window_policy(pcie_mode: u8) -> OriginalVerifyWindowPolicy {
+fn window_policy(legs: WindowLegs) -> OriginalVerifyWindowPolicy {
     let mut policy = OriginalVerifyWindowPolicy::mode17();
-    policy.pcie_mode = pcie_mode;
+    policy.pcie_mode = legs.pcie_mode;
+    policy.resident_only = legs.resident_only;
     policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
     policy
+}
+
+/// How the window graphs reach the routed experts: the PCIe staging mode, and whether the PCIe and CPU legs are left
+/// out because every routed expert has a VRAM slot.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::qwen_forward) struct WindowLegs {
+    pub(in crate::qwen_forward) pcie_mode: u8,
+    pub(in crate::qwen_forward) resident_only: bool,
 }
 
 fn add_capture_timing() {
@@ -187,7 +190,7 @@ fn add_capture_timing() {
 pub(super) fn capture_verifier<'a, 'ctx>(
     env: &RecordEnv<'_, 'a, 'ctx>,
     canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
-    shape: (usize, u8),
+    shape: (usize, WindowLegs),
     window_cap: &mut Option<usize>,
 ) -> std::result::Result<OriginalVerifier<'ctx, Window<'ctx>>, ServeFailure> {
     let p = super::super::original_serve_profile::span("assemble.verifier_new");

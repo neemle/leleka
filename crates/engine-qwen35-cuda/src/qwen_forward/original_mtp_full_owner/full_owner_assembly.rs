@@ -97,7 +97,7 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         request: &OriginalMtpRequest,
     ) -> std::result::Result<(), OriginalMtpLoadError> {
         let (max_t, prompt_capacity) = (request.max_t, request.prompt_capacity);
-        if binding.layer_count() != 48
+        if binding.layer_count() != binding.serving().trunk_layers()
             || !(1..=8).contains(&max_t)
             || !(1..=8192).contains(&prompt_capacity)
             || !std::ptr::eq(context, session.mtp_context()?)

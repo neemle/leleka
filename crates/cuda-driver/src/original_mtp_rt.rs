@@ -35,8 +35,9 @@ pub(crate) const MAX_TENSORS: usize = 128;
 /// Bound for the whole-file `dense.bin` read. The shipped file is ~111 MiB.
 pub(crate) const DENSE_LIMIT: u64 = 1 << 30;
 pub(crate) const DRAFT_VOCAB_MAX_IDS: u64 = 262_144;
-/// Scale halves of one expert blob start here (mtp_rt.py `blob_of`: codes then
-/// f16 scales); the first 1,228,800 bytes are Q2_0 gate/up codes.
+/// Scale halves of one Flash-Next expert blob start here (mtp_rt.py `blob_of`:
+/// codes then f16 scales), for the fixtures.
+#[cfg(test)]
 pub(crate) const EXPERT_SCALE_OFFSET: u64 = 1_228_800;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -13,33 +13,18 @@ pub(super) fn budget() -> usize {
 
 /// The mode17 verifier geometry exactly as `verify_geometry` in the runtime builds it.
 pub(super) fn geometry(max_t: usize, max_cells: usize, max_blob: usize) -> OriginalVerifyGeometry {
-    OriginalVerifyGeometry {
-        max_t,
-        n: 2560,
-        hc: 4,
-        lr: 320,
-        ff: 640,
-        experts: 512,
-        k: 10,
-        channels: 10240,
-        value_heads: 48,
-        key_heads: 16,
-        heads: 24,
-        kv_heads: 2,
-        head_dim: 256,
-        index_heads: 4,
-        index_dim: 128,
-        index_block: 4,
-        selection: 2051,
-        max_cells,
-        vocabulary: env_usize("PROBE_VOCAB", 248_320),
-        max_expert_blob: max_blob,
-    }
+    let staging_blobs =
+        leleka_cuda_driver::OriginalVerifyExtent::staging_blobs_of(&leleka_cuda_driver::FLASH_NEXT, max_t);
+    let extent =
+        leleka_cuda_driver::OriginalVerifyExtent { max_t, max_cells, max_expert_blob: max_blob, staging_blobs };
+    let model = OriginalVerifyGeometry::of_model(leleka_cuda_driver::FLASH_NEXT.geometry.dims(), extent);
+    OriginalVerifyGeometry { vocabulary: env_usize("PROBE_VOCAB", 248_320), ..model }
 }
 
 /// `prefill_layout_options` of the runtime (original_serve_config.rs).
 pub(super) fn layout_options(capacity: usize, max_cells: usize) -> PrefillLayoutOptions {
     PrefillLayoutOptions {
+        model: leleka_cuda_driver::FLASH_NEXT.geometry.dims(),
         capacity,
         n_expert: 512,
         qsa_heads: 24,
@@ -230,6 +215,7 @@ fn retain_full_weights<'ctx>(
 fn load_plan(context: &Context<'_>, shape: &MtpShape) -> Option<(OriginalMtpLoadPlan, bool)> {
     let capture = OriginalMtpCapture {
         device: context.device_ordinal(),
+        shape: leleka_cuda_driver::DraftShape::FLASH_NEXT,
         n_expert: 512,
         top_k: 10,
         max_cells: env_usize("PROBE_CELLS", 262_144) as u64,

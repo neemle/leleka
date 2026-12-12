@@ -4,9 +4,7 @@
 //! ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq ....
 
 use super::{
-    A, Error, GrVariant, HC_DOWN_BYTES, HC_INJECT_BYTES, HC_NORM_BYTES, HC_UP_BYTES, HeadAddrs, Launch, LayoutMap,
-    PLE_BATCH, PLE_CONV_BYTES, PLE_HISTORY_BYTES, PLE_KEY_BF16_BYTES, PLE_SCRATCH_BYTES, PLE_VALUE_BYTES, PleConfig,
-    PleKey, SCRATCH_CONV, SCRATCH_GATE, SCRATCH_GATED, SCRATCH_NORM, SCRATCH_QUERY, SCRATCH_VALUE, arena, at,
+    A, Error, GrVariant, HeadAddrs, Launch, LayoutMap, PLE_BATCH, PleConfig, PleKey, arena, at, flash_hc,
     native_head_row_bytes, plan_head_mix, plan_ple_layer1, plan_ple_row, ple_addrs, rows, sm120, test_geometry, window,
 };
 
@@ -66,14 +64,11 @@ fn head_mix_is_the_native_unfused_gr_read_per_token() {
 #[test]
 fn ple_scratch_matches_ple_block_workspace_carving() {
     // 5 * hc_dim + n_embd + hc floats: key, query, norm, gated, conv, value, gate
-    assert_eq!(PLE_SCRATCH_BYTES, 215_056);
-    assert_eq!(SCRATCH_QUERY, 40_960);
-    assert_eq!(SCRATCH_NORM, 81_920);
-    assert_eq!(SCRATCH_GATED, 122_880);
-    assert_eq!(SCRATCH_CONV, 163_840);
-    assert_eq!(SCRATCH_VALUE, 204_800);
-    assert_eq!(SCRATCH_GATE, 215_040);
-    assert_eq!(SCRATCH_GATE + 16, PLE_SCRATCH_BYTES as u64);
+    assert_eq!(flash_hc().ple_scratch_bytes(), 215_056);
+    let s = flash_hc().ple_scratch(0);
+    assert_eq!([s.key, s.query, s.norm, s.gated], [0, 40_960, 81_920, 122_880]);
+    assert_eq!([s.conv, s.value, s.gate], [163_840, 204_800, 215_040]);
+    assert_eq!(s.gate + 16, flash_hc().ple_scratch_bytes() as u64);
 }
 
 /// The ten launches of a bf16-key PLE row, by entry name.
@@ -204,14 +199,15 @@ fn ple_layer1_walks_the_group_rows_in_order_and_fails_closed_on_policy() {
 #[test]
 fn weight_byte_sizes_follow_the_hc_geometry() {
     // hc=4, N=2560, hc_lr=320
-    assert_eq!(HC_NORM_BYTES, 4 * 2560 * 4);
-    assert_eq!(HC_DOWN_BYTES, 320 * 4 * 2560 * 2);
-    assert_eq!(HC_UP_BYTES, 4 * 2560 * 320 * 2);
-    assert_eq!(HC_INJECT_BYTES, 4 * 4 * 2560 * 2);
-    assert_eq!(PLE_HISTORY_BYTES, 9 * 4 * 2560 * 4);
-    assert_eq!(PLE_VALUE_BYTES, 2560 * 2560 * 2);
-    assert_eq!(PLE_KEY_BF16_BYTES, 10_240 * 2560 * 2);
-    assert_eq!(PLE_CONV_BYTES, 4 * 10_240 * 2);
+    let s = flash_hc();
+    assert_eq!(s.norm_bytes(), 4 * 2560 * 4);
+    assert_eq!(s.down_bytes(), 320 * 4 * 2560 * 2);
+    assert_eq!(s.up_bytes(), 4 * 2560 * 320 * 2);
+    assert_eq!(s.inject_bytes(), 4 * 4 * 2560 * 2);
+    assert_eq!(s.ple_history_bytes(), 9 * 4 * 2560 * 4);
+    assert_eq!(s.ple_value_bytes(), 2560 * 2560 * 2);
+    assert_eq!(s.ple_key_bf16_bytes(), 10_240 * 2560 * 2);
+    assert_eq!(s.ple_conv_bytes(), 4 * 10_240 * 2);
     // a Q2_0 key: 64-element blocks of 18 bytes -> 40 blocks per row
     assert_eq!(native_head_row_bytes(42, 2560).unwrap(), 40 * 18);
 }

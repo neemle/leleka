@@ -53,13 +53,13 @@ fn shared_formats_are_the_six_real_native_kinds() {
         (13, GdnNativeFormat::Q5K),
         (14, GdnNativeFormat::Q6K),
         (23, GdnNativeFormat::Iq4Xs),
+        (8, GdnNativeFormat::Q8_0),
     ] {
         assert_eq!(gate_up_format(key(raw)).unwrap(), format);
     }
     for (raw, format) in [(8, GdnNativeFormat::Q8_0), (20, GdnNativeFormat::Iq4Nl)] {
         assert_eq!(down_format(key(raw)).unwrap(), format);
     }
-    assert!(gate_up_format(key(8)).is_err());
     assert!(down_format(key(12)).is_err());
 }
 

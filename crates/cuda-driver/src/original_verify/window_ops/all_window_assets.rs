@@ -49,15 +49,21 @@ pub(super) fn unsealed_keys(specs: impl IntoIterator<Item = &'static AssetSpec>)
     out
 }
 impl OriginalVerifyExpertLayout {
-    pub fn new(blob_bytes: [usize; WINDOW_LAYERS], max_blob: usize) -> Result<Self> {
-        if blob_bytes.iter().any(|&b| b == 0 || b % 16 != 0 || b > max_blob) {
+    pub fn new(blob_bytes: impl Into<Vec<usize>>, max_blob: usize) -> Result<Self> {
+        let blob_bytes = blob_bytes.into();
+        let counted = (1..=WINDOW_LAYERS).contains(&blob_bytes.len());
+        if !counted || blob_bytes.iter().any(|&b| b == 0 || b % 16 != 0 || b > max_blob) {
             return Err(Error::InvalidQwenShape);
         }
         Ok(Self { blob_bytes, role_bytes: None })
     }
     /// The per-layer gate/up/down span lengths of the port's three-span source: each a whole number of 16-byte
     /// words, together exactly the layer's blob (the staging slot the PCIe copy fills).
-    pub fn with_role_bytes(mut self, role_bytes: [[usize; 3]; WINDOW_LAYERS]) -> Result<Self> {
+    pub fn with_role_bytes(mut self, role_bytes: impl Into<Vec<[usize; 3]>>) -> Result<Self> {
+        let role_bytes = role_bytes.into();
+        if role_bytes.len() != self.blob_bytes.len() {
+            return Err(Error::InvalidQwenShape);
+        }
         for (layer, roles) in role_bytes.iter().enumerate() {
             if roles.iter().any(|&b| b == 0 || b % 16 != 0) || roles.iter().sum::<usize>() != self.blob_bytes[layer] {
                 return Err(Error::InvalidQwenShape);
@@ -102,12 +108,7 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
     pub fn with_projections(mut self, proj: OriginalVerifyProjBinding<'ctx>) -> Result<Self> {
         let context = self.base.journal.context();
         let geometry = self.base.journal.geometry();
-        for i in 0..36 {
-            proj.gdn_addrs(context, &geometry, i)?;
-        }
-        for i in 0..12 {
-            proj.qsa_addrs(context, &geometry, i)?;
-        }
+        proj.admit_all(context, &geometry)?;
         self.proj = Some(proj);
         Ok(self)
     }
@@ -128,8 +129,12 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
     /// Attach the QSA layer weights (norms, indexer projections).
     pub fn with_qsa(mut self, qsa: OriginalVerifyQsaBinding<'ctx>) -> Result<Self> {
         qsa.validate_context(self.base.journal.context())?;
-        for q in 0..12 {
-            OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?.validate(&self.base.journal.geometry())?;
+        let geometry = self.base.journal.geometry();
+        if self.base.qsa.layers() != geometry.qsa_layers() {
+            return Err(Error::InvalidQwenShape);
+        }
+        for q in 0..geometry.qsa_layers() {
+            OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?.validate(&geometry)?;
         }
         self.qsa = Some(qsa);
         Ok(self)
@@ -138,7 +143,7 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
     /// equal the expert layout this graph stages PCIe blobs with.
     pub fn with_moe(mut self, moe: OriginalVerifyMoeBinding<'ctx>) -> Result<Self> {
         moe.validate_context(self.base.journal.context())?;
-        for layer in 0..WINDOW_LAYERS {
+        for layer in 0..self.base.journal.geometry().layers {
             if moe.formats().blob_bytes(layer)? != self.experts.blob_bytes(layer)? {
                 return Err(Error::InvalidQwenShape);
             }

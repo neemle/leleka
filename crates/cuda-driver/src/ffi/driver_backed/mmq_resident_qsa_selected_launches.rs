@@ -20,7 +20,7 @@ impl Api {
         check("cuLaunchKernel", unsafe {
             (self.launch_kernel)(
                 f.0 as *mut c_void,
-                (rows * 640).div_ceil(256),
+                MmqOriginalSwigluArguments::grid_x(rows),
                 1,
                 1,
                 256,

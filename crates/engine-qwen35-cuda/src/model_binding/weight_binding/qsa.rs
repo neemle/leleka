@@ -3,6 +3,7 @@ use super::{
     BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
     TensorRole, TensorSignature,
 };
+use leleka_cuda_driver::Dims;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum QsaMatrixRole {
@@ -16,6 +17,7 @@ pub(crate) enum QsaMatrixRole {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum QsaMatrixKind {
     Bf16,
+    Q8_0,
     Q4K,
     Q5K,
     Q6K,
@@ -95,10 +97,10 @@ fn index(role: QsaMatrixRole) -> usize {
 fn kind_permitted(value: u32, role: QsaMatrixRole) -> bool {
     match role {
         QsaMatrixRole::Q => matches!(value, 12 | 13 | 14 | 23),
-        QsaMatrixRole::K => matches!(value, 14 | 23),
-        QsaMatrixRole::V => matches!(value, 13 | 14),
+        QsaMatrixRole::K => matches!(value, 14 | 23 | 30),
+        QsaMatrixRole::V => matches!(value, 13 | 14 | 30),
         QsaMatrixRole::IndexQ | QsaMatrixRole::IndexK => value == 30,
-        QsaMatrixRole::Out => matches!(value, 12 | 14),
+        QsaMatrixRole::Out => matches!(value, 8 | 12 | 13 | 14 | 23),
     }
 }
 fn kind(value: u32, role: QsaMatrixRole) -> InputResult<QsaMatrixKind> {
@@ -107,6 +109,7 @@ fn kind(value: u32, role: QsaMatrixRole) -> InputResult<QsaMatrixKind> {
     }
     Ok(match value {
         30 => QsaMatrixKind::Bf16,
+        8 => QsaMatrixKind::Q8_0,
         12 => QsaMatrixKind::Q4K,
         13 => QsaMatrixKind::Q5K,
         14 => QsaMatrixKind::Q6K,
@@ -138,10 +141,9 @@ fn finish_qsa_block(
     }
     Ok(QsaWeightBlock { kind: kind(m.kind, role)?, columns: m.columns, rows: count, bytes: bytes.into_boxed_slice() })
 }
-fn check_qsa_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
+fn check_qsa_topology(a: &Qwen4ExpArtifact, d: Dims, trained_context: u32) -> InputResult<()> {
     let t = a.topology();
-    if (
-        t.block_count(),
+    let found = [
         t.embedding_length(),
         t.attention_head_count(),
         t.attention_head_count_kv(),
@@ -151,8 +153,10 @@ fn check_qsa_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
         t.indexer_head_count(),
         t.indexer_key_length(),
         t.indexer_top_k(),
-        t.context_length(),
-    ) != (48, 2560, 24, 2, 256, 256, 64, 4, 128, 2048, 262144)
+    ];
+    let widths = [d.n, d.heads, d.kv_heads, d.head_dim, d.head_dim, 64, d.index_heads, d.index_dim, d.index_top_k];
+    if found.map(|value| value as usize) != widths
+        || t.context_length() != trained_context
         || t.rope_frequency_base() != 10_000_000.0
         || !t.rms_epsilon().is_finite()
         || (t.rms_epsilon() - 1.0e-6).abs() > 1.0e-12
@@ -164,29 +168,33 @@ fn check_qsa_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
 fn qsa_role(layer: u8, role: LayerRole) -> TensorRole {
     TensorRole::Layer { layer, role }
 }
-fn admit_qsa_matrices(a: &mut Qwen4ExpArtifact, layer8: u8) -> InputResult<[Matrix; 6]> {
-    let definitions = [
-        (QsaMatrixRole::Q, LayerRole::AttnQ, 2560, 12288),
-        (QsaMatrixRole::K, LayerRole::AttnK, 2560, 512),
-        (QsaMatrixRole::V, LayerRole::AttnV, 2560, 512),
-        (QsaMatrixRole::IndexQ, LayerRole::IndexerQProj, 2560, 512),
-        (QsaMatrixRole::IndexK, LayerRole::IndexerKProj, 2560, 128),
-        (QsaMatrixRole::Out, LayerRole::AttnOutput, 6144, 2560),
-    ];
+/// `(role, tensor, columns, rows)` of the six matrices of a sparse attention layer.
+fn qsa_shapes(d: Dims) -> [(QsaMatrixRole, LayerRole, usize, usize); 6] {
+    let (n, kv, index) = (d.n, d.kv_heads * d.head_dim, d.index_dim);
+    [
+        (QsaMatrixRole::Q, LayerRole::AttnQ, n, d.heads * 2 * d.head_dim),
+        (QsaMatrixRole::K, LayerRole::AttnK, n, kv),
+        (QsaMatrixRole::V, LayerRole::AttnV, n, kv),
+        (QsaMatrixRole::IndexQ, LayerRole::IndexerQProj, n, d.index_heads * index),
+        (QsaMatrixRole::IndexK, LayerRole::IndexerKProj, n, index),
+        (QsaMatrixRole::Out, LayerRole::AttnOutput, d.heads * d.head_dim, n),
+    ]
+}
+fn admit_qsa_matrices(a: &mut Qwen4ExpArtifact, layer8: u8, dims: Dims) -> InputResult<[Matrix; 6]> {
     let mut matrices = [Matrix { role: qsa_role(layer8, LayerRole::AttnQ), kind: 0, columns: 0, rows: 0 }; 6];
-    for (r, l, c, n) in definitions {
+    for (r, l, c, n) in qsa_shapes(dims) {
         let tensor = a.tensor(qsa_role(layer8, l)).map_err(|_| E::Geometry)?;
         descriptor(TensorSignature::of(tensor), r, c, n)?;
         matrices[index(r)] = Matrix { role: qsa_role(layer8, l), kind: tensor.kind(), columns: c, rows: n };
     }
     Ok(matrices)
 }
-fn read_qsa_norms(a: &mut Qwen4ExpArtifact, layer8: u8) -> InputResult<[Box<[f32]>; 4]> {
+fn read_qsa_norms(a: &mut Qwen4ExpArtifact, layer8: u8, d: Dims) -> InputResult<[Box<[f32]>; 4]> {
     let norms = [
-        (LayerRole::AttnQNorm, 256),
-        (LayerRole::AttnKNorm, 256),
-        (LayerRole::IndexerQNorm, 128),
-        (LayerRole::IndexerKNorm, 128),
+        (LayerRole::AttnQNorm, d.head_dim),
+        (LayerRole::AttnKNorm, d.head_dim),
+        (LayerRole::IndexerQNorm, d.index_dim),
+        (LayerRole::IndexerKNorm, d.index_dim),
     ];
     for (r, n) in norms {
         let tensor = a.tensor(qsa_role(layer8, r)).map_err(|_| E::Geometry)?;
@@ -194,10 +202,9 @@ fn read_qsa_norms(a: &mut Qwen4ExpArtifact, layer8: u8) -> InputResult<[Box<[f32
             return Err(E::Geometry);
         }
     }
-    let q = read_norm(a, qsa_role(layer8, norms[0].0), 256)?;
-    let k = read_norm(a, qsa_role(layer8, norms[1].0), 256)?;
-    let iq = read_norm(a, qsa_role(layer8, norms[2].0), 128)?;
-    let ik = read_norm(a, qsa_role(layer8, norms[3].0), 128)?;
+    let [q, k, iq, ik] = norms.map(|(r, n)| (qsa_role(layer8, r), n));
+    let (q, k) = (read_norm(a, q.0, q.1)?, read_norm(a, k.0, k.1)?);
+    let (iq, ik) = (read_norm(a, iq.0, iq.1)?, read_norm(a, ik.0, ik.1)?);
     Ok([q, k, iq, ik])
 }
 fn stream_qsa_rows(
@@ -236,11 +243,12 @@ impl ModelBinding {
         if bound.kind() != BoundLayerKind::Qsa || layer % 4 != 3 {
             return Err(E::Geometry);
         }
+        let dims = self.dims();
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        check_qsa_topology(&a)?;
+        check_qsa_topology(&a, dims, self.serving.kernel_set.geometry.context_length)?;
         let layer8 = u8::try_from(layer).map_err(|_| E::Range)?;
-        let matrices = admit_qsa_matrices(&mut a, layer8)?;
-        let norms = read_qsa_norms(&mut a, layer8)?;
+        let matrices = admit_qsa_matrices(&mut a, layer8, dims)?;
+        let norms = read_qsa_norms(&mut a, layer8, dims)?;
         Ok(QsaWeights { binding: self.identity(), layer, matrices, norms })
     }
     pub(crate) fn qsa_matrix_block(
@@ -311,6 +319,17 @@ mod tests {
         assert_eq!(kind(23, QsaMatrixRole::V), Err(E::UnsupportedKind));
         assert_eq!(kind(0, QsaMatrixRole::IndexQ), Err(E::UnsupportedKind));
         assert_eq!(kind(30, QsaMatrixRole::IndexQ), Ok(QsaMatrixKind::Bf16));
+    }
+    /// Columns, rows and the ggml types of the published Qwen4-35B file's sparse attention matrices.
+    #[test]
+    fn the_published_qwen4_sparse_attention_shapes_and_types_are_admitted() {
+        let shapes = qsa_shapes(leleka_cuda_driver::QWEN4_35B.geometry.dims());
+        let extents = shapes.map(|(_, _, columns, rows)| [columns, rows]);
+        assert_eq!(extents, [[2048, 8192], [2048, 512], [2048, 512], [2048, 512], [2048, 128], [4096, 2048]]);
+        assert!([12, 13, 14, 23].iter().all(|&k| kind(k, QsaMatrixRole::Q).is_ok()));
+        assert!([8, 12, 13, 14, 23].iter().all(|&k| kind(k, QsaMatrixRole::Out).is_ok()));
+        assert_eq!(kind(30, QsaMatrixRole::K), Ok(QsaMatrixKind::Bf16));
+        assert_eq!(kind(30, QsaMatrixRole::V), Ok(QsaMatrixKind::Bf16));
     }
     /// A tensor's kind, shape and byte length, as a test states them.
     fn tensor_signature(kind: u32, shape: &[u64], bytes: u64) -> TensorSignature<'_> {

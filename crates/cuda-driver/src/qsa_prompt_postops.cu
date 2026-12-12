@@ -1,4 +1,5 @@
 // Literal Original src/prefill/kernels.cu postops; precise compiler flags.
+#include "leleka_geometry.cuh"
 #include "strata/kernels/mrope.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -58,9 +59,9 @@ extern "C" __global__ void qsa_rope_rows(float* __restrict__ x, int64_t heads, i
 }
 extern "C" __global__ void qsa_split_q(const float* __restrict__ qf, float* __restrict__ q, int64_t T) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= T * 24 * 256) return;
-    const int64_t t = i / (24 * 256), h = (i / 256) % 24, d = i % 256;
-    q[i] = qf[t * 24 * 512 + h * 512 + d];
+    if (i >= T * LK_N_HEAD * 256) return;
+    const int64_t t = i / (LK_N_HEAD * 256), h = (i / 256) % LK_N_HEAD, d = i % 256;
+    q[i] = qf[t * LK_N_HEAD * 512 + h * 512 + d];
 }
 
 }}

@@ -78,7 +78,7 @@ fn ple<'ctx>(context: &'ctx Context<'ctx>) -> Option<Ple<'ctx>> {
         norm_query: alloc(context, "alloc ple_norm_query", 10240 * 4)?,
         norm_conv: alloc(context, "alloc ple_norm_conv", 10240 * 4)?,
         conv1d: alloc(context, "alloc ple_conv1d", 4 * 10240 * 2)?,
-        scratch: alloc(context, "alloc ple_scratch", PLE_SCRATCH_BYTES)?,
+        scratch: alloc(context, "alloc ple_scratch", (5 * 10240 + 2560 + 4) * 4)?,
         history: alloc(context, "alloc ple_history", 9 * 10240 * 4)?,
     })
 }

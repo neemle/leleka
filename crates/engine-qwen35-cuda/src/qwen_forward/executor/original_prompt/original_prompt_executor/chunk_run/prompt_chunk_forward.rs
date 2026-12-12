@@ -166,11 +166,14 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         // admitted here must have its authentic next token in the source.
         chunk.txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
         let ChunkCaches { mut kar, moe, arena } = caches;
-        let (rows, first_predecessors, _staged) = self.stage_prompt_rows(&mut chunk, &mut kar, arena)?;
+        let staged = self.stage_prompt_rows(&mut chunk, &mut kar, arena);
+        let (rows, first_predecessors, _staged) = staged.map_err(|error| trace_error("stage_prompt_rows", error))?;
         self.read_ahead_next_chunk(&chunk, &mut kar, first_predecessors);
         let mut work = ChunkWork { weights: chunk.weights, moe, txn: &*chunk.txn };
-        let carrier = self.run_layers(&mut work, Carrier::Plain(rows))?;
-        self.finish_chunk_rows(work, carrier, draft, cancelled)
+        let layers = self.run_layers(&mut work, Carrier::Plain(rows));
+        let carrier = layers.map_err(|error| trace_error("run_layers", error))?;
+        let finished = self.finish_chunk_rows(work, carrier, draft, cancelled);
+        finished.map_err(|error| trace_error("finish_chunk_rows", error))
     }
 
     /// Stages the inputs of the chunk and initializes its rows on the device; the staged host input is returned
@@ -183,9 +186,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> Result<StagedRows<'arena, 'loan, 'ctx>> {
         let binding = chunk.weights.binding;
         let (staged_input, staged_ple, first_predecessors) =
-            Self::stage_prompt_inputs(binding, &mut *chunk.txn, chunk.window, kar)?;
+            Self::stage_prompt_inputs(binding, &mut *chunk.txn, chunk.window, kar)
+                .map_err(|error| trace_error("stage_prompt_inputs", error))?;
         let staged = StagedChunkInput { input: staged_input.as_ref(), ple: staged_ple };
-        let rows = self.initialize_prompt_rows(chunk, kar, arena, staged)?;
+        let rows = self
+            .initialize_prompt_rows(chunk, kar, arena, staged)
+            .map_err(|error| trace_error("initialize_prompt_rows", error))?;
         Ok((rows, first_predecessors, staged_input))
     }
 

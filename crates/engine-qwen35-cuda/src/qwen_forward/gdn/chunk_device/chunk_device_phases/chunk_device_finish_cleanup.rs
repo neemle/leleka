@@ -1,9 +1,10 @@
 //! End of life of a `GdnChunkDevice`: seal the chunk, return scratch and guards, adopt the final state, clean up.
 //! Covers the ordinary chunk and the MTP verification variant. Cleanup keeps the first failure, frees the rest.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    DenseWeightCache, Error, GdnChunkDevice, GdnChunkSeal, GdnPrior, ModelBinding, Result, STATE_ELEMENTS, download,
-    download_unchecked, driver_error, pool_enabled,
+    DenseWeightCache, Error, GdnChunkDevice, GdnChunkSeal, GdnPrior, ModelBinding, Result, download, download_unchecked,
+    driver_error, pool_enabled, GdnShape,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {
@@ -35,9 +36,9 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         // `from_chunk_boundary` below scans the same values for finiteness;
         // with the pool switch the first scan (in `download`) is skipped.
         let values = if pool_enabled(settings) {
-            download_unchecked(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
+            download_unchecked(self.state.as_ref().ok_or(Error::IdentityMismatch)?, shape_of(self.context).state)?
         } else {
-            download(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
+            download(self.state.as_ref().ok_or(Error::IdentityMismatch)?, shape_of(self.context).state)?
         };
         GdnPrior::from_chunk_boundary(
             self.start.prior(),

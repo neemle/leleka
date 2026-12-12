@@ -1,11 +1,11 @@
 //! Replay of the accepted prefix on the verification workspace: after a verify round, re-run only the accepted rows
 //! from the untouched device prior and return the resulting `GdnPrior`. Checks cancellation between rows.
 //! Also cleanup and Drop of the workspace and of pooled rows.
+use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    ActiveLease, COUNTS, DeviceBuffer, Error, GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, PoolRow, Rc, ReplaySeal,
-    Result, STATE_ELEMENTS, Stage, VALUES, VerifiedRow, VerifiedRowBuffers, Weak, Workspace, chain, compute_row,
-    download, driver_error,
+    ActiveLease, DeviceBuffer, Error, GdnPrior, GdnStateFiniteGuard, PoolRow, Rc, ReplaySeal, Result, Stage,
+    VerifiedRow, VerifiedRowBuffers, Weak, Workspace, chain, compute_row, counts, download, driver_error, GdnShape,
 };
 
 impl<'ctx> Workspace<'ctx> {
@@ -41,9 +41,10 @@ impl<'ctx> Workspace<'ctx> {
         (last, count): (&Rc<VerifiedRow>, usize),
         state: usize,
     ) -> Result<GdnPrior> {
-        let values = download(self.states[state].as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
+        let state_buffer = self.states[state].as_ref().ok_or(Error::IdentityMismatch)?;
+        let values = download(state_buffer, shape_of(self.context).state)?;
         let mut history = Vec::new();
-        history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
+        history.try_reserve_exact(shape_of(self.context).history).map_err(|_| Error::InputAllocation)?;
         history.extend_from_slice(&last.history);
         GdnPrior::from_verified_prefix(
             prior,
@@ -61,7 +62,7 @@ impl<'ctx> Workspace<'ctx> {
         state: usize,
     ) -> Result<usize> {
         row.validate(lease, prior.layer(), index, row.row.identity())?;
-        let slot = Self::slot(prior.layer(), index)?;
+        let slot = Self::slot(shape_of(self.context), prior.layer(), index)?;
         self.check_saved_row(slot, row)?;
         let input = if index == 0 { 2 } else { state };
         let output = if index == 0 { 0 } else { 1 - state };
@@ -144,7 +145,7 @@ impl<'ctx> Workspace<'ctx> {
         }
         // Preserve the actual complete state boundary and whole
         // readout domain on accepted-prefix replay.
-        Self::native_boundary(&mut self.guard, out, &self.readout)?;
+        Self::native_boundary(&mut self.guard, out, &self.readout, shape_of(self.context).values)?;
         Ok(true)
     }
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
@@ -175,11 +176,12 @@ impl<'ctx> Workspace<'ctx> {
         guard: &mut Option<GdnStateFiniteGuard<'ctx>>,
         out: &DeviceBuffer<'ctx>,
         readout: &Option<DeviceBuffer<'ctx>>,
+        values: usize,
     ) -> Result<()> {
         if !guard.as_mut().ok_or(Error::IdentityMismatch)?.check_next_state(out).map_err(driver_error)? {
             return Err(Error::NonFinite);
         }
-        let _ = download(readout.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?;
+        let _ = download(readout.as_ref().ok_or(Error::IdentityMismatch)?, values)?;
         Ok(())
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
@@ -258,7 +260,7 @@ impl<'ctx> PoolRow<'ctx> {
             _ => return Err(Error::IdentityMismatch),
         };
         let mut owner = self.owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        if owner.operands[self.index][index].is_some() || buffer.len() != COUNTS[index] * 4 {
+        if owner.operands[self.index][index].is_some() || buffer.len() != counts(shape_of(owner.context))[index] * 4 {
             owner.failed.set(true);
             return Err(Error::IdentityMismatch);
         }

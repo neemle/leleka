@@ -7,6 +7,7 @@ use super::{
     AssembleFailure, AssembleInputs, Began, DecodeGraphKey, DecodeResources, Error, ModelBinding, OriginalServeStack,
     QsaOwnerHome, QsaOwners, RearmSeed, RefillOwners, RequestSampling, Result, ServeOutcome, ServeRequest, SpecError,
     TierResources, VerifyWeights, Why, assemble_decode, cluster_topk_requested, dbg_el, decode_pcie_mode,
+    decode_resident_only,
     gpu_expert_pool, narrow_window_policy, operator_text, profile, resolve_assembled, retire_kept, return_owners,
     seed_ple_history, settle_deferred_refill, vram_note,
 };
@@ -18,6 +19,8 @@ pub(super) struct Staged<'ctx> {
     pub(super) shared: SharedKeys,
     pub(super) base: OriginalVerifiedBase<'ctx>,
     pub(super) pcie_mode: u8,
+    /// `decode_resident_only`: the window graphs leave out the PCIe and CPU legs.
+    pub(super) resident_only: bool,
 }
 
 /// The assembly's outcome: the window width it settled on and the resources or the failure.
@@ -46,6 +49,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             return Err(Error::IdentityMismatch.into());
         }
         let pcie_mode = decode_pcie_mode(config, expert_cache, moe, blobs)?;
+        let resident_only = decode_resident_only(expert_cache);
         let p = profile::span("decode.seed_ple");
         seed_ple_history(&base, ple_history).map_err(|f| SpecError::Forward(f.error))?;
         drop(p);
@@ -54,7 +58,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let shared = moe.ensure_original_verify_shared(binding)?;
         drop(p);
         crate::bringup_trace!("DBG[{:.0}s] decode: shared experts loaded", dbg_el());
-        Ok((sampling, Staged { shared, base, pcie_mode }))
+        Ok((sampling, Staged { shared, base, pcie_mode, resident_only }))
     }
 }
 
@@ -83,6 +87,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
             max_t: *self.arms.verifier_max_t,
             max_cells: self.ids.max_cells,
             pcie_mode: decode_pcie_mode(self.policy.config, cache, moe, self.consts.blobs)?,
+            resident_only: decode_resident_only(cache),
             tier: cache.is_some(),
             cluster_topk: cluster_topk_requested(),
             weights_epoch: moe.weights_epoch(),
@@ -173,6 +178,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
             blobs: consts.blobs,
             max_cells: ids.max_cells,
             pcie_mode: staged.pcie_mode,
+            resident_only: staged.resident_only,
         };
         let refill = refill_owners(&mut self.refill, &mut self.tier);
         assemble_decode(&inputs, owners, *self.arms.verifier_max_t, reads.moe, refill)

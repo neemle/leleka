@@ -1,9 +1,10 @@
 //! Resident-mirror support for the in-place fused T1 recurrence (STRA-169). Child of the mirror module: it needs the
 //! private resident buffer, key and candidate constructor, and adds no new authority. The canonical immutable host
 //! prior stays canonical; the candidate it returns is exactly the `MirrorNext` the unchanged `publish` consumes.
+use crate::qwen_forward::gdn::shape_of;
 use super::{
-    DeviceBuffer, Error, GdnPrior, GdnStateMirror, MIRROR_BYTES, MirrorNext, Result, STATE_ELEMENTS, allocate,
-    driver_error, validate_values,
+    DeviceBuffer, Error, GdnPrior, GdnStateMirror, MirrorNext, Result, allocate, driver_error, validate_values,
+    GdnShape,
 };
 
 impl<'ctx> GdnStateMirror<'ctx> {
@@ -20,9 +21,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
         run: impl FnOnce(Option<&DeviceBuffer<'ctx>>, &DeviceBuffer<'ctx>) -> Result<(R, Box<[f32]>)>,
     ) -> Result<(R, MirrorNext<'ctx>)> {
         self.admit_prior(prior)?;
-        validate_values(prior.values(), STATE_ELEMENTS)?;
+        validate_values(prior.values(), shape_of(self.context).state)?;
         let hit = self.admit_resident(prior)?;
-        let mut next = allocate(self.context, STATE_ELEMENTS)?;
+        let mut next = allocate(self.context, shape_of(self.context).state)?;
         let operation = self.run_candidate(prior, hit, &mut next, run);
         self.wrap_candidate(prior, next, operation)
     }
@@ -41,7 +42,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
     // A miss/rollback/reset: the canonical host prior bytes go into the candidate.
     fn seed_candidate(&self, prior: &GdnPrior, next: &mut DeviceBuffer<'ctx>) -> Result<()> {
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(MIRROR_BYTES).map_err(|_| Error::InputAllocation)?;
+        bytes.try_reserve_exact(shape_of(self.context).state_bytes()).map_err(|_| Error::InputAllocation)?;
         for value in prior.values() {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -62,7 +63,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
     ) -> Result<(R, MirrorNext<'ctx>)> {
         match operation {
             Ok((value, state)) => {
-                if state.len() != STATE_ELEMENTS {
+                if state.len() != shape_of(self.context).state {
                     if next.release().is_err() {
                         self.failed.set(true);
                     }

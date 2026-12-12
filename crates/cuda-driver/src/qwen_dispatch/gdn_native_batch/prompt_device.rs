@@ -1,16 +1,14 @@
 //! Literal Original prompt GDN over the physical R/GR arena. No mixed or Block
 //! payload roundtrip and no fabricated DeviceBuffer for a carved span.
 use super::{
-    Bindings, C, Context, DeviceBuffer, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat,
-    GdnPrefillBatch, GdnStream, HISTORY_WORDS, HV, Kernel, N, Result, Role, S, SLOTS, STATE_WORDS, STATUS_BYTES, ZV,
-    combine, decode_statuses, ffi, linear, staging,
+    Bindings, Context, DeviceBuffer, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat,
+    GdnPrefillBatch, GdnStream, GdnWidths, Kernel, Result, Role, SLOTS, STATUS_BYTES, combine, decode_statuses, ffi,
+    linear, staging,
 };
 use crate::original_prefill_arena::OriginalPromptSpan;
 use crate::original_prefill_layout::PrefillPhase;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 use crate::{NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead};
-const SCRATCH: usize = 52_428_800;
-const HISTORY: usize = 122_880;
 const RESERVE: usize = 128 << 20;
 
 pub struct OriginalGdnPromptDevice<'ctx> {
@@ -82,6 +80,13 @@ enum DeviceCommand {
         smem: u32,
         args: KernelArguments,
     },
+}
+
+impl OriginalGdnPromptDevice<'_> {
+    /// The widths of the model this device was created for.
+    fn widths(&self) -> GdnWidths {
+        GdnWidths::of(self.context.dims())
+    }
 }
 
 #[cfg(test)]

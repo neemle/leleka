@@ -4,14 +4,15 @@
 
 use super::super::original_serve_config::ExpertBlobSizes;
 use super::strata_pcie_auto::{PcieAutoInputs, PoolWork};
-use super::{GpuExpertPool, LAYERS, ModelBinding, StrataPcieAuto, strata_pcie_auto};
+use super::{GpuExpertPool, ModelBinding, StrataPcieAuto, strata_pcie_auto};
 
 /// The mean routed-expert blob size over the layers (Strata: the sum of `blob_bytes(l)` over `n_layers`); 0 when the
 /// layout cannot be read.
 fn mean_blob_bytes(binding: &ModelBinding) -> f64 {
     let Ok(blobs) = ExpertBlobSizes::from_binding(binding) else { return 0.0 };
-    let total: usize = (0..LAYERS).filter_map(|layer| blobs.blob_bytes(layer)).sum();
-    total as f64 / LAYERS as f64
+    let layers = binding.routed_shape().layers;
+    let total: usize = (0..layers).filter_map(|layer| blobs.blob_bytes(layer)).sum();
+    total as f64 / layers as f64
 }
 
 impl GpuExpertPool<'_, '_, '_> {

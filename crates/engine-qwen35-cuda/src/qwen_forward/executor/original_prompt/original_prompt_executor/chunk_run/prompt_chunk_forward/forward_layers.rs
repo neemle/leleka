@@ -50,8 +50,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         validated(|| read.validate_original_rows(binding, dense))?;
         let ffn = self.complete_mixer(weights, txn, read, layer)?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} mixer ok", crate::qwen_forward::original_serve_stack::dbg_el());
-        let read = self.read_ffn(binding, dense, ffn, index)?;
-        let carrier = self.complete_moe(weights, &mut *work.moe, read, index)?;
+        let read = self.read_ffn(binding, dense, ffn, index).map_err(|e| super::trace_error("read_ffn", e))?;
+        let carrier = self
+            .complete_moe(weights, &mut *work.moe, read, index)
+            .map_err(|e| super::trace_error("complete_moe", e))?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} moe ok", crate::qwen_forward::original_serve_stack::dbg_el());
         Ok(carrier)
     }
@@ -72,8 +74,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let _span = prof::span(PStage::Ple, drain);
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let prior = txn.ple_prior()?;
-        let mut history = InputStage::prepare_original_prompt_history(binding, dense, self.context, txn)?;
-        rows = rows.apply_ple(binding, dense, prompt, &mut history)?;
+        let mut history = InputStage::prepare_original_prompt_history(binding, dense, self.context, txn)
+            .map_err(|e| super::trace_error("ple history", e))?;
+        rows = rows.apply_ple(binding, dense, prompt, &mut history).map_err(|e| super::trace_error("apply_ple", e))?;
         InputStage::finish_original_prompt_history(binding, txn, &prior, history)?;
         // The completed PLE operation changes the real row state.
         // Its output must pass fresh current-row validation.
@@ -222,7 +225,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let moe_span = prof::span(PStage::Moe, drain);
         // Literal fused GR norm is prohibited across PLE and final head.
-        let carrier = if self.fused && index != 0 && index != 47 {
+        let carrier = if self.fused && index != 0 && index + 1 != binding.layer_count() {
             Carrier::Normed(read.complete_original_moe_normed(binding, dense, moe, prompt)?)
         } else {
             Carrier::Plain(read.complete_original_moe(binding, dense, moe, prompt)?)

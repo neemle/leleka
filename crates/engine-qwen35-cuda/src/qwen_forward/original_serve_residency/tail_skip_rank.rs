@@ -2,11 +2,13 @@
 //! defaults, validation, `LELEKA_ORIGINAL_SERVE_*` switches) and the route tail-skip rank of a decode phase.
 
 use super::{
-    AdaptTuning, AtomicU32, EXPERTS, EnvSource, Error, ExpertTierConfig, GroupSplit, LAYERS, Ordering,
-    OriginalExpertCache, PathBuf, PcieMode, PcieSplitPolicy, Result, RoutedGroup, TAIL_SKIP_RANK, TAIL_UNRESOLVED,
-    TOP_K, VERIFIER_ASSEMBLY_MIB, split_group_pcie, strata_pcie_auto,
+    AdaptTuning, AtomicU32, EnvSource, Error, ExpertTierConfig, GroupSplit, Ordering, OriginalExpertCache, PathBuf,
+    PcieMode, PcieSplitPolicy, Result, RoutedGroup, TAIL_SKIP_RANK, TAIL_UNRESOLVED, VERIFIER_ASSEMBLY_MIB,
+    split_group_pcie, strata_pcie_auto,
 };
+use crate::model_binding::weight_binding::RoutedShape;
 use crate::settings::MemorySettings;
+use leleka_cuda_driver::{MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED};
 
 /// The tail-skip rank in force (0 = off): the environment, read once, unless a replay arm set it.
 pub(crate) fn tail_skip_rank(memory: &MemorySettings) -> u32 {
@@ -14,7 +16,8 @@ pub(crate) fn tail_skip_rank(memory: &MemorySettings) -> u32 {
     if rank != TAIL_UNRESOLVED {
         return rank;
     }
-    let rank = memory.route_tail_skip.filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
+    // a rank at or above a model's experts per token never skips anything, so the widest model bounds it
+    let rank = memory.route_tail_skip.filter(|r| (1..MAX_SELECTED).contains(r)).unwrap_or(0);
     TAIL_SKIP_RANK.store(rank, Ordering::Relaxed);
     rank
 }
@@ -22,36 +25,46 @@ pub(crate) fn tail_skip_rank(memory: &MemorySettings) -> u32 {
 /// the environment.
 pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
     TAIL_SKIP_RANK
-        .store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..TOP_K as u32).contains(&r) { r } else { 0 }), Ordering::Relaxed);
+        .store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..MAX_SELECTED).contains(&r) { r } else { 0 }), Ordering::Relaxed);
 }
 /// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all
 /// experts.
-pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>, memory: &MemorySettings) -> u32 {
+pub(crate) fn effective_tail_rank(
+    cache: &OriginalExpertCache<'_>,
+    memory: &MemorySettings,
+    shape: RoutedShape,
+) -> u32 {
     let rank = tail_skip_rank(memory);
     if rank == 0 {
         return 0;
     }
-    let cached: usize =
-        (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
-    let percent = 100.0 * cached as f64 / (LAYERS * EXPERTS) as f64;
+    let cached: usize = (0..shape.layers)
+        .map(|l| (0..shape.experts).filter(|&e| cache.resident_slot(l, e).is_some()).count())
+        .sum();
+    let percent = 100.0 * cached as f64 / shape.table_len() as f64;
     let limit = memory.route_tail_skip_max_cached;
     let effective = if percent >= limit { 0 } else { rank };
-    static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
-    if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
-        if effective == 0 {
-            eprintln!(
-                "leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM \
-                 (limit {limit:.0}%)"
-            );
-        } else {
-            eprintln!(
-                "leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of \
-                 the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is \
-                 skipped; the OUTPUT CHANGES"
-            );
-        }
-    }
+    announce_once(effective, (rank, percent, limit));
     effective
+}
+/// One line when the effective rank changes: off above the cached share, or on (the output changes).
+fn announce_once(effective: u32, (rank, percent, limit): (u32, f64, f64)) {
+    static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
+    if ANNOUNCED.swap(effective, Ordering::Relaxed) == effective {
+        return;
+    }
+    if effective == 0 {
+        eprintln!(
+            "leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM \
+             (limit {limit:.0}%)"
+        );
+    } else {
+        eprintln!(
+            "leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of \
+             the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is \
+             skipped; the OUTPUT CHANGES"
+        );
+    }
 }
 impl PcieMode {
     /// The `Verifier::set_pcie_mode` value the window graphs are recorded with (0 DMA, 2 copy kernel). `None` when
@@ -93,6 +106,9 @@ impl ExpertTierConfig {
             seed_usage: 0.0,
             seed_decay: 1.0,
             seed_max_rows: 0,
+            residency_override: None,
+            warm_rate_override_mib_s: None,
+            model_profile: None,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -114,6 +130,7 @@ impl ExpertTierConfig {
             || !self.pcie_frac.is_finite()
             || !(0.0..=1.0).contains(&self.pcie_frac)
             || self.adapt_swaps > 4096
+            || self.warm_rate_override_mib_s == Some(0)
             || !self.resident_budget_gib.is_finite()
             || self.resident_budget_gib < 0.0
     }
@@ -123,7 +140,7 @@ impl ExpertTierConfig {
             || !self.seed_usage.is_finite()
             || self.seed_usage < 0.0
             || !(0.0..=1.0).contains(&self.seed_decay)
-            || self.seed_swaps > LAYERS * EXPERTS
+            || self.seed_swaps > (MAX_LAYERS * MAX_EXPERTS) as usize
     }
     /// `pcie_num = clamp(round(pcie_frac * 256), 0, 256)`.
     pub(crate) fn pcie_num(&self) -> u32 {
@@ -166,8 +183,25 @@ impl ExpertTierConfig {
         if let Some(v) = serve_var(env, "EXPERT_PER_LAYER") {
             self.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
         }
+        self.read_profile_overrides(env)?;
         read_number(env, "VRAM_RESERVE_MIB", &mut self.reserve_mib)?;
         read_number(env, "DECODE_RESERVE_MIB", &mut self.decode_reserve_mib)
+    }
+    /// The test overrides of the model profile's placement values (residency mode, warm pace, launch context).
+    fn read_profile_overrides(&mut self, env: &impl EnvSource) -> Result<()> {
+        if let Some(v) = serve_var(env, "EXPERT_RESIDENCY") {
+            self.residency_override = Some(match v.as_str() {
+                "auto" => leleka_cuda_driver::ExpertResidency::Auto,
+                "all" => leleka_cuda_driver::ExpertResidency::All,
+                "subset" => leleka_cuda_driver::ExpertResidency::Subset,
+                _ => return Err(Error::InvalidDimension),
+            });
+        }
+        if let Some(v) = serve_var(env, "WARM_MIB_S") {
+            self.warm_rate_override_mib_s = Some(v.parse().map_err(|_| Error::InvalidDimension)?);
+        }
+        self.model_profile = env.get_os("LELEKA_ORIGINAL_SERVE_MODEL_PROFILE").map(PathBuf::from);
+        Ok(())
     }
     fn read_pcie(&mut self, env: &impl EnvSource) -> Result<()> {
         if let Some(v) = serve_var(env, "PCIE_FRAC") {

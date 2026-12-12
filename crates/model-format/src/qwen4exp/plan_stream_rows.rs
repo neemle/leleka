@@ -1,61 +1,30 @@
 //! Whole-matrix streaming plan: a span of more than 64 rows is admitted only as one complete, known matrix
 //! shape (table of role shapes), plus the byte-span arithmetic; also the scoped routed-MoE source loan for one expert.
 
+use super::compiled_shapes::{self, WholeMatrix};
 use super::{
     BindingError, GlobalRole, LayerRole, ResidentExpertBankSpan, ResolvedTensor, RoutedMoeSourceScope, TensorRole, io,
     plan_row, plan_rows,
 };
+use leleka_model_profile::{Geometry, KERNEL_SETS};
 
-/// (columns, rows, routed) of the one complete matrix a role may stream whole.
-type MatrixShape = (u64, u64, bool);
-
-/// Layer roles that stream as one whole matrix, by shape: (roles, columns, rows, routed per expert).
-const LAYER_MATRIX_SHAPES: &[(&[LayerRole], u64, u64, bool)] = &[
-    (&[LayerRole::FfnGateExperts, LayerRole::FfnUpExperts], 2560, 640, true),
-    (&[LayerRole::FfnDownExperts], 640, 2560, true),
-    (&[LayerRole::FfnGateShared, LayerRole::FfnUpShared], 2560, 640, false),
-    (&[LayerRole::FfnDownShared], 640, 2560, false),
-    (&[LayerRole::AttnQkv], 2560, 10240, false),
-    (&[LayerRole::AttnGate], 2560, 6144, false),
-    (&[LayerRole::SsmConv1d], 4, 10240, false),
-    (&[LayerRole::SsmOut, LayerRole::AttnOutput], 6144, 2560, false),
-    (&[LayerRole::AttnQ], 2560, 12288, false),
-    (&[LayerRole::AttnK, LayerRole::AttnV, LayerRole::IndexerQProj, LayerRole::FfnGateInp], 2560, 512, false),
-    (&[LayerRole::IndexerKProj], 2560, 128, false),
-    (&[LayerRole::HcAttnDown, LayerRole::HcFfnDown], 10240, 320, false),
-    (&[LayerRole::HcAttnUp, LayerRole::HcFfnUp], 320, 10240, false),
-];
-
-/// The shape of the whole matrix a role may stream, if it has one.
-fn matrix_shape(tensor: &ResolvedTensor, role: TensorRole) -> Option<MatrixShape> {
-    match role {
-        TensorRole::Layer { layer, role } => layer_matrix_shape(layer, role, tensor.kind),
-        TensorRole::Global(role) => global_matrix_shape(role),
-    }
-}
-
-fn layer_matrix_shape(layer: u8, role: LayerRole, kind: u32) -> Option<MatrixShape> {
-    let ple = match (layer, role, kind) {
-        (1, LayerRole::PleKey, 30) => Some((2560, 10240, false)),
-        (1, LayerRole::PleValue, 30) => Some((2560, 2560, false)),
-        (1, LayerRole::PleConv1d, 1) => Some((4, 10240, false)),
-        _ => None,
-    };
-    ple.or_else(|| {
-        LAYER_MATRIX_SHAPES
-            .iter()
-            .find(|entry| entry.0.contains(&role))
-            .map(|&(_, columns, rows, routed)| (columns, rows, routed))
+/// The whole matrices the compiled sets have under a role, each with its routed flag.
+fn whole_matrices(tensor: &ResolvedTensor, role: TensorRole) -> impl Iterator<Item = WholeMatrix> {
+    let kind = tensor.kind;
+    KERNEL_SETS.into_iter().filter_map(move |set| match role {
+        TensorRole::Layer { layer, role } => compiled_shapes::layer_matrix(set, layer, role, kind),
+        TensorRole::Global(role) => global_matrix(&set.geometry, role),
     })
 }
 
-fn global_matrix_shape(role: GlobalRole) -> Option<MatrixShape> {
+fn global_matrix(g: &Geometry, role: GlobalRole) -> Option<WholeMatrix> {
+    let (width, rank) = (g.hc_width(), g.hc_low_rank);
     match role {
-        GlobalRole::OutputHcDown => Some((10240, 320, false)),
-        GlobalRole::OutputHcUp => Some((320, 10240, false)),
+        GlobalRole::OutputHcDown => Some(WholeMatrix::dense([width, rank])),
+        GlobalRole::OutputHcUp => Some(WholeMatrix::dense([rank, width])),
         // The complete vocabulary-major head / embedding table: the native head and embedding owners
         // (`generate.cpp` NativeHead / embedding upload) read each as ONE whole-tensor stream.
-        GlobalRole::Output | GlobalRole::TokenEmbedding => Some((2560, 248320, false)),
+        GlobalRole::Output | GlobalRole::TokenEmbedding => Some(WholeMatrix::dense([g.embedding_length, g.vocab_size])),
         _ => None,
     }
 }
@@ -72,10 +41,9 @@ pub(super) fn plan_stream_rows(
     if count <= 64 {
         return plan_rows(tensor, first, count, expert);
     }
-    let (columns, rows, routed) = matrix_shape(tensor, role).ok_or(BindingError::Range("row_count"))?;
-    let expected = [columns, rows, 512];
-    let rank = if routed { 3 } else { 2 };
-    if first != 0 || count != rows || expert.is_some() != routed || tensor.dimensions != expected[..rank] {
+    let admitted = whole_matrices(tensor, role)
+        .any(|m| m.routed == expert.is_some() && m.dimensions == tensor.dimensions && m.dimensions[1] == count);
+    if first != 0 || !admitted {
         return Err(BindingError::Range("row_count"));
     }
     plan_row_span(tensor, first, count, expert)
@@ -141,7 +109,7 @@ impl RoutedMoeSourceScope<'_> {
         if tensor.shard != 0 {
             return Err(BindingError::Geometry("routed_moe_source_shard"));
         }
-        let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
+        let rows = tensor.dimensions.get(1).copied().ok_or(BindingError::Range("row_count"))?;
         let range = plan_stream_rows(tensor, tensor_role, 0, rows, Some(u64::from(self.expert)))?;
         self.source.stream_tensor(tensor.tensor_number, range.0, range.1, consume).map_err(BindingError::Io)
     }
@@ -153,7 +121,7 @@ impl RoutedMoeSourceScope<'_> {
         if tensor.shard != 0 {
             return Err(BindingError::Geometry("routed_moe_source_shard"));
         }
-        let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
+        let rows = tensor.dimensions.get(1).copied().ok_or(BindingError::Range("row_count"))?;
         let range = plan_stream_rows(tensor, tensor_role, 0, rows, Some(u64::from(self.expert)))?;
         if range.1 != bytes.len() as u64 {
             return Err(BindingError::Range("owned_expert_extent"));

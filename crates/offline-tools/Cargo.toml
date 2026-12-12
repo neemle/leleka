@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 leleka-model-format = { path = "../model-format" }
+leleka-model-profile = { path = "../model-profile" }
+leleka-quant-core = { path = "../quant-core" }
 leleka-tokenizer = { path = "../tokenizer" }
 serde_json = "1"
 

@@ -1,9 +1,9 @@
 //! Provisional transport: deliberately no byte accessor, source certificate,
 //! Clone, or model view. Only the genuine model's bank boundary consumes it.
 use super::{
-    BANKS, Bank, BankDescriptor, BindingError, Cell, FUTURE_HEADROOM, LayerRole, PINNED_IDENTITIES, Qwen4ExpArtifact,
-    Rc, ResidentExpertBank, ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor, SOURCE_CAP,
-    TensorIndex, TensorRole, VerifiedGgufFile, checked_descriptor, expert_roles, gguf, memory_available,
+    BANKS, Bank, BankDescriptor, BindingError, CAPTURE_LAYERS, Cell, FUTURE_HEADROOM, LayerRole, PINNED_IDENTITIES,
+    Qwen4ExpArtifact, Rc, ResidentExpertBank, ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor,
+    SOURCE_CAP, TensorIndex, TensorRole, VerifiedGgufFile, checked_descriptor, expert_roles, gguf, memory_available,
     retention_metadata_bytes, size_of, slot,
 };
 use std::{fs::File, path::Path};
@@ -53,6 +53,6 @@ mod capture_admit;
 pub use capture_admit::*;
 mod provisional_expert_source;
 pub use provisional_expert_source::*;
-mod qwen4_exp_artifact;
 mod provisional_expert_source_incremental;
 mod provisional_expert_source_test_hooks;
+mod qwen4_exp_artifact;

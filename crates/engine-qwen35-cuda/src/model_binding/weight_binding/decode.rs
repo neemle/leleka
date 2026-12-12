@@ -2,7 +2,9 @@ use super::{InputBindingError, InputResult};
 use leleka_quant_core as quant;
 
 /// `(kind, elements per block, bytes per block)` of every supported source kind.
-const BLOCKS: [(u32, usize, usize); 13] = [
+/// IQ2_XXS (16), IQ2_XS (17) and IQ1_M (29) are sized here for the routed
+/// experts of Qwen4 but have no scalar decoder: only their scale is admitted (moe_expert/encoded_finite.rs).
+const BLOCKS: [(u32, usize, usize); 16] = [
     (0, 1, 4),
     (1, 1, 2),
     (30, 1, 2),
@@ -10,7 +12,10 @@ const BLOCKS: [(u32, usize, usize); 13] = [
     (12, 256, 144),
     (13, 256, 176),
     (14, 256, 210),
+    (16, 256, 66),
+    (17, 256, 74),
     (18, 256, 98),
+    (29, 256, 56),
     (20, 32, 18),
     (21, 256, 110),
     (22, 256, 82),

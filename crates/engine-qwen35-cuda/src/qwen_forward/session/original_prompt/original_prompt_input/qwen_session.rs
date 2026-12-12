@@ -3,7 +3,7 @@
 //! blocks are exported or imported.
 
 use super::{
-    DenseWeightCache, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalSessionCheckpoint, ParkedBlock,
+    DenseWeightCache, Error, GdnPrior, LayerId, ModelBinding, OriginalSessionCheckpoint, ParkedBlock,
     ParkedLayerSpan, ParkedPoint, ParkedPrefix, ParkedSession, PlePrior, PromptWeights, QwenSession, ResidentQsaLayer,
     ResidentQsaOwners, ResidentQsaPrior, Result, STATE_CAPACITY, SpanExport, TargetStepOrigin,
 };
@@ -13,9 +13,9 @@ type RestoredLayers<'driver> = [Option<ResidentQsaPrior<'driver>>; STATE_CAPACIT
 impl<'driver> QwenSession<'driver> {
     /// Every QSA slot holds a resident witness valid at the session position; every other slot holds none.
     fn check_resident_states(&self, binding: &ModelBinding) -> Result<()> {
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             if self.qsa_layers[slot] {
-                let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+                let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
                 self.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(
                     binding,
                     self,
@@ -34,7 +34,8 @@ impl<'driver> QwenSession<'driver> {
     ) -> Result<OriginalSessionCheckpoint<'driver>> {
         let origin = self.target_origin()?;
         // a checkpoint of lagging recurrent priors would name a state the session does not hold
-        if !self.binding.matches(&binding.identity()) || self.layer_count != 48 || self.state_lag.is_some() {
+        let same_model = self.binding.matches(&binding.identity()) && self.layer_count == binding.layer_count();
+        if !same_model || self.state_lag.is_some() {
             return Err(Error::IdentityMismatch);
         }
         self.check_resident_states(binding)?;
@@ -55,7 +56,7 @@ impl<'driver> QwenSession<'driver> {
         layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
         prior: &OriginalSessionCheckpoint<'driver>,
     ) -> Result<()> {
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
         let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
         saved.validate_for_session(binding, self, layer, prior.origin.next_position())?;
         let actual = layers[slot].as_ref().ok_or(Error::IdentityMismatch)?.current();
@@ -71,7 +72,7 @@ impl<'driver> QwenSession<'driver> {
         layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
         prior: &OriginalSessionCheckpoint<'driver>,
     ) -> Result<()> {
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             if self.qsa_layers[slot] {
                 self.check_restore_slot(binding, slot, layers, prior)?;
             } else if prior.qsa[slot].is_some() || layers[slot].is_some() {
@@ -216,7 +217,7 @@ impl<'driver> QwenSession<'driver> {
     ) -> Result<ParkedSession> {
         let checkpoint = self.original_checkpoint(binding)?;
         let mut tails: [Option<Vec<u8>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             match (&layers[slot], self.qsa_layers[slot]) {
                 (Some(layer), true) => {
                     if self.resident_qsa_states[slot]
@@ -251,7 +252,7 @@ impl<'driver> QwenSession<'driver> {
             return Err(Error::InvalidPosition);
         }
         let mut out: [Option<ParkedLayerSpan>; STATE_CAPACITY] = std::array::from_fn(|_| None);
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             match (&layers[slot], self.qsa_layers[slot]) {
                 (Some(layer), true) => out[slot] = Some(layer.export_span(first, tokens, mode)?),
                 (None, false) => {}
@@ -270,12 +271,12 @@ impl<'driver> QwenSession<'driver> {
         let ParkedPoint { session: parked, blocks } = point;
         self.target_origin()?;
         if !self.binding.matches(&binding.identity())
-            || self.layer_count != 48
+            || self.layer_count != binding.layer_count()
             || parked.position >= u64::from(binding.input_constants().context_length())
         {
             return Err(Error::IdentityMismatch);
         }
-        for slot in 0..48 {
+        for slot in 0..STATE_CAPACITY {
             let wanted = self.qsa_layers[slot];
             if wanted != layers[slot].is_some()
                 || wanted != parked.tails[slot].is_some()

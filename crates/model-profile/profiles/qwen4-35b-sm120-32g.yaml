@@ -1,0 +1,65 @@
+schema: 1
+id: qwen4-35b-sm120-32g
+kernel_set: qwen4-35b
+geometry:
+  trunk_layers: 40
+  mtp_layers: 1
+  full_attention_interval: 4
+  embedding_length: 2048
+  vocab_size: 248320
+  context_length: 1048576
+  attention_heads: 16
+  attention_kv_heads: 2
+  attention_head_dim: 256
+  rope_dimensions: 64
+  indexer_heads: 4
+  indexer_key_length: 128
+  indexer_top_k: 2048
+  indexer_block: 4
+  expert_count: 256
+  experts_used: 8
+  expert_feed_forward: 512
+  shared_feed_forward: 512
+  hc_count: 4
+  hc_low_rank: 256
+  ssm_state_size: 128
+  ssm_group_count: 16
+  ssm_value_heads: 32
+  ssm_conv_kernel: 4
+  ple_row_width: 128
+model:
+  shards:
+    - bytes: 16613949728
+      sha256: 4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6
+      tensors: 911
+    - bytes: 11520258240
+      sha256: 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
+      tensors: 1
+  ngram:
+    head_vocab_sizes: [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189, 10000223, 10000229, 10000247, 10000253, 10000261, 10000271, 10000303, 10000339]
+    layer_multipliers: [23703573157769, 20109073645365, 8052911324071]
+    table_rows: 160003584
+  ngram_table:
+    - form: gguf
+  experts:
+    form: gguf
+  tensor_layout: merged
+# The host selector below is the card class, not a measurement of this model.
+host:
+  gpu_generation: sm120
+  vram_mib_min: 30000
+  vram_mib_max: 1048576
+  ram_gib_min: 100
+# Where the routed experts live: the KV of context_tokens (int8) and the working buffers come first, then as many
+# routed experts as the free VRAM holds (all of them when everything fits); the rest is staged from RAM.
+placement:
+  expert_residency: auto
+  safety_margin_mib: 512
+  warm_rate_mib_s: 1024
+  kv_quant: int8
+  context_tokens: 262144
+# How a decode window is recorded (sm_120 only; paired A/Bs on the 5090 with identical tokens): the GDN mixer, the QSA
+# prelude and the shared expert on side streams, and the hyper-connection reads as the chain kernels.
+decode:
+  side_streams: true
+  chain_gr: true

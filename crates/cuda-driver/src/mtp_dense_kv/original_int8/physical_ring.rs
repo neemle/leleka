@@ -2,8 +2,8 @@
 //! the pool layout and row-range checks, and the Context::mtp_original_int8 entry point; Drop of PhysicalRing.
 
 use super::{
-    Context, DeviceBuffer, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpOriginalInt8, PhysicalRing, Result,
-    SCRATCH_FLOATS, STATUS_WORDS, combine,
+    Context, DeviceBuffer, DraftShape, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpOriginalInt8,
+    PhysicalRing, Result, SCRATCH_FLOATS, STATUS_WORDS, combine,
 };
 
 impl PhysicalRing<'_> {
@@ -143,7 +143,9 @@ pub(super) fn rows_range(first: usize, rows: usize, max_t: usize) -> Result<()> 
     }
     Ok(())
 }
-pub(super) fn layout(t: usize) -> Result<(usize, [usize; 15])> {
+/// The device buffers of the ring. The cache cells (2 K/V heads of 256 values) are the same for every served model;
+/// the quantized input rows, the per-head words and the attention output follow the model's widths.
+pub(super) fn layout(t: usize, shape: &DraftShape) -> Result<(usize, [usize; 15])> {
     if !(1..=8).contains(&t) {
         return Err(Error::InvalidQwenShape);
     }
@@ -156,13 +158,13 @@ pub(super) fn layout(t: usize) -> Result<(usize, [usize; 15])> {
             slots * 64,
             slots * 64,
             65536 * 4,
-            t * 2880,
+            t * (shape.n + shape.n / 32 * 4),
             t * 2048,
             t * 2048,
-            t * 24 * 4,
+            t * shape.heads * 4,
             t * 4 * 4,
             STATUS_WORDS * 4,
-            6144 * 4,
+            shape.attention_width() * 4,
             SCRATCH_FLOATS * 4,
             MTP_ORIGINAL_WINDOW * 4,
             16,
@@ -173,4 +175,46 @@ impl Context<'_> {
     pub fn mtp_original_int8(&self, max_t: usize) -> Result<MtpOriginalInt8<'_>> {
         MtpOriginalInt8::new(self, max_t)
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The buffers the ring had for Flash-Next before they followed the shape.
+    #[test]
+    fn flash_next_ring_buffers_keep_their_literals() {
+        let t = 8;
+        let (slots, sizes) = layout(t, &DraftShape::FLASH_NEXT).unwrap();
+        assert_eq!(slots, (MTP_ORIGINAL_WINDOW + 4 * t + 64).div_ceil(4));
+        assert_eq!(sizes[5], t * 2880);
+        assert_eq!(sizes[8], t * 24 * 4);
+        assert_eq!(sizes[11], 6144 * 4);
+        assert_eq!(sizes[6], t * 2048);
+    }
+
+    /// Qwen4 has 16 query heads of 256 and a 2048-wide stream; its K/V cells are the same 2 by 256.
+    #[test]
+    fn qwen4_ring_buffers_follow_the_model_widths() {
+        let t = 8;
+        let (flash_slots, flash) = layout(t, &DraftShape::FLASH_NEXT).unwrap();
+        let (slots, sizes) = layout(t, &DraftShape::QWEN4_35B).unwrap();
+        assert_eq!(slots, flash_slots);
+        assert_eq!(sizes[5], t * (2048 + 2048 / 32 * 4));
+        assert_eq!(sizes[8], t * 16 * 4);
+        assert_eq!(sizes[11], 4096 * 4);
+        for same in [0, 1, 2, 3, 4, 6, 7, 9, 10, 12, 13, 14] {
+            assert_eq!(sizes[same], flash[same], "buffer {same} does not depend on the model");
+        }
+    }
+
+    /// The chunk scratch keeps its 24-head upper bound, so it holds the partials of both models' heads.
+    #[test]
+    fn the_chunk_scratch_holds_the_heads_of_every_model() {
+        for shape in [DraftShape::FLASH_NEXT, DraftShape::QWEN4_35B] {
+            let (_, sizes) = layout(8, &shape).unwrap();
+            assert!(sizes[12] >= CHUNKS_FOR_TEST * shape.heads * (shape.head_dim + 2) * 4, "{shape:?}");
+        }
+    }
+    const CHUNKS_FOR_TEST: usize = 512;
 }

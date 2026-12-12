@@ -1,10 +1,16 @@
 //! Pins the verifier assembly fallback: a graph out-of-memory names the widest window worth recording, assembly is
 //! retried with narrower windows until one fits, any other failure stops at once, and the PLE image has nine slots.
 
-use super::{
-    Error, PLE_HISTORY_BYTES, PLE_HISTORY_VALUES, ServeFailure, Stage, assemble_with_window_fallback, window_cap_after,
-};
+use super::{Error, ServeFailure, Stage, assemble_with_window_fallback, place_owners, window_cap_after};
 use leleka_cuda_driver::Error as D;
+
+#[test]
+fn owners_are_placed_only_when_one_pair_arrives_per_slot() {
+    // no owners for no slots, and slots without their owners (a model with more layers than owners) are refused
+    assert!(place_owners(&[], Vec::new(), Vec::new()).is_some_and(|owners| owners.iter().all(Option::is_none)));
+    assert!(place_owners(&[3, 7], Vec::new(), Vec::new()).is_none());
+    assert!(place_owners(&[48], Vec::new(), Vec::new()).is_none());
+}
 
 #[test]
 fn a_graph_out_of_memory_names_the_widest_window_worth_recording() {
@@ -115,6 +121,7 @@ fn driver_refusals_keep_their_words_and_a_stable_class() {
 
 #[test]
 fn the_ple_history_image_is_nine_slots_of_the_channel_width() {
-    assert_eq!(PLE_HISTORY_VALUES, 92_160);
-    assert_eq!(PLE_HISTORY_BYTES, 368_640);
+    let bytes = |dims| leleka_cuda_driver::OriginalHcShape::of(dims).unwrap().ple_history_bytes();
+    assert_eq!(bytes(leleka_cuda_driver::FLASH_NEXT.geometry.dims()), 368_640);
+    assert_eq!(bytes(leleka_cuda_driver::QWEN4_35B.geometry.dims()), 9 * 8192 * 4);
 }

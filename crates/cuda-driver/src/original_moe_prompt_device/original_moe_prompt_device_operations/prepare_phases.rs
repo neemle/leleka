@@ -3,7 +3,7 @@
 use super::{
     A, BufferHandle, Command, DeviceBuffer, Error, GdnNativeFormat, GemmOperands, GemmSize, KernelArguments,
     NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer, OriginalPromptRows,
-    Result, S, SCRATCH, ScanTarget, blank, combine, common, dequant_index, gemm, kernel, phase,
+    MoeWidths, Result, RoutePlan, S, ScanTarget, blank, combine, common, dequant_index, gemm, kernel, phase,
 };
 
 pub(super) const MOE_NAMES: [&str; 8] =
@@ -24,23 +24,29 @@ pub(super) struct MoeSpans {
 }
 
 impl MoeSpans {
-    pub(super) fn new(rows: &OriginalPromptRows<'_, '_, '_>, low: bool) -> Result<Self> {
-        let high = common(rows, S::MixedHigh, 5120)?;
-        let half = common(rows, S::MixedHalf, 5120)?;
-        let low = if low { Some(common(rows, S::MixedLow, 5120)?) } else { None };
-        let (logits, ids, w) =
-            (phase(rows, "logits", 512 * 4)?, phase(rows, "ids", 10 * 4)?, phase(rows, "w", 10 * 4)?);
-        let shared = shared_spans(rows)?;
+    pub(super) fn new(rows: &OriginalPromptRows<'_, '_, '_>, (m, low): (MoeWidths, bool)) -> Result<Self> {
+        let high = common(rows, S::MixedHigh, m.n * 2)?;
+        let half = common(rows, S::MixedHalf, m.n * 2)?;
+        let low = if low { Some(common(rows, S::MixedLow, m.n * 2)?) } else { None };
+        let (logits, ids, w) = (
+            phase(rows, "logits", m.experts * 4)?,
+            phase(rows, "ids", m.used * 4)?,
+            phase(rows, "w", m.used * 4)?,
+        );
+        let shared = shared_spans(rows, m)?;
         Ok(Self { high, half, low, logits, ids, w, shared: shared.0, h: shared.1, sg: shared.2 })
     }
 }
 
 /// The shared gate, up and down outputs, the SwiGLU result and the scalar gate span.
-fn shared_spans(rows: &OriginalPromptRows<'_, '_, '_>) -> Result<([BufferHandle; 3], BufferHandle, BufferHandle)> {
-    let gate = phase(rows, "sgate", 640 * 4)?;
-    let up = phase(rows, "sup", 640 * 4)?;
-    let h = phase(rows, "sh_h", 640 * 2)?;
-    let down = phase(rows, "shared", 2560 * 4)?;
+fn shared_spans(
+    rows: &OriginalPromptRows<'_, '_, '_>,
+    m: MoeWidths,
+) -> Result<([BufferHandle; 3], BufferHandle, BufferHandle)> {
+    let gate = phase(rows, "sgate", m.shared_ff * 4)?;
+    let up = phase(rows, "sup", m.shared_ff * 4)?;
+    let h = phase(rows, "sh_h", m.shared_ff * 2)?;
+    let down = phase(rows, "shared", m.n * 4)?;
     Ok(([gate, up, down], h, phase(rows, "sg", 4)?))
 }
 
@@ -75,16 +81,6 @@ pub(super) struct MoeWeights {
     native: Vec<BufferHandle>,
 }
 
-/// The host plan of one routed layer: experts in use, their row counts and the row/slot maps.
-pub(super) struct RoutePlan {
-    pub(super) order: Vec<u32>,
-    pub(super) counts: Vec<u32>,
-    pub(super) source_rows: Vec<u32>,
-    pub(super) slot_map: Vec<i32>,
-}
-
-const DIMS: [(usize, usize); 3] = [(640, 2560), (640, 2560), (2560, 640)];
-
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     /// The spans, then the weights, of one prepare.
     pub(super) fn moe_inputs(
@@ -94,7 +90,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         weights: [&DeviceBuffer<'_>; 5],
         (formats, low): ([GdnNativeFormat; 3], bool),
     ) -> Result<(MoeSpans, MoeWeights)> {
-        let sp = MoeSpans::new(rows, low)?;
+        let sp = MoeSpans::new(rows, (self.widths, low))?;
         Ok((sp, self.moe_weights(rows, workspace, weights, formats)?))
     }
 
@@ -105,11 +101,12 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         weights: [&DeviceBuffer<'_>; 5],
         formats: [GdnNativeFormat; 3],
     ) -> Result<MoeWeights> {
-        let router = self.weight(rows, workspace, weights[0], 512 * 2560 * 2)?;
-        let scalar = self.weight(rows, workspace, weights[1], 2560 * 2)?;
+        let m = self.widths;
+        let router = self.weight(rows, workspace, weights[0], m.experts * m.n * 2)?;
+        let scalar = self.weight(rows, workspace, weights[1], m.n * 2)?;
         let mut native = Vec::new();
         native.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
-        for (index, (n, k)) in DIMS.iter().copied().enumerate() {
+        for (index, (n, k)) in m.shared_matrices().into_iter().enumerate() {
             native.push(self.weight(rows, workspace, weights[index + 2], formats[index].matrix_bytes(n, k)?)?);
         }
         Ok(MoeWeights { router, scalar, native })
@@ -122,22 +119,25 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         formats: [GdnNativeFormat; 3],
         t: usize,
     ) -> Result<Vec<Command>> {
-        let scratch = self.handle(&self.scratch, SCRATCH)?;
+        let scratch = self.handle(&self.scratch, self.widths.scratch_bytes())?;
         let mut commands = Vec::new();
         commands.try_reserve_exact(32).map_err(|_| Error::HostAllocation)?;
         self.push_route(&mut commands, (sp, mw), t)?;
         for index in 0..3 {
             self.push_shared(&mut commands, (sp, mw), SharedStage { index, format: formats[index], scratch }, t)?;
         }
-        push_mixed_gemm(&mut commands, sp, mw.scalar, (sp.sg, GemmSize { tokens: t, outputs: 1, depth: 2560 }))?;
+        let scalar = GemmSize { tokens: t, outputs: 1, depth: self.widths.n };
+        push_mixed_gemm(&mut commands, sp, mw.scalar, (sp.sg, scalar))?;
         self.scan(&mut commands, ScanTarget::float32(sp.sg, t), 7)?;
         Ok(commands)
     }
 
     fn push_route(&self, commands: &mut Vec<Command>, (sp, mw): (&MoeSpans, &MoeWeights), t: usize) -> Result<()> {
-        self.scan(commands, ScanTarget::float16(sp.half, t * 2560), 0)?;
-        push_mixed_gemm(commands, sp, mw.router, (sp.logits, GemmSize { tokens: t, outputs: 512, depth: 2560 }))?;
-        self.scan(commands, ScanTarget::float32(sp.logits, t * 512), 1)?;
+        let m = self.widths;
+        self.scan(commands, ScanTarget::float16(sp.half, t * m.n), 0)?;
+        let router = GemmSize { tokens: t, outputs: m.experts, depth: m.n };
+        push_mixed_gemm(commands, sp, mw.router, (sp.logits, router))?;
+        self.scan(commands, ScanTarget::float32(sp.logits, t * m.experts), 1)?;
         // route_kernel<16>: one warp/token, eight token rows per256-thread CTA.
         commands.push(Command::Kernel {
             dequant: false,
@@ -150,7 +150,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
                 A::I64(t as i64),
             ]),
         });
-        self.scan(commands, ScanTarget::float32(sp.w, t * 10), 2)
+        self.scan(commands, ScanTarget::float32(sp.w, t * m.used), 2)
     }
 
     /// Shared expert stage `index` (gate, up, down): dequantize the weight, multiply, guard; SwiGLU after up.
@@ -162,7 +162,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         t: usize,
     ) -> Result<()> {
         let SharedStage { index, format, scratch } = stage;
-        let (n, k) = DIMS[index];
+        let (n, k) = self.widths.shared_matrices()[index];
         let destination = sp.shared[index];
         let dequant = vec![
             A::Address(mw.native[index]),
@@ -178,15 +178,16 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         self.scan(commands, ScanTarget::float32(destination, t * n), [3, 4, 6][index])?;
         if index == 1 {
             let swiglu = vec![A::Address(sp.shared[0]), A::Address(sp.shared[1]), A::Address(sp.h), A::I64(t as i64)];
-            kernel(commands, false, 5, t * 640, swiglu)?;
-            self.scan(commands, ScanTarget::float16(sp.h, t * 640), 5)?;
+            let ff = self.widths.shared_ff;
+            kernel(commands, false, 5, t * ff, swiglu)?;
+            self.scan(commands, ScanTarget::float16(sp.h, t * ff), 5)?;
         }
         Ok(())
     }
 
     /// Copies the routed ids back; an uncertain drain leaks the buffer.
     pub(super) fn read_route_ids(&mut self, ids: BufferHandle, t: usize) -> Result<Vec<u8>> {
-        let mut raw = blank(t * 10 * 4)?;
+        let mut raw = blank(self.widths.route_bytes(t))?;
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(ids, &mut raw);
         let wait = self.context.driver.api.synchronize();
@@ -200,66 +201,6 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         combine(combine(copy, wait), pop)?;
         Ok(raw)
     }
-}
-
-/// Validates the routed ids (in range, no repeat per row) and builds the per-expert layout of the rows.
-pub(super) fn route_plan(raw: &[u8], t: usize) -> Result<RoutePlan> {
-    let counts = count_routes(raw)?;
-    let (source_rows, slot_map) = place_routes(raw, &counts, t)?;
-    let mut order = Vec::new();
-    let mut actual_counts = Vec::new();
-    order.try_reserve_exact(512).map_err(|_| Error::HostAllocation)?;
-    actual_counts.try_reserve_exact(512).map_err(|_| Error::HostAllocation)?;
-    for (id, count) in counts.iter().copied().enumerate() {
-        if count > 0 {
-            order.push(id as u32);
-            actual_counts.push(count);
-        }
-    }
-    Ok(RoutePlan { order, counts: actual_counts, source_rows, slot_map })
-}
-
-fn count_routes(raw: &[u8]) -> Result<[u32; 512]> {
-    let mut counts = [0u32; 512];
-    for row in raw.chunks_exact(40) {
-        let mut seen = [0u64; 8];
-        for word in row.as_chunks::<4>().0 {
-            let id = i32::from_le_bytes(*word);
-            if !(0..512).contains(&id) {
-                return Err(Error::InvalidDriverValue("Original routed ID"));
-            }
-            let id = id as usize;
-            let bit = 1u64 << (id % 64);
-            if seen[id / 64] & bit != 0 {
-                return Err(Error::InvalidDriverValue("Original duplicate routed ID"));
-            }
-            seen[id / 64] |= bit;
-            counts[id] += 1;
-        }
-    }
-    Ok(counts)
-}
-
-/// Row `p` of the expert-major order is the source row of the `p`-th (expert, row) pair; `slot_map` inverts it.
-fn place_routes(raw: &[u8], counts: &[u32; 512], t: usize) -> Result<(Vec<u32>, Vec<i32>)> {
-    let mut offsets = [0usize; 513];
-    for expert in 0..512 {
-        offsets[expert + 1] = offsets[expert] + counts[expert] as usize;
-    }
-    let mut cursor = offsets;
-    let mut source_rows = Vec::new();
-    source_rows.try_reserve_exact(t * 10).map_err(|_| Error::HostAllocation)?;
-    source_rows.resize(t * 10, 0);
-    let mut slot_map = Vec::new();
-    slot_map.try_reserve_exact(t * 10).map_err(|_| Error::HostAllocation)?;
-    for (i, word) in raw.as_chunks::<4>().0.iter().enumerate() {
-        let id = i32::from_le_bytes(*word) as usize;
-        let p = cursor[id];
-        cursor[id] += 1;
-        slot_map.push(p as i32);
-        source_rows[p] = (i / 10) as u32;
-    }
-    Ok((source_rows, slot_map))
 }
 
 impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'loan, 'ctx> {

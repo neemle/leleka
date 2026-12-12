@@ -2,8 +2,8 @@
 //! uploading routes (host or device), validating expert counts, and quantizing the Mixed rows into indexed Q8.
 
 use super::{
-    BOUNDS, Error, GroupArena, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots, ROW_IDS,
-    Result, X, XQ, bytes, combine, ffi,
+    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer,
+    QuantizeSlots, ROW_IDS, Result, X, XQ, bytes, combine, ffi,
 };
 
 impl<'ctx> MmqWorkspace<'ctx> {
@@ -69,7 +69,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
             formats: None,
             completed: false,
         };
-        layer.quantize(QuantizeSlots { input: X, packed: XQ, ids: Some(ROW_IDS) }, total, 2560)?;
+        let hidden = GroupWidths::active().hidden();
+        layer.quantize(QuantizeSlots { input: X, packed: XQ, ids: Some(ROW_IDS) }, total, hidden)?;
         Ok(layer)
     }
 
@@ -77,7 +78,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
     fn check_host_route(&self, values: &[f32], tokens: u32, counts: &[u32]) -> Result<()> {
         self.check()?;
         let bank = self.original_group.as_ref().ok_or(Error::UnsupportedProjection)?;
-        if bank.arena_only || tokens == 0 || tokens > bank.capacity || values.len() != tokens as usize * 2560 {
+        let hidden = GroupWidths::active().hidden() as usize;
+        if bank.arena_only || tokens == 0 || tokens > bank.capacity || values.len() != tokens as usize * hidden {
             return Err(Error::InvalidProjectionShape);
         }
         check_route_counts(counts, tokens)?;
@@ -205,14 +207,15 @@ fn quantize_arena_mixed<'lease, 'ctx>(
     read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
 ) -> Result<()> {
     let (input, extent) = read.lease().common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed)?;
-    let amount = read.rows().checked_mul(10240).ok_or(Error::InvalidProjectionShape)?;
+    let amount = read.rows().checked_mul(GroupWidths::active().hidden_bytes(1)).ok_or(Error::InvalidProjectionShape)?;
     let input = input.checked_subspan(extent, 0, amount)?;
     layer.quantize_device_mixed(input)
 }
 
-/// 1..=512 experts, each with 1..=tokens columns.
+/// 1..=the most experts a model has, each with 1..=tokens columns.
 fn check_route_counts(counts: &[u32], tokens: u32) -> Result<()> {
-    if counts.is_empty() || counts.len() > 512 || counts.iter().any(|n| *n == 0 || *n > tokens) {
+    let most = leleka_model_profile::MAX_EXPERTS as usize;
+    if counts.is_empty() || counts.len() > most || counts.iter().any(|n| *n == 0 || *n > tokens) {
         return Err(Error::InvalidProjectionShape);
     }
     Ok(())
@@ -221,7 +224,7 @@ fn check_route_counts(counts: &[u32], tokens: u32) -> Result<()> {
 /// Total columns: ten per token, and as many sorted source rows, all below `tokens`.
 fn route_total(counts: &[u32], sorted_source_rows: &[u32], tokens: u32) -> Result<u32> {
     let total = counts.iter().try_fold(0u32, |a, b| a.checked_add(*b).ok_or(Error::InvalidProjectionShape))?;
-    if total != tokens.checked_mul(10).ok_or(Error::InvalidProjectionShape)?
+    if total != tokens.checked_mul(GroupWidths::active().used()).ok_or(Error::InvalidProjectionShape)?
         || sorted_source_rows.len() != total as usize
         || sorted_source_rows.iter().any(|r| *r >= tokens)
     {
@@ -247,7 +250,7 @@ fn check_route_uses(counts: &[u32], sorted_source_rows: &[u32], tokens: u32) -> 
         }
         at += *count as usize;
     }
-    if uses.iter().any(|n| *n != 10) {
+    if uses.iter().any(|n| u32::from(*n) != GroupWidths::active().used()) {
         return Err(Error::InvalidProjectionShape);
     }
     Ok(())

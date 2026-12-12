@@ -3,10 +3,11 @@
 //! checks.
 
 use super::{
-    Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
+    Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
     PrefixState, QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId,
     TokenLayer, VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
 };
+use leleka_cuda_driver::Dims;
 
 /// The device lease and the verification workspace a replay runs on.
 type ReplayInputs<'ctx> = (
@@ -39,11 +40,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         host_remaining: usize,
     ) -> Result<()> {
         session.target_origin()?;
-        if !session.binding.matches(&binding.identity()) || session.layer_count != 48 {
+        if !session.binding.matches(&binding.identity()) || session.layer_count != binding.layer_count() {
             return Err(Error::IdentityMismatch);
         }
         let end = session.next_position.checked_add(tokens as u64).ok_or(Error::Overflow)?;
-        let total = verification_total_charge(tokens, end, binding.input_constants().bound_cells())?;
+        let cells = binding.input_constants().bound_cells();
+        let total = verification_total_charge(binding.dims(), tokens, end, cells)?;
         if end >= u64::from(binding.input_constants().context_length()) {
             return Err(Error::InvalidPosition);
         }
@@ -61,7 +63,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<Self> {
         Self::preflight_mtp_verification(session, binding, tokens.len(), host_remaining)?;
         let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
-        let extra = verification_extra_charge(tokens.len(), end, binding.input_constants().bound_cells())?;
+        let cells = binding.input_constants().bound_cells();
+        let extra = verification_extra_charge(binding.dims(), tokens.len(), end, cells)?;
         let available = host_remaining.min(HOST_LIMIT).checked_sub(extra).ok_or(Error::InputAllocation)?;
         // Both charges are admitted before rows, pointer journals or numeric
         // producers allocate. This preserves the old admission and VRAM cap.
@@ -82,8 +85,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The host charge of the rows plus the device-GDN metadata must fit what remains of the verification cap.
     fn admit_verification_charge(&self, metadata: usize, host_remaining: usize) -> Result<()> {
         let serving_cells = self.session.binding.bound_cells();
-        let charged = host_charge_bounded(self.rows.len(), self.end, 256, serving_cells)?
-            .checked_add(verification_extra_charge(self.rows.len(), self.end, serving_cells)?)
+        let dims = self.session.binding.dims();
+        let charged = host_charge_bounded(dims, self.rows.len(), self.end, (256, serving_cells))?
+            .checked_add(verification_extra_charge(dims, self.rows.len(), self.end, serving_cells)?)
             .and_then(|n| n.checked_add(metadata))
             .ok_or(Error::Overflow)?;
         if charged > host_remaining.min(HOST_LIMIT) {
@@ -201,7 +205,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::Unsupported(Stage::Executor));
         }
         self.origin.validate(self.session)?;
-        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let layer = LayerId::new(slot as u64, self.session.binding.layer_dimension())?;
         let proofs = self.slot_proofs(slot, layer, lease, count)?;
         let prior =
             workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.replay(lease, &proofs, cancelled)?;
@@ -381,7 +385,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
 }
 
 /// The host charge of `tokens` rows ending at `end` plus the verification extra charge.
-fn verification_total_charge(tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
-    let extra = verification_extra_charge(tokens, end, serving_cells)?;
-    host_charge_bounded(tokens, end, 256, serving_cells)?.checked_add(extra).ok_or(Error::Overflow)
+fn verification_total_charge(dims: Dims, tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
+    let extra = verification_extra_charge(dims, tokens, end, serving_cells)?;
+    host_charge_bounded(dims, tokens, end, (256, serving_cells))?.checked_add(extra).ok_or(Error::Overflow)
 }

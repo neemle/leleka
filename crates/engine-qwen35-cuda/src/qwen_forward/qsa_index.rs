@@ -249,6 +249,12 @@ mod native_state;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) mod prompt_device;
 
+// The driver kinds of the retained QSA matrices and the shapes they must have.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod native_kind;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use native_kind::{check_role_shapes, native_input, native_out};
+
 mod context;
 use context::device_peak;
 mod index_kernels;

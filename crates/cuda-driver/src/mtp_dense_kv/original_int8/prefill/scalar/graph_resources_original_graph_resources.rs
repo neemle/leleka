@@ -2,7 +2,8 @@
 //! the Scratch layout of per-token buffer sizes and offsets, and the Context entry point original_mtp_scalar_prefill.
 
 use super::{
-    Context, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch, aligned, checked,
+    Context, DraftShape, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch,
+    aligned, checked, physical_layout::POS_ROW_BYTES,
 };
 
 impl crate::original_gpu_schedule::resources::Sealed for GraphResources<'_> {}
@@ -23,28 +24,11 @@ impl OriginalGraphResources for GraphResources<'_> {
     }
 }
 impl Scratch {
-    pub(super) fn new(t: usize) -> Result<Self> {
+    pub(super) fn new(t: usize, shape: &DraftShape) -> Result<Self> {
         if !(1..=8).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
-        let sizes = [
-            t * 40960,
-            t * 40960,
-            t * 10240,
-            t * 10240,
-            t * 10240,
-            t * 40960,
-            t * 40960,
-            t * 40960,
-            t * 1280,
-            t * 16,
-            t * 16,
-            t * 10240,
-            t * 4,
-            t * 16,
-            t * 96,
-            8 * 80 * 36,
-        ];
+        let sizes = Self::role_sizes(t, shape);
         let mut offsets = [0; 16];
         let mut bytes = 0usize;
         for (i, n) in sizes.into_iter().enumerate() {
@@ -52,6 +36,29 @@ impl Scratch {
             bytes = bytes.checked_add(aligned(n)?).ok_or(Error::InvalidSize)?;
         }
         Ok(Self { sizes, offsets, bytes })
+    }
+    /// The sixteen scratch roles of `t` rows, in bytes.
+    fn role_sizes(t: usize, shape: &DraftShape) -> [usize; 16] {
+        let (n, hw) = (shape.n, shape.hc_width());
+        let (hc, lr) = (shape.hc, shape.hc_lr);
+        [
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * n,
+            t * 4 * n,
+            t * 4 * n,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * lr,
+            t * 4 * hc,
+            t * 4 * hc,
+            t * 4 * n,
+            t * 4,
+            t * 4 * hc,
+            t * POS_ROW_BYTES,
+            8 * (n / 32) * 36,
+        ]
     }
 }
 impl<'ctx> Context<'ctx> {

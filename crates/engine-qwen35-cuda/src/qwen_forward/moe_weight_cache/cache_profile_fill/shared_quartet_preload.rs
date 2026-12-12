@@ -74,7 +74,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         shared: &cache_profile::SharedPermanentPool,
     ) -> Result<(usize, u64)> {
         self.validate(binding, self.context)?;
-        crate::qwen_forward::shared_expert_workspace::validate_descriptors(keys)?;
+        crate::qwen_forward::shared_expert_workspace::validate_descriptors(keys, binding.dims())?;
         if keys.iter().any(|key| !shared.contains(*key) || self.main.contains_key(key)) {
             return Err(Error::IdentityMismatch);
         }

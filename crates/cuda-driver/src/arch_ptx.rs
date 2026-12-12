@@ -1,10 +1,9 @@
 //! Per-architecture module images.
 //!
 //! Every PTX asset of this crate is sealed for sm_120 and every pin, length and digest check in the asset
-//! admission code is made on those bytes, unchanged. Without the cargo feature `sm86` this module is the identity
-//! and the build is exactly the sm_120 one.
+//! admission code is made on those bytes, unchanged. A cc 12.x device loads exactly those images.
 //!
-//! With `sm86`, the one place that hands an image to `cuModuleLoadData` (`image`, called at every load site) swaps a
+//! The one place that hands an image to `cuModuleLoadData` (`image`, called at every load site) swaps a
 //! sealed sm_120 image for its sm_86 companion when the current device is 8.6 <= cc < 12.0. The companion is found by
 //! the SHA-256 of the sealed sm_120 body (`sm86_table`, generated and verified by scripts/gpu-bringup/sm86_assets.py)
 //! and is itself admitted only through `sealed_ptx::pinned` (exact length, one terminal NUL, digest). An image with no
@@ -13,7 +12,53 @@
 
 static STREAM_K_AVOIDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(all(feature = "sm86", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+static ACTIVE_KERNEL_SET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Module loads and kernel switches follow the kernel set of the newest context of the process.
+pub(crate) fn select_kernel_set(set: &KernelSet) {
+    let at = KERNEL_SETS.iter().position(|known| known.id == set.id).unwrap_or(0);
+    ACTIVE_KERNEL_SET.store(at, std::sync::atomic::Ordering::Release);
+}
+
+pub(crate) fn active_kernel_set() -> &'static KernelSet {
+    #[cfg(test)]
+    if let Some(set) = THREAD_KERNEL_SET.with(std::cell::Cell::get) {
+        return set;
+    }
+    KERNEL_SETS[ACTIVE_KERNEL_SET.load(std::sync::atomic::Ordering::Acquire)]
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The kernel set one test thread plans under, so tests of two sets run side by side in one process.
+    static THREAD_KERNEL_SET: std::cell::Cell<Option<&'static KernelSet>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the device current on this thread is a compute capability 12.x one (the sm_120 switches apply). The first
+/// answer from a current context is kept for the process (one serving device); with no current context: `false`.
+pub(crate) fn current_device_is_12x() -> bool {
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(&known) = KNOWN.get() {
+        return known;
+    }
+    match imp::current_cc() {
+        Some((major, _)) => *KNOWN.get_or_init(|| major >= 12),
+        None => false,
+    }
+}
+
+/// Run `body` with `set` as this thread's kernel set.
+#[cfg(test)]
+pub(crate) fn with_thread_kernel_set<R>(set: &'static KernelSet, body: impl FnOnce() -> R) -> R {
+    let before = THREAD_KERNEL_SET.with(|cell| cell.replace(Some(set)));
+    let result = body();
+    THREAD_KERNEL_SET.with(|cell| cell.set(before));
+    result
+}
+
+use leleka_model_profile::{KERNEL_SETS, KernelSet};
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod imp {
     use std::ffi::{c_int, c_void};
 
@@ -64,14 +109,14 @@ mod imp {
     }
 }
 
-#[cfg(all(feature = "sm86", not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 mod imp {
     pub(super) fn current_cc() -> Option<(i32, i32)> {
         None
     }
 }
 
-#[cfg(all(test, feature = "sm86"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::sm86_table::COMPANIONS;
@@ -171,6 +216,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "sm86"), ignore = "mtp_original_check_batch.ptx has no sm_86 companion yet")]
     fn every_sealed_sm120_file_has_a_companion_or_a_documented_reason() {
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(src().join("ptx-sm86/MANIFEST.json")).unwrap()).unwrap();
@@ -230,21 +276,17 @@ mod tests {
 }
 
 mod stream_k_off;
+pub(crate) use stream_k_off::added_image;
 pub(crate) use stream_k_off::cc_major_ok;
 pub(crate) use stream_k_off::chunk_drain;
-#[cfg(all(test, feature = "sm86"))]
+#[cfg(test)]
 pub(crate) use stream_k_off::companion_cc;
-#[cfg(all(test, feature = "sm86"))]
+#[cfg(test)]
 pub(crate) use stream_k_off::companion_for;
 pub(crate) use stream_k_off::forced_sms;
-#[cfg(not(feature = "sm86"))]
-pub(crate) use stream_k_off::image;
-#[cfg(feature = "sm86")]
 pub(crate) use stream_k_off::image;
 pub(crate) use stream_k_off::latch_stream_k_policy;
-#[cfg(feature = "sm86")]
 pub(crate) use stream_k_off::loadable;
 pub(crate) use stream_k_off::mmq_cc_ok;
-#[cfg(feature = "sm86")]
 pub(crate) use stream_k_off::native_sm120;
 pub(crate) use stream_k_off::stream_k_off;

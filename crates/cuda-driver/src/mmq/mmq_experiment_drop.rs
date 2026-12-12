@@ -40,6 +40,13 @@ impl<'ctx> MmqWeights<'ctx> {
             MmqFormat::Iq3SGateUp => (RoutedFormat::IQ3_S, 640, 2560),
             MmqFormat::Iq4XsGateUp => (RoutedFormat::IQ4_XS, 640, 2560),
             MmqFormat::Iq4NlGateUp => (RoutedFormat::IQ4_NL, 640, 2560),
+            // Only the grouped prompt path takes these; it builds no `MmqWeights`, so no owner has one of them.
+            MmqFormat::Iq2XxsGateUp
+            | MmqFormat::Iq2XsGateUp
+            | MmqFormat::Iq3XxsDown
+            | MmqFormat::Iq3SDown
+            | MmqFormat::Iq2SDown
+            | MmqFormat::Iq1MGateUp => unreachable!("a grouped-path format has no native dual owner"),
         };
         ProjectionSpec { kind: ProjectionKind::Routed(format), rows, columns }
     }

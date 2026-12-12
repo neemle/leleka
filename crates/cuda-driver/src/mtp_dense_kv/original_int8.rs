@@ -4,7 +4,7 @@
 #[allow(unsafe_code)]
 mod abi;
 mod ring_state;
-use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
+use crate::{Context, DeviceBuffer, DraftShape, Error, NativeBatchWorkspace, Result, combine};
 use abi::{Arg, Arguments, LaunchDims, MappedOwner, Module};
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},

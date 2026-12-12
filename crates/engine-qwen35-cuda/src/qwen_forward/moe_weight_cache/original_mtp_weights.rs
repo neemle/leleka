@@ -5,7 +5,9 @@ use super::{
     BindingIdentity, Cell, Context, Dense, DeviceBuffer, Error, ModelBinding, MoeWeightCache, MtpKind, MtpRole, Rc,
     Result, binding_error, driver_error,
 };
-use crate::model_binding::weight_binding::{pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
+use crate::model_binding::weight_binding::{rt_dense_name, rt_dense_roles, rt_dense_shape};
+#[cfg(test)]
+use leleka_cuda_driver::DraftShape;
 #[derive(Clone)]
 struct RetainedDense<'ctx> {
     role: MtpRole,
@@ -68,22 +70,22 @@ pub(in crate::qwen_forward) struct MtpDenseShare {
 /// The attention hyper-connection is the prefix's. Several of these have equal
 /// byte extents (gate/up/down, the two hyper-connections), so the driver's
 /// extent and alias checks cannot catch a permutation: the order is pinned here.
-const FULL_FORWARD_ROLES: [(MtpRole, (MtpKind, usize, usize)); 15] = [
-    (MtpRole::QueryProjection, (MtpKind::Q8_0, 12288, 2560)),
-    (MtpRole::QueryNorm, (MtpKind::F32, 1, 256)),
-    (MtpRole::AttentionOutput, (MtpKind::Q8_0, 2560, 6144)),
-    (MtpRole::FfnNorm, (MtpKind::F32, 1, 10240)),
-    (MtpRole::FfnDown, (MtpKind::Bf16, 320, 10240)),
-    (MtpRole::FfnUp, (MtpKind::Bf16, 10240, 320)),
-    (MtpRole::FfnInject, (MtpKind::Bf16, 4, 10240)),
-    (MtpRole::Router, (MtpKind::Bf16, 512, 2560)),
-    (MtpRole::SharedGate, (MtpKind::Q8_0, 640, 2560)),
-    (MtpRole::SharedUp, (MtpKind::Q8_0, 640, 2560)),
-    (MtpRole::SharedDown, (MtpKind::Q8_0, 2560, 640)),
-    (MtpRole::SharedScalar, (MtpKind::Bf16, 1, 2560)),
-    (MtpRole::FinalNorm, (MtpKind::F32, 1, 10240)),
-    (MtpRole::FinalDown, (MtpKind::Bf16, 320, 10240)),
-    (MtpRole::FinalUp, (MtpKind::Bf16, 10240, 320)),
+const FULL_FORWARD_ROLES: [MtpRole; 15] = [
+    MtpRole::QueryProjection,
+    MtpRole::QueryNorm,
+    MtpRole::AttentionOutput,
+    MtpRole::FfnNorm,
+    MtpRole::FfnDown,
+    MtpRole::FfnUp,
+    MtpRole::FfnInject,
+    MtpRole::Router,
+    MtpRole::SharedGate,
+    MtpRole::SharedUp,
+    MtpRole::SharedDown,
+    MtpRole::SharedScalar,
+    MtpRole::FinalNorm,
+    MtpRole::FinalDown,
+    MtpRole::FinalUp,
 ];
 
 #[cfg(test)]
@@ -102,7 +104,7 @@ mod rt_contract_tests {
     /// mtp.cpp record_forward(full) tensor names, in the driver's role order.
     #[test]
     fn full_forward_role_order_matches_mtp_cpp_tensor_names() {
-        let names: Vec<&str> = FULL_FORWARD_ROLES.iter().map(|(role, _)| rt_dense_name(*role).unwrap()).collect();
+        let names: Vec<&str> = FULL_FORWARD_ROLES.iter().map(|role| rt_dense_name(*role).unwrap()).collect();
         assert_eq!(
             names,
             [
@@ -123,9 +125,21 @@ mod rt_contract_tests {
                 "hyper_connection_mixer.input_mix_weight_up.weight",
             ]
         );
-        for (role, expected) in FULL_FORWARD_ROLES {
-            assert_eq!(rt_dense_shape(role), Some(expected));
-        }
+    }
+
+    /// The driver sizes its full-forward retention from the same shape; these are the Flash-Next extents it had before.
+    #[test]
+    fn flash_next_full_forward_shapes_are_the_pinned_extents() {
+        let shapes = FULL_FORWARD_ROLES.map(|role| rt_dense_shape(DraftShape::FLASH_NEXT, role).unwrap());
+        let (q8, f32, bf16) = (MtpKind::Q8_0, MtpKind::F32, MtpKind::Bf16);
+        let attention = [(q8, 12288, 2560), (f32, 1, 256), (q8, 2560, 6144)];
+        let hyper = [(f32, 1, 10240), (bf16, 320, 10240), (bf16, 10240, 320)];
+        let experts = [(bf16, 512, 2560), (q8, 640, 2560), (q8, 640, 2560), (q8, 2560, 640), (bf16, 1, 2560)];
+        assert_eq!(shapes[..3], attention);
+        assert_eq!(shapes[3..6], hyper);
+        assert_eq!(shapes[6], (bf16, 4, 10240));
+        assert_eq!(shapes[7..12], experts);
+        assert_eq!(shapes[12..], hyper);
     }
 
     #[test]
@@ -135,14 +149,15 @@ mod rt_contract_tests {
         let mut names = Vec::new();
         for role in roles {
             let name = rt_dense_name(role).unwrap();
-            let (kind, rows, columns) = rt_dense_shape(role).unwrap();
-            assert!(rt_kind(kind).is_ok() && rows > 0 && columns > 0, "{name}");
+            for shape in [DraftShape::FLASH_NEXT, DraftShape::QWEN4_35B] {
+                let (kind, rows, columns) = rt_dense_shape(shape, role).unwrap();
+                assert!(rt_kind(kind).is_ok() && rows > 0 && columns > 0, "{name}");
+            }
             names.push(name);
         }
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 26);
-        assert_eq!(pinned_dense_bytes(), 116_099_072);
     }
 }
 

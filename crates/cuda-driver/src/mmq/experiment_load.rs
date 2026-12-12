@@ -51,7 +51,7 @@ impl<'ctx> MmqExperiment<'ctx> {
         let mut l = format.layout(1)?;
         l.tile = tile;
         let j = tile.width();
-        let stride = if format == MmqFormat::Iq2SGateUp { 84 } else { 76 };
+        let stride = format.tile_stride();
         l.shared = 128 * stride * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024;
         api.mmq_shared(f, l.shared)?;
         let fixup =

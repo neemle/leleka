@@ -1,6 +1,10 @@
 //! Stream-all execution on OriginalMmqLayer: enqueues the per-group zeroing, gate/up, SwiGLU, hidden quantize and
 //! down launches with finite scans, then drains the stream and arbitrates the four status words per group.
 
+use leleka_model_profile::MAX_EXPERTS;
+
+use crate::mmq::resident::original_group::GroupWidths;
+
 use super::{
     Command, D, Error, GU, H, HQ, MmqFormat, OriginalGpuStream, OriginalGroupBank, OriginalMmqLayer,
     OriginalStreamAllLayer, Producer, ProjectSlots, ProjectSpec, Result, Transport, WD, WG, XQ, combine, ffi, layout,
@@ -18,12 +22,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         self.enqueue_zeroes(transport, stream, group, (gu, down))?;
-        self.enqueue_global_project(
-            transport,
-            stream,
-            ProjectSpec { format: formats[0], down: false, width: self.width(formats[0])? },
-            ProjectSlots { weights: WG, packed: XQ, out: GU },
-        )?;
+        self.enqueue_global_gate_up(transport, stream, formats[0])?;
         let h = self.enqueue_hidden_checks(transport, stream, (group, nr))?;
         self.enqueue_quantize_phase(transport, stream, (group, nr), h)?;
         self.enqueue_global_project(
@@ -33,6 +32,19 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ProjectSlots { weights: WD, packed: HQ, out: D },
         )?;
         self.enqueue_down_finite(transport, stream, (group, nr))
+    }
+    /// The Gate/Up projection of the staged group: the IQ1_M dot, or the grouped MMQ of the other formats.
+    fn enqueue_global_gate_up(
+        &self,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        format: MmqFormat,
+    ) -> Result<()> {
+        if format == MmqFormat::Iq1MGateUp {
+            return transport.enqueue(self.iq1m_gate_up_command()?, stream);
+        }
+        let spec = ProjectSpec { format, down: false, width: self.width(format)? };
+        self.enqueue_global_project(transport, stream, spec, ProjectSlots { weights: WG, packed: XQ, out: GU })
     }
     /// Zero the four group flags and the gate/up and down weight slots.
     fn enqueue_zeroes(
@@ -66,17 +78,19 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         (group, nr): (usize, u32),
     ) -> Result<ffi::BufferHandle> {
         let b = self.bank()?;
-        let gu_source = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
+        let w = GroupWidths::active();
+        let (start, count) = (self.bounds[self.next] as usize, nr as usize);
+        let gu_source = self.handle(GU, w.gate_up_bytes(start), w.gate_up_bytes(count), 4)?;
         let gu_flag = transport.flag(group, 0)?;
         transport.enqueue(
             Command::Helper(
                 b.gu_finite.ok_or(Error::ContextPoisoned)?,
-                nr * 1280,
-                ffi::MmqResidentArguments::finite(gu_source, gu_flag, 0, nr * 1280, 0),
+                nr * w.gate_up(),
+                ffi::MmqResidentArguments::finite(gu_source, gu_flag, 0, nr * w.gate_up(), 0),
             ),
             stream,
         )?;
-        let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
+        let h = self.handle(H, 0, w.ff_bytes(count), 4)?;
         self.enqueue_swiglu(b, transport, stream, (gu_source, h, nr))?;
         self.enqueue_hidden_finite(transport, stream, (group, nr), h)?;
         Ok(h)
@@ -92,8 +106,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         transport.enqueue(
             Command::Helper(
                 self.workspace.kernel(1)?,
-                nr * 640,
-                ffi::MmqResidentArguments::finite(h, h_flag, 0, nr * 640, 0),
+                nr * GroupWidths::active().ff(),
+                ffi::MmqResidentArguments::finite(h, h_flag, 0, nr * GroupWidths::active().ff(), 0),
             ),
             stream,
         )
@@ -122,7 +136,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         (group, nr): (usize, u32),
         h: ffi::BufferHandle,
     ) -> Result<()> {
-        let ql = layout(MmqFormat::Iq4NlDown, 2560, nr, 64)?;
+        let ql = layout(MmqFormat::Iq4NlDown, GroupWidths::active().hidden(), nr, 64)?;
         let q = self.handle(HQ, 0, ql.packed, 16)?;
         transport.enqueue(
             Command::Helper(
@@ -150,13 +164,13 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         stream: &mut OriginalGpuStream<'ctx>,
         (group, nr): (usize, u32),
     ) -> Result<()> {
-        let d = self.handle(D, 0, nr as usize * 2560 * 4, 4)?;
+        let d = self.handle(D, 0, GroupWidths::active().hidden_bytes(nr as usize), 4)?;
         let d_flag = transport.flag(group, 3)?;
         transport.enqueue(
             Command::Helper(
                 self.workspace.kernel(1)?,
-                nr * 2560,
-                ffi::MmqResidentArguments::finite(d, d_flag, 0, nr * 2560, 0),
+                nr * GroupWidths::active().hidden(),
+                ffi::MmqResidentArguments::finite(d, d_flag, 0, nr * GroupWidths::active().hidden(), 0),
             ),
             stream,
         )
@@ -211,9 +225,9 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         if !read.context_matches(self.workspace.context)
             || experts.len() != self.counts.len()
             || experts.is_empty()
-            || experts.len() > 512
+            || experts.len() > MAX_EXPERTS as usize
             || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
+            || experts.iter().any(|e| *e >= MAX_EXPERTS)
         {
             return Err(Error::InvalidProjectionShape);
         }

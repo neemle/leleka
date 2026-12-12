@@ -149,7 +149,8 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// and a no-op when the profile is off, so the captured graph is Original's either way.
     pub fn capture_stamp(&self, capture: &mut OriginalCapture<'_, 'ctx>, layer: usize, stage: usize) -> Result<()> {
         let Some(b) = self.physical.prof.as_ref() else { return Ok(()) };
-        if layer > 48 || stage >= profile::PROFILE_STAMPS_PER_LAYER || (layer == 48 && stage > 1) {
+        let layers = self.physical.layout.geometry.layers;
+        if layer > layers || stage >= profile::PROFILE_STAMPS_PER_LAYER || (layer == layers && stage > 1) {
             return Err(Error::InvalidQwenShape);
         }
         let slot = profile::profile_stamp_slot(layer, stage);

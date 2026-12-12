@@ -3,7 +3,7 @@
 
 use super::{
     Context, DeviceBuffer, Error, FORMATS, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS, combine, ffi,
-    kind, shared,
+    GroupWidths, kind, served, shared,
 };
 
 pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
@@ -11,39 +11,59 @@ pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
         0 => include_bytes!("../../../mmq_original_group_swiglu.ptx"),
         1 => include_bytes!("../../../mmq_original_group_mul.ptx"),
         2 => include_bytes!("../../../mmq_original_group_fixup.ptx"),
+        3..=5 => return lowbit_image(LOWBIT_MODULES[kind as usize - 3]),
         _ => return Err(Error::InvalidProjectionShape),
     };
     let (size, sha) = SEALED[kind as usize].ok_or(Error::InvalidDriverValue("unsealed Original MMQ group"))?;
-    if bytes.len() != size
-        || bytes.last() != Some(&0)
-        || !bytes[..bytes.len() - 1].is_ascii()
-        || bytes[..bytes.len() - 1].contains(&0)
-        || crate::qwen_ffi::sha256(&bytes[..bytes.len() - 1]) != sha
-    {
+    if !sealed_intact(bytes, (size, sha)) {
         return Err(Error::InvalidDriverValue("Original MMQ group asset digest"));
     }
     Ok(bytes)
+}
+/// The image has its sealed length and digest, one terminal NUL and no other.
+fn sealed_intact(bytes: &[u8], (size, sha): (usize, [u8; 32])) -> bool {
+    let body = &bytes[..bytes.len().saturating_sub(1)];
+    let shaped = bytes.len() == size && bytes.last() == Some(&0) && body.is_ascii() && !body.contains(&0);
+    shaped && crate::qwen_ffi::sha256(body) == sha
+}
+/// The modules of kinds 3, 4 and 5: the low-bit Gate/Up multiply and fixup, and the IQ1_M Gate/Up dot.
+const LOWBIT_MODULES: [&str; 3] =
+    ["mmq_original_group_lowbit_mul", "mmq_original_group_lowbit_fixup", "mmq_original_group_iq1m_gate_up"];
+/// The pinned image of one of the three modules of the low-bit formats: only the Qwen4-35B kernel set has them.
+fn lowbit_image(name: &str) -> Result<&'static [u8]> {
+    crate::arch_ptx::added_image(name).ok_or(Error::InvalidDriverValue("Original MMQ low-bit group module"))
 }
 pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
     if !(1..=8192).contains(&capacity) || !(1..=4096).contains(&sms) {
         return Err(Error::InvalidProjectionShape);
     }
     let t = capacity as usize;
-    let pairs = t.checked_mul(10).ok_or(Error::BudgetExceeded)?;
+    let w = GroupWidths::active();
+    let pairs = t.checked_mul(w.used() as usize).ok_or(Error::BudgetExceeded)?;
+    let (gate_up, down) = (largest_expert_matrix(false)?, largest_expert_matrix(true)?);
     Ok([
-        t * 10240,
+        w.hidden_bytes(t),
         pairs * 4,
         pairs * 4,
-        1057 * 4,
-        16 * 1843200 + 4096,
-        16 * 921600 + 4096,
-        pairs * 1280 * 4,
-        pairs * 640 * 4,
-        pairs * 8 * 144 + 128 * 144,
-        pairs * 20 * 144 + 128 * 144,
-        pairs * 2560 * 4,
+        w.bounds_entries() * 4,
+        16 * gate_up * 2 + 4096,
+        16 * down + 4096,
+        w.gate_up_bytes(pairs),
+        w.ff_bytes(pairs),
+        w.ff_q8_bytes(pairs),
+        w.hidden_q8_bytes(pairs),
+        w.hidden_bytes(pairs),
         sms as usize * 128 * 128 * 4,
     ])
+}
+/// The raw bytes of the largest Gate/Up (or Down) matrix of the formats the active kernel set serves.
+fn largest_expert_matrix(down: bool) -> Result<usize> {
+    let mut largest = 0;
+    let dequantized = (!down && served(MmqFormat::Iq1MGateUp)).then_some(MmqFormat::Iq1MGateUp);
+    for format in FORMATS.into_iter().chain(dequantized).filter(|f| served(*f) && f.is_down() == down) {
+        largest = largest.max(format.layout(1)?.raw_weight);
+    }
+    Ok(largest)
 }
 /// Actual eager group-bank charge; scratch depends on the real SM count, not a
 /// guessed device. This excludes unchanged existing workspace/native owners.
@@ -64,12 +84,13 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             capacity,
             arena_only,
             buffers: std::array::from_fn(|_| None),
-            modules: [None; 3],
+            modules: [None; 6],
             swiglu: None,
+            iq1m_gate_up: None,
             gather: None,
             gu_finite: None,
-            functions: [[None; 11]; 7],
-            fixups: [[None; 11]; 7],
+            functions: [[None; 11]; FORMATS.len()],
+            fixups: [[None; 11]; FORMATS.len()],
             failed: false,
         };
         if let Err(e) = bank.init(sizes, charge) {
@@ -137,6 +158,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
     fn load_functions(&mut self) -> Result<()> {
         let limit = self.load_helpers()?;
         for (i, format) in FORMATS.into_iter().enumerate() {
+            if !served(format) {
+                continue;
+            }
             for (j, width) in WIDTHS.into_iter().enumerate() {
                 self.load_format_function((i, j), (format, width), limit)?;
             }
@@ -151,14 +175,24 @@ impl<'ctx> OriginalGroupBank<'ctx> {
     fn load_helpers(&mut self) -> Result<u32> {
         let context = self.context;
         let limit = context.driver.api.mmq_original_group_shared_limit()?;
-        for k in 0..3 {
+        let loaded = if served(MmqFormat::Iq2XxsGateUp) { 6 } else { 3 };
+        for k in 0..loaded {
             self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
         }
         let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
         self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
         self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
         self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
+        self.load_iq1m_gate_up()?;
         Ok(limit)
+    }
+
+    /// The IQ1_M Gate/Up entry, present only where the module is (the Qwen4-35B kernel set).
+    fn load_iq1m_gate_up(&mut self) -> Result<()> {
+        if let Some(module) = self.modules[5] {
+            self.iq1m_gate_up = Some(self.context.driver.api.mmq_original_group_function(module, 5, 0, false)?);
+        }
+        Ok(())
     }
 
     fn load_format_function(
@@ -174,8 +208,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         }
         let kind = kind(format);
         crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
+        let lowbit = matches!(kind, 16 | 17);
         let f = context.driver.api.mmq_original_group_function(
-            self.modules[1].ok_or(Error::ContextPoisoned)?,
+            self.modules[if lowbit { 3 } else { 1 }].ok_or(Error::ContextPoisoned)?,
             kind,
             width,
             false,
@@ -183,7 +218,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         context.driver.api.mmq_shared(f, shared)?;
         self.functions[i][j] = Some(f);
         self.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
-            self.modules[2].ok_or(Error::ContextPoisoned)?,
+            self.modules[if lowbit { 4 } else { 2 }].ok_or(Error::ContextPoisoned)?,
             kind,
             width,
             true,

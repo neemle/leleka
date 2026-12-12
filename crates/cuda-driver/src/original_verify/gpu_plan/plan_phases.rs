@@ -63,6 +63,25 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         Ok(vram)
     }
 
+    /// A resident-only window (`WindowPolicy::resident_only`) reads no PCIe or CPU leg: its plan must send each of
+    /// the group's routed entries to exactly one VRAM group.
+    pub(super) fn require_resident_only(&self, plan: &OriginalVerifyGpuPlan) -> Result<()> {
+        if !self.bank.resident_only {
+            return Ok(());
+        }
+        let mut covered = vec![false; self.rows * self.bank.geometry().k];
+        for &entry in plan.vram.iter().flat_map(|(_, entries)| entries) {
+            match covered.get_mut(usize::from(entry)) {
+                Some(seen) if !*seen => *seen = true,
+                _ => return Err(Error::UnsupportedQwenOperation),
+            }
+        }
+        if !plan.pcie.is_empty() || covered.contains(&false) {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        Ok(())
+    }
+
     /// PCIe groups: staging slot q of this group's half, each the bank spans of that entry's expert; returns the
     /// common byte stride of the staged experts (zero without PCIe groups).
     pub(super) fn check_pcie(
@@ -71,7 +90,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         pcie: PcieSource<'_, 'ctx>,
         ids: &[i32],
     ) -> Result<usize> {
-        let per = staging_blobs_per_group(self.groups);
+        let per = staging_blobs_per_group(self.groups, self.bank.geometry().staging_blobs);
         let mut stride = 0usize;
         let spans = pcie_spans(pcie);
         if spans.len() != plan.pcie.len() || plan.pcie.len() > per.min(MAX_PCIE_FETCHES) {
@@ -116,7 +135,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         if plan.pcie.is_empty() {
             return Ok(0);
         }
-        let per = staging_blobs_per_group(self.groups);
+        let per = staging_blobs_per_group(self.groups, self.bank.geometry().staging_blobs);
         let max_blob = self.bank.geometry().max_expert_blob;
         self.bank.physical.span("staging", self.group * per * max_blob, per * max_blob)
     }

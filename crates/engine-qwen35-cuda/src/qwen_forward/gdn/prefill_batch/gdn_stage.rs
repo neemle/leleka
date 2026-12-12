@@ -1,5 +1,6 @@
 //! Entry point `GdnStage::step_chunk_batch`: the batched Strata-prefill GDN step over one causal micro-window.
 //! Rows and cursor come only from the validated micro; every row edge is minted after the whole batch drained finite.
+use crate::qwen_forward::gdn::GdnShape;
 
 use super::step_batch::{
     check_gdn_window, gather_gdn_rows, gdn_operands, latch_cuda_failure, prepare_or_refuse, run_gdn_program,
@@ -31,10 +32,10 @@ impl GdnStage {
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
         let tokens = micro.len();
         check_gdn_window(binding, layer, tokens, resources.capacity, owner)?;
-        let (host, identities) = gather_gdn_rows(micro, layer)?;
+        let (host, identities) = gather_gdn_rows(micro, layer, GdnShape::of(binding.dims()))?;
         let context = cache.retained_context(binding, current)?;
         let failed = cache.transport_failure_flag(binding, context)?;
-        let operands = gdn_operands(cache, cache.gdn(binding, layer.get())?)?;
+        let operands = gdn_operands(cache, cache.gdn(binding, layer.get())?, GdnShape::of(binding.dims()))?;
         prepare_or_refuse(resources, context, tokens, &failed, owner)?;
         let bytes = window_bytes(binding, micro, owner, &host)?;
         let operation = run_gdn_program(resources, gemm, tokens, &operands, &bytes);

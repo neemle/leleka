@@ -41,11 +41,14 @@ pub(super) fn atoi(v: &str) -> i32 {
     }
     n.saturating_mul(sign)
 }
-pub(super) fn key(l: usize, e: usize) -> Result<usize> {
-    if l >= LAYERS || e >= EXPERTS {
-        return Err(Error::InvalidSize);
+impl OriginalFileExpertSource<'_> {
+    /// The flat table key of an expert of this source's model.
+    pub(super) fn key(&self, l: usize, e: usize) -> Result<usize> {
+        if l >= self.layers || e >= self.experts {
+            return Err(Error::InvalidSize);
+        }
+        Ok(l * EXPERTS + e)
     }
-    Ok(l * EXPERTS + e)
 }
 pub(super) fn vec_filled<T: Clone>(n: usize, x: T) -> Result<Vec<T>> {
     let mut v = Vec::new();
@@ -118,8 +121,10 @@ impl<'ctx> Context<'ctx> {
         lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let map = ExpertFileMap::open(&lease)?;
         let (layer_bytes, maximum) = layer_extents(&lease)?;
+        let experts = lease_experts(&lease)?;
         let api = self.load_file_api()?;
-        let parts = FileSourceParts { lease, map, api, layer_bytes, maximum };
+        let layers = lease.layers();
+        let parts = FileSourceParts { lease, map, api, layer_bytes, layers, experts, maximum };
         let source = OriginalFileExpertSource::assemble(self, parts)?;
         source.metadata_bytes()?;
         Ok(source)
@@ -138,30 +143,66 @@ impl<'ctx> Context<'ctx> {
         combine(operation, pop)
     }
 }
+/// Routed experts per layer: every bank of the lease holds the same number, and the tables can index them.
+fn lease_experts(lease: &FileExpertSourceLease) -> Result<usize> {
+    experts_of(lease.layers(), |layer, role| {
+        lease.member(layer as u8, role).map(|member| member.experts()).map_err(|_| Error::InvalidSize)
+    })
+}
 /// Bytes of one expert per layer and the largest of them.
 fn layer_extents(lease: &FileExpertSourceLease) -> Result<([usize; LAYERS], usize)> {
+    expert_bytes_of(lease.layers(), |layer, role| {
+        lease.member(layer as u8, role).map(|member| member.expert_bytes()).map_err(|_| Error::InvalidSize)
+    })
+}
+const EXPERT_ROLES: [LayerRole; 3] = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
+/// The one experts-per-layer count of all `layers x 3` banks (`experts_in(layer, role)`), within the table capacity.
+pub(super) fn experts_of(layers: usize, experts_in: impl Fn(usize, LayerRole) -> Result<usize>) -> Result<usize> {
+    let experts = experts_in(0, LayerRole::FfnGateExperts)?;
+    for layer in 0..layers {
+        for role in EXPERT_ROLES {
+            if experts_in(layer, role)? != experts {
+                return Err(Error::InvalidSize);
+            }
+        }
+    }
+    if experts == 0 || experts > EXPERTS {
+        return Err(Error::InvalidSize);
+    }
+    Ok(experts)
+}
+/// Bytes of one expert per layer (`bytes_in(layer, role)` summed over gate, up and down) and the largest of them.
+pub(super) fn expert_bytes_of(
+    layers: usize,
+    bytes_in: impl Fn(usize, LayerRole) -> Result<usize>,
+) -> Result<([usize; LAYERS], usize)> {
+    if layers == 0 || layers > LAYERS {
+        return Err(Error::InvalidSize);
+    }
     let mut layer_bytes = [0usize; LAYERS];
     let mut maximum = 0usize;
-    for (l, n) in layer_bytes.iter_mut().enumerate() {
-        for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-            *n = (*n)
-                .checked_add(lease.member(l as u8, role).map_err(|_| Error::InvalidSize)?.expert_bytes())
-                .ok_or(Error::InvalidSize)?;
+    for (layer, total) in layer_bytes.iter_mut().enumerate().take(layers) {
+        for role in EXPERT_ROLES {
+            *total = total.checked_add(bytes_in(layer, role)?).ok_or(Error::InvalidSize)?;
         }
-        maximum = maximum.max(*n);
+        maximum = maximum.max(*total);
     }
     Ok((layer_bytes, maximum))
 }
+
+#[cfg(test)]
+mod tests;
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     fn assemble(context: &'ctx Context<'ctx>, parts: FileSourceParts) -> Result<Self> {
-        let FileSourceParts { lease, map, api, layer_bytes, maximum } = parts;
         Ok(Self {
             context,
-            lease: Rc::new(lease),
-            map: Some(map),
-            api: Some(api),
-            layer_bytes,
-            maximum,
+            lease: Rc::new(parts.lease),
+            map: Some(parts.map),
+            api: Some(parts.api),
+            layer_bytes: parts.layer_bytes,
+            layers: parts.layers,
+            experts: parts.experts,
+            maximum: parts.maximum,
             arena: None,
             offsets: Vec::new(),
             ready: false,
@@ -189,5 +230,7 @@ struct FileSourceParts {
     map: ExpertFileMap,
     api: std::sync::Arc<abi::Api>,
     layer_bytes: [usize; LAYERS],
+    layers: usize,
+    experts: usize,
     maximum: usize,
 }

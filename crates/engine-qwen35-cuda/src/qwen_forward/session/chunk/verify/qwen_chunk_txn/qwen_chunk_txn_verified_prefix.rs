@@ -3,7 +3,7 @@
 //! draft.
 
 use super::{
-    ChunkCommit, ChunkRowResidual, Dimension, Error, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn,
+    ChunkCommit, ChunkRowResidual, Error, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn,
     QwenSession, Rc, Result, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, VerifiedDraftPublication,
     VerifiedTargetPrefix, greedy_prefix,
 };
@@ -79,7 +79,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
                     &self.session.binding,
                     &self.session.gdn_owner,
-                    LayerId::new(slot as u64, Dimension::new(48)?)?,
+                    LayerId::new(slot as u64, self.session.binding.layer_dimension())?,
                     end_position,
                 )?;
             }
@@ -117,7 +117,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
 /// An owned copy of the witness residual streams.
 fn copy_streams(source: &ChunkRowResidual) -> Result<Box<[f32]>> {
     let mut streams = Vec::new();
-    streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
+    streams.try_reserve_exact(source.streams.len()).map_err(|_| Error::InputAllocation)?;
     streams.extend_from_slice(source.streams.as_ref());
     Ok(streams.into_boxed_slice())
 }

@@ -94,7 +94,7 @@ impl Blas {
     pub(crate) fn gemm_f16(&self, operands: GemmOperands, dims: GemmDims, scalars: GemmScalars<'_>) -> Result<()> {
         self.gemm(InputType::F16, operands, dims, scalars)
     }
-    // Only the original interleaved Alpha/Beta whole bank, N48/K2560/ldy96.
+    // Only the original interleaved Alpha/Beta whole bank: N = value heads, K = hidden width, ldy = 2 * value heads.
     // Caller authenticates the actual whole bank and derives no public span.
     pub(crate) fn gemm_bf16_interleaved_ab(
         &self,
@@ -108,15 +108,17 @@ impl Blas {
         if !(1..=8192).contains(&t) || *alpha != 1.0 || (*beta != 0.0 && *beta != 1.0) {
             return Err(Error::InvalidQwenShape);
         }
-        x.validate_projection_extent(t as usize * 2560 * 2, 2)?;
-        w.validate_projection_extent(48 * 2560 * 2, 2)?;
-        let whole = t as usize * 96 * 4;
+        let model = compiled_model();
+        let (heads, n) = (model.value_heads, model.n);
+        x.validate_projection_extent(t as usize * n * 2, 2)?;
+        w.validate_projection_extent(heads * n * 2, 2)?;
+        let whole = t as usize * 2 * heads * 4;
         ab.validate_projection_extent(whole, 4)?;
-        let offset = if beta_role { 48 * 4 } else { 0 };
-        let bytes = ((t as usize - 1) * 96 + 48) * 4;
+        let offset = if beta_role { heads * 4 } else { 0 };
+        let bytes = ((t as usize - 1) * 2 * heads + heads) * 4;
         let y = ab.checked_subspan(whole, offset, bytes)?;
         // fixed exact originalABstride; actual owners retained by the GDN producer until same-stream drain
-        let call = GemmEx { x, w, y, dtype: 14, dims: (t, 48, 2560), ldy: 96, alpha, beta };
+        let call = GemmEx { x, w, y, dtype: 14, dims: (t, heads as i32, n as i32), ldy: 2 * heads as i32, alpha, beta };
         self.gemm_ex(call)
     }
     /// Closed Original Option-B layouts. WHOLE owner checks are made by
@@ -200,27 +202,36 @@ struct GemmEx<'a> {
     beta: &'a f32,
 }
 
-/// The literal Original shapes of `Blas::gemm`: `(n, k)` pairs of the Original shared expert and shared router
-/// included (private typed producers authenticate owners).
+/// The widths and counts of the model the process's kernel set was compiled for.
+fn compiled_model() -> crate::Dims {
+    crate::arch_ptx::active_kernel_set().geometry.dims()
+}
+
+/// The `(n, k)` pairs of `Blas::gemm` (the Original shapes, shared expert and shared router included) of a model.
+fn closed_gemm_pairs(m: crate::Dims) -> [(usize, usize); 14] {
+    let (n, h, lr) = (m.n, m.hc_width(), m.hc_lr);
+    [
+        (m.conv_channels(), n),
+        (n, n),
+        (lr, h),
+        (h, lr),
+        (m.hc, h),
+        (m.value_width(), n),
+        (n, m.value_width()),
+        (m.value_heads, n),
+        (m.heads * m.head_dim * 2, n),
+        (m.experts, n),
+        (m.index_dim, n),
+        (m.shared_ff, n),
+        (n, m.shared_ff),
+        (1, n),
+    ]
+}
+
+/// The Original shapes of `Blas::gemm` for the compiled model (private typed producers authenticate owners).
 fn gemm_shape_admitted((t, n, k): (i32, i32, i32), alpha: &f32, beta: &f32) -> bool {
     (1..=8192).contains(&t)
-        && matches!(
-            (n, k),
-            (10240, 2560)
-                | (2560, 2560)
-                | (320, 10240)
-                | (10240, 320)
-                | (4, 10240)
-                | (6144, 2560)
-                | (2560, 6144)
-                | (48, 2560)
-                | (12288, 2560)
-                | (512, 2560)
-                | (128, 2560)
-                | (640, 2560)
-                | (2560, 640)
-                | (1, 2560)
-        )
+        && closed_gemm_pairs(compiled_model()).contains(&(n as usize, k as usize))
         && *alpha == 1.0
         && (*beta == 0.0 || *beta == 1.0)
 }
@@ -244,14 +255,20 @@ fn gdn_shape_admitted(bf16: bool, (t, n, k): (i32, i32, i32), (ldy, y_offset): (
 
 /// The BF16 layouts of `gdn_shape_admitted`: the interleaved Alpha/Beta and the router / shared scalar.
 fn gdn_bf16_shape_admitted((n, k): (i32, i32), (ldy, y_offset): (i32, usize), beta: &f32) -> bool {
-    let interleaved = (n, k, ldy) == (48, 2560, 96) && matches!(y_offset, 0 | 48);
-    let moe = matches!((n, k), (512, 2560) | (1, 2560)) && ldy == n && y_offset == 0;
+    let m = compiled_model();
+    let (heads, width) = (m.value_heads, m.n);
+    let interleaved =
+        (n as usize, k as usize, ldy as usize) == (heads, width, 2 * heads) && [0, heads].contains(&y_offset);
+    let moe = [(m.experts, width), (1, width)].contains(&(n as usize, k as usize)) && ldy == n && y_offset == 0;
     (interleaved || moe) && (*beta == 0.0 || *beta == 1.0)
 }
 
 /// The F16 layouts of `gdn_shape_admitted`: QKV, Z, Out and the shared expert.
 fn gdn_f16_shape_admitted((n, k): (i32, i32), (ldy, y_offset): (i32, usize), beta: &f32) -> bool {
-    matches!((n, k), (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640))
+    let m = compiled_model();
+    let (width, values, ff) = (m.n, m.value_width(), m.shared_ff);
+    [(m.conv_channels(), width), (values, width), (width, values), (ff, width), (width, ff)]
+        .contains(&(n as usize, k as usize))
         && ldy == n
         && y_offset == 0
         && *beta == 0.0
@@ -264,4 +281,46 @@ struct HandleSymbols {
     set_stream: SetStream,
     set_workspace: SetWorkspace,
     set_math: SetMath,
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+    use crate::{FLASH_NEXT, QWEN4_35B};
+
+    #[test]
+    fn the_flash_next_pairs_are_the_original_literals() {
+        let flash = FLASH_NEXT.geometry.dims();
+        assert_eq!(
+            closed_gemm_pairs(flash),
+            [
+                (10240, 2560),
+                (2560, 2560),
+                (320, 10240),
+                (10240, 320),
+                (4, 10240),
+                (6144, 2560),
+                (2560, 6144),
+                (48, 2560),
+                (12288, 2560),
+                (512, 2560),
+                (128, 2560),
+                (640, 2560),
+                (2560, 640),
+                (1, 2560),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_qwen4_pairs_follow_its_widths() {
+        let q4 = QWEN4_35B.geometry.dims();
+        let pairs = closed_gemm_pairs(q4);
+        let flash_pairs =
+            [(8192, 2048), (4096, 2048), (2048, 4096), (256, 8192), (8192, 256), (4, 8192), (32, 2048), (256, 2048)];
+        for pair in flash_pairs {
+            assert!(pairs.contains(&pair), "{pair:?}");
+        }
+        assert!(!pairs.contains(&(10240, 2560)));
+    }
 }

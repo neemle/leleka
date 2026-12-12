@@ -14,6 +14,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
         self.resources.embed.capture(self.capture)?;
         self.embed_broadcast()
     }
+    fn layers(&self) -> usize {
+        self.resources.base.journal.geometry().layers
+    }
     fn stamp(&mut self, layer: usize, stage: usize) -> Result<()> {
         self.resources.base.journal.capture_stamp(self.capture, layer, stage)
     }
@@ -173,7 +176,7 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
         let layout = self.plan();
         let [gate, up, down] = self.resources.experts.role_bytes(layer)?;
         let stride = gate + up + down;
-        let per = staging_blobs_per_group(self.groups);
+        let per = staging_blobs_per_group(self.groups, g.staging_blobs);
         if stride > g.max_expert_blob || 3 * per > g.max_t * g.k {
             return Err(Error::InvalidQwenShape);
         }

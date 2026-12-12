@@ -77,22 +77,37 @@ impl<'ctx> MappedExpertBank<'ctx> {
     pub fn metadata_bytes(&self) -> usize {
         size_of::<Self>() + 2 * size_of::<usize>() + self.banks.capacity() * size_of::<RegisteredBank>()
     }
-    /// The gate/up/down host ranges (address, length) of `expert` of `layer`: the members hold 512 equal
-    /// per-expert extents in id order (the same extents `cache_source` returns for that expert's spans).
+    /// Trunk layers that have routed experts.
+    pub fn layers(&self) -> usize {
+        self.banks.len() / 3
+    }
+    /// Routed experts of every layer.
+    pub fn experts(&self) -> usize {
+        self.banks.first().map_or(0, |bank| bank.member.experts())
+    }
+    /// The bank has routed experts for this layer and expert.
+    fn holds(&self, layer: u8, expert: u32) -> bool {
+        self.banks
+            .get(usize::from(layer) * 3)
+            .is_some_and(|bank| (expert as usize) < bank.member.experts())
+    }
+    /// The gate/up/down host ranges (address, length) of `expert` of `layer`: the members hold the model's experts as
+    /// equal per-expert extents in id order (the same extents `cache_source` returns for that expert's spans).
     pub(crate) fn expert_pieces(&self, layer: u8, expert: u32) -> Result<[(usize, usize); 3]> {
         if self.closed || self.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if layer >= 48 || expert >= 512 {
+        if !self.holds(layer, expert) {
             return Err(Error::InvalidSize);
         }
         let mut pieces = [(0usize, 0usize); 3];
         for (role, piece) in pieces.iter_mut().enumerate() {
-            let bytes = self.banks[usize::from(layer) * 3 + role].member.bytes();
-            if !bytes.len().is_multiple_of(512) {
+            let member = &self.banks[usize::from(layer) * 3 + role].member;
+            let bytes = member.bytes();
+            if !bytes.len().is_multiple_of(member.experts()) {
                 return Err(Error::InvalidSize);
             }
-            let each = bytes.len() / 512;
+            let each = bytes.len() / member.experts();
             *piece = (bytes.as_ptr() as usize + expert as usize * each, each);
         }
         Ok(pieces)
@@ -156,7 +171,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let mut used = 0u64;
         let mut held = 0usize;
         for &(layer, expert) in ranked {
-            if layer >= 48 || expert >= 512 {
+            if !self.holds(layer, expert) {
                 return Err(Error::InvalidSize);
             }
             let spans = self.expert_spans(layer, expert);
@@ -174,9 +189,9 @@ impl<'ctx> MappedExpertBank<'ctx> {
     fn expert_spans(&self, layer: u8, expert: u32) -> Vec<(usize, usize)> {
         (0..3)
             .map(|role| {
-                let bytes = self.banks[usize::from(layer) * 3 + role].member.bytes();
-                let each = bytes.len() / 512;
-                (bytes.as_ptr() as usize + expert as usize * each, each)
+                let member = &self.banks[usize::from(layer) * 3 + role].member;
+                let each = member.bytes().len() / member.experts().max(1);
+                (member.bytes().as_ptr() as usize + expert as usize * each, each)
             })
             .collect()
     }

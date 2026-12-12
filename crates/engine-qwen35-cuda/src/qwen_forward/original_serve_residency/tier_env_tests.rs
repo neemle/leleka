@@ -137,16 +137,11 @@ fn the_pcie_link_is_a_positive_bandwidth_up_to_a_thousand() {
 #[test]
 fn the_controller_exists_only_for_the_switch_and_the_fixed_share_is_untouched() {
     let off = ExpertTierConfig::off();
-    assert!(
-        ResidencyState::new(&off, &crate::settings::Settings::from_environment().memory)
-            .strata_pcie_link_gbps
-            .is_none()
-    );
+    let memory = crate::settings::Settings::from_environment().memory;
+    let shape = crate::model_binding::weight_binding::RoutedShape::of(leleka_cuda_driver::FLASH_NEXT.geometry.dims());
+    assert!(ResidencyState::new(&off, &memory, shape).strata_pcie_link_gbps.is_none());
     let on = ExpertTierConfig { strata_pcie_auto: Some(30.0), ..off.clone() };
-    assert_eq!(
-        ResidencyState::new(&on, &crate::settings::Settings::from_environment().memory).strata_pcie_link_gbps,
-        Some(30.0)
-    );
+    assert_eq!(ResidencyState::new(&on, &memory, shape).strata_pcie_link_gbps, Some(30.0));
     assert_eq!(on.pcie_num(), off.pcie_num(), "the start share is the configured one");
 }
 
@@ -161,4 +156,20 @@ fn the_adaptive_tuning_travels_with_the_tier_config() {
     assert_eq!(read(&[]).map(|c| c.adapt_tuning), Ok(AdaptTuning::default()));
     let outside = MapEnv::new().with("LELEKA_ADAPT_DECAY", "1.5");
     assert_eq!(ExpertTierConfig::from_source(&outside).map(|c| c.adapt_tuning.decay), Ok(0.7));
+}
+
+#[test]
+fn the_residency_mode_and_the_warm_pace_are_test_overrides_of_the_profile_that_fail_loudly() {
+    use leleka_cuda_driver::ExpertResidency::{All, Auto, Subset};
+    assert_eq!(read(&[]).map(|c| (c.residency_override, c.warm_rate_override_mib_s)), Ok((None, None)));
+    for (value, want) in [("auto", Auto), ("all", All), ("subset", Subset)] {
+        assert_eq!(read(&[("EXPERT_RESIDENCY", value)]).map(|c| c.residency_override), Ok(Some(want)), "{value:?}");
+    }
+    for value in ["", "ALL", "yes", "every"] {
+        assert!(read(&[("EXPERT_RESIDENCY", value)]).is_err(), "{value:?}");
+    }
+    assert_eq!(read(&[("WARM_MIB_S", "256")]).map(|c| c.warm_rate_override_mib_s), Ok(Some(256)));
+    for value in ["0", "-1", "x", ""] {
+        assert!(read(&[("WARM_MIB_S", value)]).is_err(), "{value:?}");
+    }
 }

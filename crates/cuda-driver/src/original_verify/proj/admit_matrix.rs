@@ -23,17 +23,20 @@ impl<'ctx> OriginalVerifyProjBinding<'ctx> {
         gdn: Vec<OriginalVerifyGdnProjections<'ctx>>,
         qsa: Vec<OriginalVerifyQsaProjections<'ctx>>,
     ) -> Result<Self> {
-        if gdn.len() != 36 || qsa.len() != 12 {
-            return Err(Error::InvalidQwenShape);
-        }
+        geometry.require_layer_counts(gdn.len(), qsa.len())?;
         let this = Self { gdn, qsa };
-        for i in 0..36 {
-            this.gdn_addrs(context, geometry, i)?;
-        }
-        for i in 0..12 {
-            this.qsa_addrs(context, geometry, i)?;
-        }
+        this.admit_all(context, geometry)?;
         Ok(this)
+    }
+    /// Admits every GDN and QSA matrix of the model by exact byte size.
+    pub(crate) fn admit_all(&self, context: &Context<'_>, geometry: &OriginalVerifyGeometry) -> Result<()> {
+        for i in 0..self.gdn.len() {
+            self.gdn_addrs(context, geometry, i)?;
+        }
+        for i in 0..self.qsa.len() {
+            self.qsa_addrs(context, geometry, i)?;
+        }
+        Ok(())
     }
     pub(crate) fn gdn_addrs(
         &self,

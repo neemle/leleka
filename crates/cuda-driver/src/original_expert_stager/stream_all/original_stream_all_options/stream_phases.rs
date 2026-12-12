@@ -2,7 +2,7 @@
 
 use super::{
     Arc, AtomicBool, AtomicUsize, BufferHandle, Entry, Error, EventBank, GPU_RING_MAX, HEADROOM, Issuer, JoinHandle,
-    MAX_JOBS, META_CAP, Mutex, Ordering, OriginalExpertStager, OriginalGpuStream, OriginalPromptRows,
+    LAYER_STARTS, MAX_JOBS, META_CAP, Mutex, Ordering, OriginalExpertStager, OriginalGpuStream, OriginalPromptRows,
     OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllOptions, Result, SOURCE_CAP, WORKER_STACK, abi,
     available_memory, combine, issuer_thread, size_of, thread,
 };
@@ -67,7 +67,7 @@ pub(super) fn arm_scope(scope: &mut OriginalStreamAll<'_, '_, '_, '_>, generatio
 pub(super) fn open_scope<'s, 'arena, 'loan, 'ctx>(
     stager: &'s mut OriginalExpertStager<'ctx>,
     (rows, copy, compute): (OriginalPromptRows<'arena, 'loan, 'ctx>, OriginalGpuStream<'ctx>, OriginalGpuStream<'ctx>),
-    (issuer, layer_start): (Arc<Issuer>, [usize; 49]),
+    (issuer, layer_start, experts): (Arc<Issuer>, [usize; LAYER_STARTS], usize),
     (first, end): (u8, u8),
 ) -> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
     OriginalStreamAll {
@@ -78,6 +78,7 @@ pub(super) fn open_scope<'s, 'arena, 'loan, 'ctx>(
         issuer,
         thread: None,
         layer_start,
+        experts,
         first,
         end,
         next_layer: first,
@@ -168,9 +169,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         if self.is_failed() || self.external || self.flight.is_some() {
             return Err(Error::ContextPoisoned);
         }
-        if first >= end || end > 48 {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.pass_experts((first, end))?;
         self.validate_stream_context(rows, streams)?;
         let ring = rows.copy_ring_slots()?;
         if !options.eligible(rows.rows(), ring) {
@@ -251,14 +250,15 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         rows: &OriginalPromptRows<'_, '_, 'ctx>,
         (first, end): (u8, u8),
         entries: &mut Vec<Entry>,
-    ) -> Result<[usize; 49]> {
+    ) -> Result<([usize; LAYER_STARTS], usize)> {
         let source = self.source.as_ref().ok_or(Error::ContextPoisoned)?;
-        let mut layer_start = [0usize; 49];
+        let experts = self.pass_experts((first, end))?;
+        let mut layer_start = [0usize; LAYER_STARTS];
         let mut work = self.shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
         work.jobs.clear();
         for l in first..end {
             layer_start[l as usize] = entries.len();
-            for e in 0..512u32 {
+            for e in 0..experts as u32 {
                 if rows.cache_expert_span(l as usize, e as usize)?.is_some() {
                     continue;
                 }
@@ -268,10 +268,24 @@ impl<'ctx> OriginalExpertStager<'ctx> {
                 work.jobs.push(raw);
             }
         }
-        for l in end..=48 {
-            layer_start[l as usize] = entries.len();
+        for start in &mut layer_start[usize::from(end)..] {
+            *start = entries.len();
         }
-        Ok(layer_start)
+        Ok((layer_start, experts))
+    }
+
+    /// Routed experts of every layer of `first..end`, which the source holds and which agree on that count.
+    pub(in super::super) fn pass_experts(&self, (first, end): (u8, u8)) -> Result<usize> {
+        let source = self.source.as_ref().ok_or(Error::ContextPoisoned)?;
+        if first >= end || usize::from(end) > source.layers() {
+            return Err(Error::InvalidQwenShape);
+        }
+        let experts = source.experts_of(first);
+        let uniform = (first..end).all(|l| source.experts_of(l) == experts);
+        if experts == 0 || experts > leleka_model_profile::MAX_EXPERTS as usize || !uniform {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(experts)
     }
 
     pub(super) fn new_issuer(

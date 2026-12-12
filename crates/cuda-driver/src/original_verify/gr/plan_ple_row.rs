@@ -2,15 +2,13 @@
 //! validates and hands out the device addresses of the hyper-connection halves, the head and the PLE buffers.
 
 use super::{
-    A, ArenaMap, Bf16GemvExtents, Context, D, DeviceBuffer, Error, GrWindow, HC, HC_DOWN_BYTES, HC_INJECT_BYTES,
-    HC_NORM_BYTES, HC_UP_BYTES, HcAddrs, HcHalf, HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, HeadAddrs, LAYERS,
-    Launch, LaunchExtent, MmvqExtents, N, NativeWeight, OriginalVerifyGeometry, OriginalVerifyGrBinding, PLE_BATCH,
-    PLE_CONV_BYTES, PLE_HISTORY_BYTES, PLE_KEY_BF16_BYTES, PLE_NORM_BYTES, PLE_SCRATCH_BYTES, PLE_VALUE_BYTES,
-    PleAddrs, PleBuffers, PleConfig, PleKey, PleKeyBuffer, Result, Rows, SCRATCH_CONV, SCRATCH_GATE, SCRATCH_GATED,
-    SCRATCH_KEY, SCRATCH_NORM, SCRATCH_QUERY, SCRATCH_VALUE, StridedRows, THREADS, admit, check_geometry, check_rows,
-    handle, native_head_row_bytes, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, q8_1_row_bytes, refuse, row_span,
-    write_row,
+    A, ArenaMap, Bf16GemvExtents, Context, DeviceBuffer, Error, GrWindow, HC, HcAddrs, HcHalf, HcHalfBuffers,
+    HcLayerBuffers, HcOutputBuffers, HeadAddrs, Launch, LaunchExtent, MmvqExtents, NativeWeight, OriginalHcShape,
+    OriginalVerifyGeometry, OriginalVerifyGrBinding, PLE_BATCH, PleAddrs, PleBuffers, PleConfig, PleKey, PleKeyBuffer,
+    Result, Rows, StridedRows, THREADS, admit, check_geometry, check_rows, handle, native_head_row_bytes,
+    plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, q8_1_row_bytes, refuse, row_span, write_row,
 };
+use super::hc_shape::PleScratch;
 
 // ------------------------------------------------------------------------------------------------
 // ple_layer1
@@ -30,7 +28,7 @@ use super::{
 /// The Original copies `normalized` out of the workspace (a device-to-device memcpy node) and then
 /// shifts the history with `history_advance_kernel`; here `ple_history(T = 1)` reads `normalized`
 /// from the workspace and performs the identical shift-and-append (pure data movement, same
-/// 40x256 launch), so the memcpy node is not recorded. `native_ple_postops_batch`'s kernels at
+/// `hc * n_embd / 256` blocks of 256), so the memcpy node is not recorded. `native_ple_postops_batch`'s kernels at
 /// `T = 1` have the single-token kernels' launch geometry and per-element arithmetic.
 pub(crate) fn plan_ple_row(window: GrWindow<'_>, ple: &PleConfig, a: &PleAddrs, row: usize) -> Result<Vec<Launch>> {
     let GrWindow { arena, geo, cfg } = window;
@@ -38,19 +36,21 @@ pub(crate) fn plan_ple_row(window: GrWindow<'_>, ple: &PleConfig, a: &PleAddrs, 
     let mut out = Vec::with_capacity(14);
     out.push(write_row(arena, cfg, row, "ple_layer1")?);
 
-    let r = row_span(arena, "R", row, D * 4)?;
-    let emb = row_span(arena, "ple", row, N * 4)?;
-    let scratch = PleScratch::at(a.scratch);
+    let shape = cfg.shape;
+    let (n, d) = (shape.n(), shape.d());
+    let r = row_span(arena, "R", row, d * 4)?;
+    let emb = row_span(arena, "ple", row, n * 4)?;
+    let scratch = shape.ple_scratch(a.scratch);
 
-    plan_ple_key(arena, ple, a, emb, &mut out)?;
+    plan_ple_key(arena, ple, a, KeyRow { shape, emb }, &mut out)?;
     // value = ple_value @ emb
     out.push(plan_bf16_gemv(
-        StridedRows::new(emb, N),
+        StridedRows::new(emb, n),
         a.value,
-        StridedRows::new(scratch.value, N),
-        Bf16GemvExtents::new(N, N, 1),
+        StridedRows::new(scratch.value, n),
+        Bf16GemvExtents::new(n, n, 1),
     )?);
-    out.extend(plan_ple_postops(a, r, &scratch)?);
+    out.extend(plan_ple_postops(shape, a, r, &scratch)?);
     Ok(out)
 }
 
@@ -65,29 +65,11 @@ fn check_ple_row(geo: &OriginalVerifyGeometry, ple: &PleConfig, row: usize) -> R
     Ok(())
 }
 
-/// The `ple_block` workspace addresses carved from the scratch base.
-struct PleScratch {
-    key: u64,
-    query: u64,
-    norm: u64,
-    gated: u64,
-    conv: u64,
-    value: u64,
-    gate: u64,
-}
-
-impl PleScratch {
-    fn at(base: u64) -> Self {
-        Self {
-            key: base + SCRATCH_KEY,
-            query: base + SCRATCH_QUERY,
-            norm: base + SCRATCH_NORM,
-            gated: base + SCRATCH_GATED,
-            conv: base + SCRATCH_CONV,
-            value: base + SCRATCH_VALUE,
-            gate: base + SCRATCH_GATE,
-        }
-    }
+/// The embedding row the key projection reads.
+#[derive(Clone, Copy)]
+struct KeyRow {
+    shape: OriginalHcShape,
+    emb: u64,
 }
 
 /// key = ple_key @ emb (BF16 MMVF, or q8_1 quantize + MMVQ for a native key).
@@ -95,24 +77,25 @@ fn plan_ple_key(
     arena: &(impl ArenaMap + ?Sized),
     ple: &PleConfig,
     a: &PleAddrs,
-    emb: u64,
+    row: KeyRow,
     out: &mut Vec<Launch>,
 ) -> Result<()> {
-    let key = PleScratch::at(a.scratch).key;
+    let (n, d, emb) = (row.shape.n(), row.shape.d(), row.emb);
+    let key = row.shape.ple_scratch(a.scratch).key;
     match a.key {
         PleKey::Bf16(w) => out.push(plan_bf16_gemv(
-            StridedRows::new(emb, N),
+            StridedRows::new(emb, n),
             w,
-            StridedRows::new(key, D),
-            Bf16GemvExtents::new(N, D, 1),
+            StridedRows::new(key, d),
+            Bf16GemvExtents::new(n, d, 1),
         )?),
         PleKey::Native { ty, data } => {
             if !matches!(ty, 42 | 18 | 23 | 8) {
                 return Err(Error::UnsupportedQwenOperation);
             }
-            let q8 = arena.span("xq", 0, q8_1_row_bytes(N))?;
-            out.push(plan_quantize_q8_1(emb, q8, N, 1)?);
-            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, MmvqExtents::new(N, D, 1), ple.dispatch)?);
+            let q8 = arena.span("xq", 0, q8_1_row_bytes(n))?;
+            out.push(plan_quantize_q8_1(emb, q8, n, 1)?);
+            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, MmvqExtents::new(n, d, 1), ple.dispatch)?);
         }
     }
     Ok(())
@@ -125,12 +108,12 @@ fn ple_rms(input: u64, gamma: u64, output: u64) -> Result<Launch> {
 
 /// native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
 ///                    gated=d_gated, normalized=d_norm, conv=d_conv, result=hidden}), then `ple_history_advance`.
-fn plan_ple_postops(a: &PleAddrs, r: u64, s: &PleScratch) -> Result<[Launch; 7]> {
+fn plan_ple_postops(shape: OriginalHcShape, a: &PleAddrs, r: u64, s: &PleScratch) -> Result<[Launch; 7]> {
     let rms_key = ple_rms(s.key, a.norm_key, s.query)?;
     let rms_hidden = ple_rms(r, a.norm_query, s.norm)?;
-    let gate_args = vec![A::P(s.query), A::P(s.norm), A::P(s.gate), A::F32(1.0f32 / (N as f32).sqrt())];
+    let gate_args = vec![A::P(s.query), A::P(s.norm), A::P(s.gate), A::F32(1.0f32 / (shape.n() as f32).sqrt())];
     let gate = Launch::new(&PLE_BATCH, "ple_gate", LaunchExtent::new([HC as u32, 1, 1], [512, 1, 1], 0), gate_args)?;
-    let blocks = (D as u32) / THREADS;
+    let blocks = (shape.d() as u32) / THREADS;
     let broadcast_args = vec![A::P(s.value), A::P(s.gate), A::P(s.gated), A::I32(1)];
     let broadcast = Launch::new(
         &PLE_BATCH,
@@ -167,12 +150,14 @@ impl<'ctx> OriginalVerifyGrBinding<'ctx> {
         output: HcOutputBuffers<'ctx>,
         ple: Option<PleBuffers<'ctx>>,
     ) -> Result<Self> {
-        if layers.len() != LAYERS {
+        let dims = context.dims();
+        if layers.len() != dims.layers {
             return Err(Error::InvalidQwenShape);
         }
-        let binding = Self { context, layers, output, ple };
+        let shape = OriginalHcShape::of(dims)?;
+        let binding = Self { context, shape, layers, output, ple };
         // fail early: every address is validated once here and again when it is used
-        for layer in 0..LAYERS {
+        for layer in 0..dims.layers {
             binding.half_addrs(layer, HcHalf::Attention)?;
             binding.half_addrs(layer, HcHalf::Ffn)?;
         }
@@ -194,18 +179,18 @@ impl<'ctx> OriginalVerifyGrBinding<'ctx> {
         let h = self.half(layer, half)?;
         let c = self.context;
         Ok(HcAddrs {
-            norm: admit(c, &h.norm, HC_NORM_BYTES)?,
-            down: admit(c, &h.down, HC_DOWN_BYTES)?,
-            up: admit(c, &h.up, HC_UP_BYTES)?,
-            inject: admit(c, &h.inject, HC_INJECT_BYTES)?,
+            norm: admit(c, &h.norm, self.shape.norm_bytes())?,
+            down: admit(c, &h.down, self.shape.down_bytes())?,
+            up: admit(c, &h.up, self.shape.up_bytes())?,
+            inject: admit(c, &h.inject, self.shape.inject_bytes())?,
         })
     }
     pub(crate) fn head_addrs(&self) -> Result<HeadAddrs> {
         let c = self.context;
         Ok(HeadAddrs {
-            norm: admit(c, &self.output.norm, HC_NORM_BYTES)?,
-            down: admit(c, &self.output.down, HC_DOWN_BYTES)?,
-            up: admit(c, &self.output.up, HC_UP_BYTES)?,
+            norm: admit(c, &self.output.norm, self.shape.norm_bytes())?,
+            down: admit(c, &self.output.down, self.shape.down_bytes())?,
+            up: admit(c, &self.output.up, self.shape.up_bytes())?,
         })
     }
     pub fn has_ple(&self) -> bool {
@@ -214,12 +199,13 @@ impl<'ctx> OriginalVerifyGrBinding<'ctx> {
     fn ple_key_addr(&self, key: &PleKeyBuffer<'ctx>) -> Result<PleKey> {
         let c = self.context;
         Ok(match key {
-            PleKeyBuffer::Bf16(b) => PleKey::Bf16(admit(c, b, PLE_KEY_BF16_BYTES)?),
+            PleKeyBuffer::Bf16(b) => PleKey::Bf16(admit(c, b, self.shape.ple_key_bf16_bytes())?),
             PleKeyBuffer::Native { ty, data } => {
                 if !matches!(ty, 42 | 18 | 23 | 8) {
                     return Err(Error::UnsupportedQwenOperation);
                 }
-                let bytes = native_head_row_bytes(*ty, N)?.checked_mul(D).ok_or(Error::InvalidSize)?;
+                let row_bytes = native_head_row_bytes(*ty, self.shape.n())?;
+                let bytes = row_bytes.checked_mul(self.shape.d()).ok_or(Error::InvalidSize)?;
                 PleKey::Native { ty: *ty, data: admit(c, data, bytes)? }
             }
         })
@@ -228,11 +214,12 @@ impl<'ctx> OriginalVerifyGrBinding<'ctx> {
         if !std::ptr::eq(self.context, scratch.context) {
             return Err(Error::ContextMismatch);
         }
-        if scratch.len() < PLE_SCRATCH_BYTES {
-            return Err(Error::ShapeMismatch { expected: PLE_SCRATCH_BYTES, actual: scratch.len() });
+        let bytes = self.shape.ple_scratch_bytes();
+        if scratch.len() < bytes {
+            return Err(Error::ShapeMismatch { expected: bytes, actual: scratch.len() });
         }
         let scratch_handle = handle(scratch)?;
-        scratch_handle.validate_projection_extent(PLE_SCRATCH_BYTES, 4)?;
+        scratch_handle.validate_projection_extent(bytes, 4)?;
         Ok(scratch_handle.qwen_address())
     }
     pub(crate) fn ple_addrs(&self) -> Result<PleAddrs> {
@@ -242,13 +229,13 @@ impl<'ctx> OriginalVerifyGrBinding<'ctx> {
         let scratch = self.ple_scratch_addr(&p.scratch)?;
         Ok(PleAddrs {
             key,
-            value: admit(c, &p.value, PLE_VALUE_BYTES)?,
-            norm_key: admit(c, &p.norm_key, PLE_NORM_BYTES)?,
-            norm_query: admit(c, &p.norm_query, PLE_NORM_BYTES)?,
-            norm_conv: admit(c, &p.norm_conv, PLE_NORM_BYTES)?,
-            conv1d: admit(c, &p.conv1d, PLE_CONV_BYTES)?,
+            value: admit(c, &p.value, self.shape.ple_value_bytes())?,
+            norm_key: admit(c, &p.norm_key, self.shape.ple_norm_bytes())?,
+            norm_query: admit(c, &p.norm_query, self.shape.ple_norm_bytes())?,
+            norm_conv: admit(c, &p.norm_conv, self.shape.ple_norm_bytes())?,
+            conv1d: admit(c, &p.conv1d, self.shape.ple_conv_bytes())?,
             scratch,
-            history: admit(c, &p.history, PLE_HISTORY_BYTES)?,
+            history: admit(c, &p.history, self.shape.ple_history_bytes())?,
         })
     }
 }

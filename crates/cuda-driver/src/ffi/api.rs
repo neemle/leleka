@@ -13,6 +13,9 @@ impl Api {
     pub(crate) fn mmq_capabilities(&self) -> Result<u32> {
         Err(Error::UnsupportedPlatform)
     }
+    pub(crate) fn compute_capability(&self) -> Result<(i32, i32)> {
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn load_mmq(&self, kind: u32) -> Result<ModuleHandle> {
         let _ = crate::mmq::asset(kind);
         Err(Error::UnsupportedPlatform)
@@ -23,7 +26,7 @@ impl Api {
         format: Option<(crate::mmq::MmqFormat, crate::mmq::Tile)>,
         fixup: bool,
     ) -> Result<FunctionHandle> {
-        let _ = (module.0, format.map(|(f, j)| if fixup { f.fixup_entry(j) } else { f.entry(j) }));
+        let _ = (module.0, format.map(|(f, j)| if fixup { f.fixup_entry(j).ok() } else { f.entry(j).ok() }));
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn mmq_shared(&self, function: FunctionHandle, bytes: u32) -> Result<()> {

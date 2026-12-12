@@ -2,27 +2,31 @@
 //! no overlap) and plans exact single-row and row-tile byte spans inside a resolved tensor.
 
 use super::{
-    BTreeMap, BTreeSet, BindingError, ExpectedTensor, LogicalShardView, ResolvedTensor, TensorRole, expected_inventory,
-    gguf, plan_row_span,
+    BTreeMap, BTreeSet, BindingError, ExpectedTensor, LogicalShardView, PinnedModel, ResolvedTensor, TensorRole,
+    expected_inventory, gguf, plan_row_span,
 };
+use leleka_model_profile::TensorLayout;
 
-/// The GGUF tensor kinds the model profile admits.
+/// The GGUF tensor kinds the Flash-Next files may use.
 const ALLOWED_KINDS: [u32; 13] = [0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42];
+/// The further expert kinds of the merged files (IQ2_XXS, IQ2_XS, IQ1_M).
+const MERGED_KINDS: [u32; 3] = [16, 17, 29];
 
 type IndexedTensors<'a> = BTreeMap<&'a str, (u8, usize, &'a gguf::TensorInfo)>;
 
 pub(super) fn validate_role_inventory(
     shards: &[LogicalShardView<'_>; 2],
+    model: &PinnedModel,
 ) -> Result<BTreeMap<TensorRole, ResolvedTensor>, BindingError> {
-    let expected = expected_inventory();
-    if expected.len() != 1224 {
+    let expected = expected_inventory(model);
+    if expected.len() as u64 != model.tensor_total() {
         return Err(BindingError::Role("registry_count"));
     }
     let actual = index_actual(shards)?;
     let mut roles = BTreeMap::new();
     let mut spans: [Vec<(u64, u64)>; 2] = [Vec::new(), Vec::new()];
     for spec in &expected {
-        let (resolved, span) = resolve_tensor(shards, &actual, spec)?;
+        let (resolved, span) = resolve_tensor(shards, &actual, spec, model.files.tensor_layout)?;
         spans[resolved.shard as usize].push(span);
         if roles.insert(spec.role, resolved).is_some() {
             return Err(BindingError::Role("duplicate_role"));
@@ -55,13 +59,14 @@ fn resolve_tensor(
     shards: &[LogicalShardView<'_>; 2],
     actual: &IndexedTensors<'_>,
     spec: &ExpectedTensor,
+    layout: TensorLayout,
 ) -> Result<(ResolvedTensor, (u64, u64)), BindingError> {
     let (shard_number, tensor_number, tensor) =
         actual.get(spec.name.as_str()).ok_or(BindingError::Role("missing_name"))?;
     if spec.shard != *shard_number {
         return Err(BindingError::Role("wrong_shard"));
     }
-    check_tensor_geometry(spec, tensor)?;
+    check_tensor_geometry(spec, tensor, layout)?;
     let shard = &shards[*shard_number as usize];
     let span = check_tensor_range(shard, tensor)?;
     let resolved = ResolvedTensor {
@@ -77,11 +82,16 @@ fn resolve_tensor(
     Ok((resolved, span))
 }
 
-fn check_tensor_geometry(spec: &ExpectedTensor, tensor: &gguf::TensorInfo) -> Result<(), BindingError> {
+fn check_tensor_geometry(
+    spec: &ExpectedTensor,
+    tensor: &gguf::TensorInfo,
+    layout: TensorLayout,
+) -> Result<(), BindingError> {
     if tensor.dimensions != spec.dimensions {
         return Err(BindingError::Geometry("dimensions"));
     }
-    if !ALLOWED_KINDS.contains(&tensor.kind) || spec.kind.is_some_and(|kind| kind != tensor.kind) {
+    let merged = layout == TensorLayout::Merged && MERGED_KINDS.contains(&tensor.kind);
+    if !(merged || ALLOWED_KINDS.contains(&tensor.kind)) || spec.kind.is_some_and(|kind| kind != tensor.kind) {
         return Err(BindingError::Geometry("kind"));
     }
     let dim0 = tensor.dimensions.first().copied().unwrap_or(0);

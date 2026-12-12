@@ -1,16 +1,13 @@
 //! One latest device recurrence per layer; immutable host state remains canonical.
 use super::{
     BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, MirrorAuthority, ReadoutClaim,
-    RecurrenceOperands, Result, STATE_ELEMENTS, TokenLayer, VALUES, allocate, download, driver_error, preflight_budget,
-    validate_values,
+    RecurrenceOperands, Result, TokenLayer, allocate, download, driver_error, preflight_budget, validate_values,
+    GdnShape,
 };
 use std::{cell::Cell, rc::Rc};
 // In-place fused T1 candidate (STRA-169): needs the private resident buffer, key and candidate constructor.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod fused;
-
-pub(super) const MIRROR_BYTES: usize = STATE_ELEMENTS * 4;
-pub(in crate::qwen_forward) const ALL_MIRROR_BYTES: usize = 36 * MIRROR_BYTES;
 
 pub(in crate::qwen_forward) struct GdnStateMirror<'ctx> {
     context: &'ctx Context<'ctx>,

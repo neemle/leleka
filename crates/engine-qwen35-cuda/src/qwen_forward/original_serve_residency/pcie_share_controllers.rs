@@ -2,9 +2,10 @@
 //! controllers (`PcieLag` from copy lateness, `PcieAuto`) and ResidencyState (usage counts, round marks).
 
 use super::{
-    EXPERTS, ExpertTierConfig, GpuExpertPool, LAYERS, PcieAuto, PcieLag, ResidencyState, ResidencyStats,
-    ResidentExpertBankSpan, Result, SpanCache, SwapSources, TOP_K, source_spans,
+    ExpertTierConfig, GpuExpertPool, PcieAuto, PcieLag, ResidencyState, ResidencyStats,
+    ResidentExpertBankSpan, Result, SpanCache, SwapSources, source_spans,
 };
+use crate::model_binding::weight_binding::RoutedShape;
 use crate::settings::MemorySettings;
 
 impl std::fmt::Debug for SpanCache {
@@ -13,8 +14,9 @@ impl std::fmt::Debug for SpanCache {
     }
 }
 impl SpanCache {
+    /// A key unique over every kernel set's model: the stride is the widest model's expert count.
     pub(super) fn key(layer: usize, expert: u32) -> u32 {
-        (layer * EXPERTS) as u32 + expert
+        layer as u32 * leleka_cuda_driver::MAX_EXPERTS + expert
     }
     pub(super) fn get(&self, layer: usize, expert: u32) -> Option<[ResidentExpertBankSpan; 3]> {
         self.sets.get(&Self::key(layer, expert)).cloned()
@@ -146,11 +148,12 @@ impl PcieAuto {
     }
 }
 impl ResidencyState {
-    pub(crate) fn new(config: &ExpertTierConfig, memory: &MemorySettings) -> Self {
+    pub(crate) fn new(config: &ExpertTierConfig, memory: &MemorySettings, shape: RoutedShape) -> Self {
         let routing =
             memory.dump_routing.as_ref().and_then(|path| std::fs::File::create(path).ok()).map(std::io::BufWriter::new);
         Self {
-            usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() },
+            shape,
+            usage: if config.adaptive() { vec![0.0; shape.table_len()] } else { Vec::new() },
             stats: ResidencyStats::default(),
             routing,
             pcie_auto: None,
@@ -175,7 +178,7 @@ impl ResidencyState {
             .map(|m| [m[0] - self.mark_base[0], m[1] - self.mark_base[1], m[2] - self.mark_base[2]])
             .collect()
     }
-    /// The adaptive tier's routed counts (`layer * 512 + expert`; empty when the tier is off).
+    /// The adaptive tier's routed counts (`layer * experts + expert`; empty when the tier is off).
     pub(crate) fn usage(&self) -> &[f32] {
         &self.usage
     }
@@ -183,7 +186,7 @@ impl ResidencyState {
     pub(crate) fn clear_usage(&mut self) {
         self.usage.iter_mut().for_each(|v| *v = 0.0);
     }
-    /// Add `scale * counts` (`layer * 512 + expert`) to the adaptive tier's routed counts (no-op when it is off).
+    /// Add `scale * counts` (`layer * experts + expert`) to the adaptive tier's routed counts (no-op when it is off).
     pub(crate) fn add_usage(&mut self, counts: &[f32], scale: f32) {
         if self.usage.len() == counts.len() && scale > 0.0 {
             for (u, &c) in self.usage.iter_mut().zip(counts) {
@@ -202,11 +205,12 @@ impl ResidencyState {
         if ids.len() != weights.len() {
             return;
         }
-        let mut record = Vec::with_capacity(8 + 8 * TOP_K);
-        for (row, w) in ids.chunks_exact(TOP_K).zip(weights.chunks_exact(TOP_K)) {
+        let top_k = self.shape.selected;
+        let mut record = Vec::with_capacity(8 + 8 * top_k);
+        for (row, w) in ids.chunks_exact(top_k).zip(weights.chunks_exact(top_k)) {
             record.clear();
             record.extend_from_slice(&(layer as i32).to_le_bytes());
-            record.extend_from_slice(&(TOP_K as i32).to_le_bytes());
+            record.extend_from_slice(&(top_k as i32).to_le_bytes());
             row.iter().for_each(|e| record.extend_from_slice(&e.to_le_bytes()));
             w.iter().for_each(|x| record.extend_from_slice(&x.to_le_bytes()));
             let _ = std::io::Write::write_all(routing, &record);

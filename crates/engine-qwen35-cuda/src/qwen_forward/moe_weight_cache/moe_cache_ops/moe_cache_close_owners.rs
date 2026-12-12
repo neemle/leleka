@@ -24,7 +24,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if let Some(owner) = self.original_prompt_device.take() {
             failed |= owner.close().is_err();
         }
-        self.original_finite_experts = [0; 48 * 512 / 64];
+        self.original_finite_experts = [0; crate::qwen_forward::moe_weight_cache::FINITE_EXPERT_WORDS];
         self.original_span_cache = (0, Vec::new());
         if let Some(bank) = self.original_expert_bank.take() {
             failed |= close_shared(bank, |bank| bank.close().is_err());

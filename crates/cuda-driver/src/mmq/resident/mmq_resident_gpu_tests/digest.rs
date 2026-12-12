@@ -180,5 +180,6 @@ pub(super) fn raw_format(format: MmqFormat) -> RoutedFormat {
         MmqFormat::Iq3SGateUp => RoutedFormat::IQ3_S,
         MmqFormat::Iq4XsGateUp => RoutedFormat::IQ4_XS,
         MmqFormat::Iq4NlGateUp => RoutedFormat::IQ4_NL,
+        _ => unreachable!("a format of the Qwen4-35B files has no Flash-Next fixture"),
     }
 }

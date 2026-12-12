@@ -1,0 +1,67 @@
+schema: 1
+id: flash-next-sm86-16g
+kernel_set: flash-next
+geometry:
+  trunk_layers: 48
+  mtp_layers: 0
+  full_attention_interval: 4
+  embedding_length: 2560
+  vocab_size: 248320
+  context_length: 262144
+  attention_heads: 24
+  attention_kv_heads: 2
+  attention_head_dim: 256
+  rope_dimensions: 64
+  indexer_heads: 4
+  indexer_key_length: 128
+  indexer_top_k: 2048
+  indexer_block: 4
+  expert_count: 512
+  experts_used: 10
+  expert_feed_forward: 640
+  shared_feed_forward: 640
+  hc_count: 4
+  hc_low_rank: 320
+  ssm_state_size: 128
+  ssm_group_count: 16
+  ssm_value_heads: 48
+  ssm_conv_kernel: 4
+  ple_row_width: 160
+model:
+  shards:
+    - bytes: 54817524224
+      sha256: 4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3
+      tensors: 1223
+    - bytes: 28800138432
+      sha256: 316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113
+      tensors: 1
+  ngram:
+    head_vocab_sizes: [20000003, 20000023, 20000033, 20000047, 20000059, 20000063, 20000069, 20000077, 20000081, 20000093, 20000107, 20000147, 20000153, 20000159, 20000161, 20000171]
+    layer_multipliers: [23703573157769, 20109073645365, 8052911324071]
+    table_rows: 320001536
+  ngram_table:
+    - form: kar
+      level: 2
+      bytes: 55295529472
+      sha256: 536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5
+    - form: gguf
+  experts:
+    form: gguf
+  tensor_layout: split
+host:
+  gpu_generation: sm86
+  vram_mib_min: 14000
+  vram_mib_max: 24000
+  ram_gib_min: 22
+host_profile: rtx3080-16g
+# Where the routed experts live: today's hot subset with staging (the fit check never applies).
+placement:
+  expert_residency: subset
+  safety_margin_mib: 512
+  warm_rate_mib_s: 1024
+  kv_quant: int8
+  context_tokens: 262144
+# How a decode window is recorded: today's single stream.
+decode:
+  side_streams: false
+  chain_gr: false

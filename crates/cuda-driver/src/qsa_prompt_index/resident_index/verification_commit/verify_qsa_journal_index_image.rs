@@ -1,7 +1,9 @@
 //! The retained index image of a layer as the fused indexer launch binds it (`LELEKA_SM120_FUSED_QSA_PRELUDE`).
 
 use super::original_verify_qsa_journal::image_addresses;
-use super::{Error, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal, OriginalVerifyRope, Result, whole};
+use super::{
+    Error, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal, OriginalVerifyRope, POSITION_ROW_BYTES, Result, whole,
+};
 use crate::original_verify::qsa::fused_prelude::{IndexImage, IndexRope};
 
 impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
@@ -26,7 +28,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             .rope
             .positions
             .as_ref()
-            .map(|b| whole(self.context, b, self.context.serving_geometry().cells() * 12))
+            .map(|b| whole(self.context, b, self.context.serving_geometry().cells() * POSITION_ROW_BYTES))
             .transpose()?
             .unwrap_or(0);
         Ok(Some(IndexImage { tail, dead, pooled, block_pos, gamma, positions, rope: index_rope(&self.rope) }))

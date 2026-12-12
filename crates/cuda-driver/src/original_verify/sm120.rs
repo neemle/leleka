@@ -23,8 +23,11 @@
 //! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1`
 //! on, `=0` off; a card below compute capability 12.x never takes a switch: the PTX is sm_120 only), and otherwise when
 //! the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates
-//! (`DEFAULT_ON`).
+//! (`DEFAULT_ON`) or the served model's profile asks for it (`KernelSet::decode`, `resolve_for`: the side streams).
 use super::kernels::AssetSpec;
+use leleka_model_profile::DecodeSwitches;
+
+mod absent_kernels;
 
 pub(crate) const E_ATTN_CHUNK_DAILY: &str = "leleka_qsa_decode_chunk_daily";
 pub(crate) const E_ATTN_MERGE_V2: &str = "leleka_qsa_decode_merge_v2";
@@ -188,19 +191,27 @@ fn overridden(over: &std::sync::atomic::AtomicI8, value: bool) -> bool {
 }
 
 impl Sm120Switches {
-    /// The switches for a card of compute capability `major.minor`, from an environment lookup.
+    /// The switches for a card of compute capability `major.minor`, from an environment lookup, with no model's
+    /// decode defaults (`resolve_for` with every one off).
     pub fn resolve(major: i32, minor: i32, get: impl Fn(&str) -> Option<String>) -> Self {
+        Self::resolve_for(major, minor, DecodeSwitches::OFF, get)
+    }
+    /// The switches for a card of compute capability `major.minor` serving a model whose profile asks for `decode`
+    /// (`KernelSet::decode`): a variable that is set wins either way, an unset one takes the model's value on a 12.0
+    /// card.
+    pub fn resolve_for(major: i32, minor: i32, decode: DecodeSwitches, get: impl Fn(&str) -> Option<String>) -> Self {
         let sm120 = major == 12 && minor == 0 && get("LELEKA_SM120_PERF").as_deref().map(str::trim) != Some("0");
         // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the
         // variable says
         let capable = major >= 12;
         let switch = |variable: &str, default_on: bool| capable && one(&get, variable, sm120 && default_on);
+        let side = decode.side_streams;
         Self {
             attn_daily: switch("LELEKA_SM120_ATTN_DAILY", DEFAULT_ON_ATTN_DAILY),
             gu_swiglu: switch("LELEKA_SM120_GU_SWIGLU", DEFAULT_ON_GU_SWIGLU),
-            side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER),
-            side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA),
-            side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED),
+            side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER || side),
+            side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA || side),
+            side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED || side),
             accept_on_device: switch("LELEKA_SM120_ACCEPT_ON_DEVICE", DEFAULT_ON_ACCEPT_ON_DEVICE),
             fused_qsa_prelude: switch("LELEKA_SM120_FUSED_QSA_PRELUDE", DEFAULT_ON_FUSED_QSA_PRELUDE),
             fused_gdn: switch("LELEKA_SM120_FUSED_GDN", DEFAULT_ON_FUSED_GDN),
@@ -219,8 +230,9 @@ impl Sm120Switches {
         SideBranches { gdn: self.side_mixer, qsa: self.side_qsa, shared_expert: self.side_shared }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
-        let s = Self::resolve(major, minor, |k| crate::settings::var(k).ok());
-        Self {
+        let set = crate::arch_ptx::active_kernel_set();
+        let s = Self::resolve_for(major, minor, set.decode, |k| crate::settings::var(k).ok());
+        let wanted = Self {
             attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily),
             gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu),
             side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
@@ -237,7 +249,13 @@ impl Sm120Switches {
             hits_in_combine: s.hits_in_combine,
             wait_m_rows: s.wait_m_rows,
             head_chain_batch: s.head_chain_batch,
+        };
+        static SAID: std::sync::Once = std::sync::Once::new();
+        let refusals = wanted.refusals(set);
+        if !refusals.is_empty() {
+            SAID.call_once(|| refusals.iter().for_each(|line| eprintln!("leleka-serve {line}")));
         }
+        wanted.without(set.absent)
     }
 }
 
@@ -276,6 +294,20 @@ mod tests {
         assert_eq!(on(12, 0, env(&[])), DEFAULT_ON_ATTN_DAILY);
         assert!(!on(12, 1, env(&[])) && !on(10, 0, env(&[])) && !on(8, 6, env(&[])));
         assert!(!on(12, 0, env(&[("LELEKA_SM120_PERF", "0")])));
+    }
+
+    #[test]
+    fn a_model_that_asks_for_side_streams_gets_them_on_a_12_0_card_unless_a_variable_says_otherwise() {
+        let q4 = leleka_model_profile::QWEN4_35B.decode;
+        let flash = leleka_model_profile::FLASH_NEXT.decode;
+        let side = |s: Sm120Switches| (s.side_mixer, s.side_qsa, s.side_shared);
+        assert_eq!(side(Sm120Switches::resolve_for(12, 0, q4, env(&[]))), (true, true, true));
+        assert_eq!(side(Sm120Switches::resolve_for(12, 0, flash, env(&[]))), (false, false, false));
+        assert_eq!(side(Sm120Switches::resolve_for(8, 6, q4, env(&[]))), (false, false, false));
+        assert_eq!(side(Sm120Switches::resolve_for(12, 0, q4, env(&[("LELEKA_SM120_PERF", "0")]))), (false, false, false));
+        let off = env(&[("LELEKA_SM120_SIDE_QSA", "0")]);
+        assert_eq!(side(Sm120Switches::resolve_for(12, 0, q4, off)), (true, false, true));
+        assert_eq!(Sm120Switches::resolve(12, 0, env(&[])), Sm120Switches::resolve_for(12, 0, flash, env(&[])));
     }
 
     #[test]

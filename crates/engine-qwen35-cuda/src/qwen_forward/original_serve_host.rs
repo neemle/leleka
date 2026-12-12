@@ -81,7 +81,7 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx, P> {
     /// A second reference to the verifier's QSA journal, only to read the committed mapped prefixes.
     qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
     /// Model layer index of journal layer `i`.
-    slots: [usize; 12],
+    slots: &'a [usize],
     ple_history: &'a DeviceBuffer<'ctx>,
     policy: &'a OriginalMtpFullPolicy,
     sampling: RequestSampling,
@@ -110,7 +110,7 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx, P> {
     pub(in crate::qwen_forward) history: &'a mut OriginalNativePenaltyHistory<'ctx>,
     pub(in crate::qwen_forward) pool: &'a mut P,
     pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
-    pub(in crate::qwen_forward) slots: [usize; 12],
+    pub(in crate::qwen_forward) slots: &'a [usize],
     pub(in crate::qwen_forward) ple_history: &'a DeviceBuffer<'ctx>,
     pub(in crate::qwen_forward) policy: &'a OriginalMtpFullPolicy,
 }

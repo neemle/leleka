@@ -1,4 +1,4 @@
-//! The OriginalVerifyQsaJournal owner: twelve per-layer resident QSA indices plus their mapped K/V journals for the
+//! The OriginalVerifyQsaJournal owner: the per-layer resident QSA indices plus their mapped K/V journals for the
 //! verifier window; validates that images, norm weights and RoPE tables are disjoint and idle, and begins a window.
 
 use super::verify_qsa_journal_loan::print_of;
@@ -9,7 +9,6 @@ use super::{
     OwnerLoan, Rc, RefCell, Result, overlaps, whole,
 };
 
-type Indices<'ctx> = [OriginalQsaResidentIndex<'ctx>; 12];
 /// The window the bank staged (and its keep count) must be the window armed in `live`.
 pub(super) fn check_armed_window(
     live: &Live,
@@ -47,8 +46,8 @@ fn image_clear(buffer: &DeviceBuffer<'_>, index: &OriginalQsaResidentIndex<'_>) 
 /// Every norm weight is a whole buffer that overlaps no index image.
 fn check_gamma<'ctx>(
     context: &'ctx Context<'ctx>,
-    gamma: &[DeviceRef<'ctx>; 12],
-    indices: &Indices<'ctx>,
+    gamma: &[DeviceRef<'ctx>],
+    indices: &[OriginalQsaResidentIndex<'ctx>],
 ) -> Result<()> {
     for g in gamma.iter() {
         whole(context, g, 512)?;
@@ -59,7 +58,7 @@ fn check_gamma<'ctx>(
     Ok(())
 }
 /// The retained RoPE tables must not overlap any index image.
-fn check_rope_clear(rope: &OriginalVerifyRope<'_>, indices: &Indices<'_>) -> Result<()> {
+fn check_rope_clear(rope: &OriginalVerifyRope<'_>, indices: &[OriginalQsaResidentIndex<'_>]) -> Result<()> {
     for b in indices.iter().flat_map(|i| i.image.iter().flatten()) {
         if let Some(p) = &rope.positions {
             if overlaps(p, b)? {
@@ -77,10 +76,13 @@ fn check_rope_clear(rope: &OriginalVerifyRope<'_>, indices: &Indices<'_>) -> Res
 /// Every index and journal belongs to `context`, is idle and stands at `end`.
 pub(super) fn check_aligned<'ctx>(
     context: &'ctx Context<'ctx>,
-    indices: &Indices<'ctx>,
-    mapped: &[OriginalQsaMappedJournal<'ctx>; 12],
+    indices: &[OriginalQsaResidentIndex<'ctx>],
+    mapped: &[OriginalQsaMappedJournal<'ctx>],
     end: usize,
 ) -> Result<()> {
+    if indices.len() != mapped.len() {
+        return Err(Error::InvalidQwenShape);
+    }
     for (i, m) in indices.iter().zip(mapped.iter()) {
         i.validate_context(context)?;
         m.validate_context(context)?;
@@ -93,11 +95,14 @@ pub(super) fn check_aligned<'ctx>(
 impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
-        indices: [OriginalQsaResidentIndex<'ctx>; 12],
-        mapped: [OriginalQsaMappedJournal<'ctx>; 12],
-        gamma: [DeviceRef<'ctx>; 12],
+        indices: Vec<OriginalQsaResidentIndex<'ctx>>,
+        mapped: Vec<OriginalQsaMappedJournal<'ctx>>,
+        gamma: Vec<DeviceRef<'ctx>>,
         rope: OriginalVerifyRope<'ctx>,
     ) -> Result<Rc<Self>> {
+        if indices.is_empty() || gamma.len() != indices.len() {
+            return Err(Error::InvalidQwenShape);
+        }
         let end = indices[0].next_position();
         check_aligned(context, &indices, &mapped, end)?;
         check_gamma(context, &gamma, &indices)?;
@@ -105,8 +110,8 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         check_rope_clear(&rope, &indices)?;
         Ok(Rc::new(Self {
             context,
-            indices: indices.map(|i| RefCell::new(Some(i))),
-            mapped: mapped.map(|m| RefCell::new(Some(m))),
+            indices: indices.into_iter().map(|i| RefCell::new(Some(i))).collect(),
+            mapped: mapped.into_iter().map(|m| RefCell::new(Some(m))).collect(),
             loan: RefCell::new(OwnerLoan::new()),
             gamma,
             rope,
@@ -124,7 +129,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         if self.failed.get() || c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let (i, m) = (self.index(layer)?, self.kv(layer)?);
             i.validate_context(c)?;
             m.validate_context(c)?;
@@ -133,6 +138,10 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             }
         }
         Ok(())
+    }
+    /// QSA layers of the model this journal owns the indices of.
+    pub fn layers(&self) -> usize {
+        self.indices.len()
     }
     pub(crate) fn identity(&self) -> usize {
         self as *const Self as usize
@@ -145,7 +154,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         consume: impl FnOnce([&DeviceBuffer<'ctx>; 4], &DeviceBuffer<'ctx>) -> Result<R>,
     ) -> Result<R> {
         self.validate_context(self.context)?;
-        if layer >= 12 {
+        if layer >= self.layers() {
             return Err(Error::InvalidQwenShape);
         }
         let i = self.index(layer)?;
@@ -165,7 +174,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         consume: impl FnOnce(&mut OriginalQsaResidentIndex<'ctx>) -> Result<R>,
     ) -> Result<R> {
         self.validate_context(self.context)?;
-        if layer >= 12 || self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
+        if layer >= self.layers() || self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
             return Err(Error::InvalidQwenShape);
         }
         let mut i = self.index_mut(layer)?;
@@ -174,24 +183,23 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         }
         consume(&mut i)
     }
-    /// `with_committed_index(.., checkpoint)` of all twelve layers in one fenced batch (`checkpoint_fenced_all`): the
+    /// `with_committed_index(.., checkpoint)` of every layer in one fenced batch (`checkpoint_fenced_all`): the
     /// caller (the verifier) has waited its commit event, the only writer of these images.
     pub(crate) fn checkpoint_committed_all(
         &self,
         ws: &mut NativeBatchWorkspace<'ctx>,
-    ) -> Result<[OriginalQsaIndexCheckpoint<'ctx>; 12]> {
+    ) -> Result<Vec<OriginalQsaIndexCheckpoint<'ctx>>> {
         self.validate_context(self.context)?;
         if self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
             return Err(Error::InvalidQwenShape);
         }
         let mut held = Vec::new();
-        held.try_reserve_exact(12).map_err(|_| Error::HostAllocation)?;
-        for layer in 0..12 {
+        held.try_reserve_exact(self.layers()).map_err(|_| Error::HostAllocation)?;
+        for layer in 0..self.layers() {
             held.push(self.index_mut(layer)?)
         }
         let mut refs: Vec<&mut OriginalQsaResidentIndex<'ctx>> = held.iter_mut().map(|i| &mut **i).collect();
-        let saved = OriginalQsaResidentIndex::checkpoint_fenced_all(&mut refs, ws)?;
-        saved.try_into().map_err(|_| Error::InvalidQwenShape)
+        OriginalQsaResidentIndex::checkpoint_fenced_all(&mut refs, ws)
     }
     /// Access to the genuine mapped K/V owner is restricted to the driver graph
     /// bridge.  A caller cannot mint a prefix from an index snapshot.
@@ -201,7 +209,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         consume: impl FnOnce(&mut OriginalQsaMappedJournal<'ctx>) -> Result<R>,
     ) -> Result<R> {
         self.validate_context(self.context)?;
-        if layer >= 12 || self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
+        if layer >= self.layers() || self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
             return Err(Error::InvalidQwenShape);
         }
         let mut m = self.kv_mut(layer)?;
@@ -216,7 +224,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// Read only; the window recorder may call it while a window is armed because no state changes.
     pub(crate) fn window_addresses(&self, layer: usize) -> Result<OriginalVerifyQsaWindowAddresses> {
         self.validate_context(self.context)?;
-        if layer >= 12 {
+        if layer >= self.layers() {
             return Err(Error::InvalidQwenShape);
         }
         let (index, kv) = (self.index(layer)?, self.kv(layer)?);
@@ -228,7 +236,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     }
     /// Every index and journal is idle and stands at `position`.
     pub(super) fn check_idle_at(&self, position: usize) -> Result<()> {
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let (i, m) = (self.index(layer)?, self.kv(layer)?);
             if i.in_flight || i.unpublished || i.end != position || m.next_position() != position {
                 return Err(Error::InvalidQwenShape);
@@ -245,9 +253,9 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
         let mut snapshot = self.snapshot.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         snapshot.clear();
-        snapshot.try_reserve_exact(12 * n).map_err(|_| Error::HostAllocation)?;
-        snapshot.resize(12 * n, 0);
-        for layer in 0..12 {
+        snapshot.try_reserve_exact(self.layers() * n).map_err(|_| Error::HostAllocation)?;
+        snapshot.resize(self.layers() * n, 0);
+        for layer in 0..self.layers() {
             let i = self.index(layer)?;
             i.read_window_state(&mut snapshot[layer * n..(layer + 1) * n])?;
         }
@@ -265,7 +273,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         self.snapshot_window_state()?;
         // All immutable borrows above are gone. This single-thread-affine owner
         // has no escaping RefMut; the fixed pass performs no fallible allocation.
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let mut i = self.index_mut(layer)?;
             i.in_flight = true;
             i.unpublished = true;
@@ -282,7 +290,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         layer: usize,
     ) -> Result<()> {
         self.validate_context(journal.context())?;
-        if layer >= 12 {
+        if layer >= self.layers() {
             return Err(Error::InvalidQwenShape);
         }
         let i = self.index(layer)?;

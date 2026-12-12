@@ -64,6 +64,7 @@ pub use leleka_cuda_model::original_mtp_loader::{
 pub use leleka_cuda_model::serving_context::{
     KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
 };
+pub use leleka_cuda_model::{DraftKind, DraftShape, DraftTensor};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use crate::qwen_dispatch::batch_gr_preview::GrBatchModule;
@@ -138,7 +139,7 @@ pub use crate::qsa_prompt_attention::{
 pub use crate::qsa_prompt_index::{
     OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, OriginalQsaResidentAppendTarget,
     QSA_PROMPT_INDEX_BYTES, QsaChunkPrior, QsaChunkRows, QsaIndexPrior, QsaKvAppendTarget, QsaPromptIndexPrefix,
-    QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection, ResidentContinuation, ScalarStepRows,
+    QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection, QsaWidths, ResidentContinuation, ScalarStepRows,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use crate::qsa_prompt_kv::{
@@ -231,7 +232,8 @@ pub use crate::original_verify::sm120::set_overrides as set_sm120_overrides;
 pub use crate::original_verify::{
     MAX_PCIE_FETCHES as ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalVerifier, OriginalVerifyBank,
     OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGdnJournal,
-    OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyGpuPlan,
+    OriginalVerifyExtent, OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry,
+    OriginalVerifyGpuPlan,
     OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource, OriginalVerifyRearm,
     OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
     OriginalVerifyWindowTokens,
@@ -271,10 +273,11 @@ pub use crate::original_verify::{
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use crate::original_verify::{
-    HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalVerifyExpertFormats, OriginalVerifyGdnProjections,
+    HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalGdnShape, OriginalHcShape, OriginalVerifyExpertFormats,
+    OriginalVerifyGdnProjections,
     OriginalVerifyGrBinding, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights, OriginalVerifyNativeMatrix,
     OriginalVerifyProjBinding, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyQsaLayerWeights,
-    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PLE_SCRATCH_BYTES, PleBuffers, PleKeyBuffer, QsaRope,
+    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PleBuffers, PleKeyBuffer, QsaRope,
     unsealed_window_assets,
 };
 #[cfg(all(
