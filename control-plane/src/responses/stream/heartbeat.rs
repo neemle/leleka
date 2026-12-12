@@ -6,8 +6,8 @@ use super::{Context, Infallible, Pin, Poll, SseEvent, Stream, Value, json, mpsc}
 use std::{future::Future, time::Duration};
 use tokio::time::{Sleep, sleep};
 
-/// How long a stream may be silent before it says again that the response is in progress. The interval of the comment
-/// keep-alive, which is therefore never due once there is an event to repeat.
+/// How long a stream may be silent before it says again that the response is in progress. The same interval as the
+/// comment keep-alive, which stays for intermediaries and may still be sent beside an event.
 const HEARTBEAT_AFTER: Duration = Duration::from_secs(15);
 
 /// The event to repeat and the numbering, which the repeats shift.
