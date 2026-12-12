@@ -208,7 +208,15 @@ fn governor_args(
             .and_then(InheritedKarArchive::sparse_extents)
             .map(|spans| leleka_memory::lock::spans_bytes(&spans)),
         expert_source_mapped: options.expert_source == original_serve::ExpertSource::Mapped,
+        expert_bank_bytes: served_bank_bytes(env),
         prefix: options.prefix_cache.as_ref().map(|p| p.budget_bytes),
         prompt_cache: options.prompt_cache,
     }
+}
+
+/// The routed-expert bank of the model this load serves, as the header of its shard 0 declares it.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn served_bank_bytes(env: &LoadEnv<'_>) -> u64 {
+    let trunk = env.serving.kernel_set.geometry.trunk_layers;
+    leleka_model_format::qwen4exp::routed_expert_bytes(&env.config.shard0, trunk).unwrap_or(0)
 }

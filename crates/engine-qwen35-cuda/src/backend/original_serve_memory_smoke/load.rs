@@ -97,6 +97,11 @@ fn start_governor(
             kar_file_backed: Some(inherited.file_backed()),
             kar_sparse_bytes: None,
             expert_source_mapped: plan.experts_mapped,
+            expert_bank_bytes: leleka_model_format::qwen4exp::routed_expert_bytes(
+                &required_path("LELEKA_STRA169_IQ3S_SHARD0"),
+                leleka_cuda_driver::FLASH_NEXT.geometry.trunk_layers,
+            )
+            .expect("the shard 0 header names the expert bank"),
             prefix: plan.prefix_arg(),
             prompt_cache: 6,
         },

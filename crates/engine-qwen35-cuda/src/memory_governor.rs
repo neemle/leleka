@@ -23,9 +23,6 @@ use fixed_items::fixed_items;
 /// Bytes of a conversation checkpoint (the GDN/PLE images, the draft ring and the index tails): 118 MB measured by the
 /// conversation-cache work, used to size `--prompt-cache` against the budget.
 pub(crate) const CHECKPOINT_BYTES: u64 = 118 << 20;
-/// The routed-expert bank as a RAM copy (`--expert-source resident`):, "page-locked RAM copy (50.3
-/// GB)". Replaced by the loader's own report once it has run (`ResidentExpertSourceReport::charged_bytes`).
-pub(crate) const RESIDENT_BANK_BYTES: u64 = 50_300_000_000;
 /// Pinned staging rings, the MTP pack staging, the CPU pool scratch and the empty-prompt checkpoints taken at open.
 /// The same steps with the bank as a RAM copy (`--expert-source resident`): the real service (e2e job 945) took 54,771
 /// MiB of `MemAvailable` from the idle holder (68,762 -> 13,991 MiB); minus the 46.85 GiB bank and the 3.09 GiB K/V
@@ -49,6 +46,9 @@ pub(crate) struct StartArgs {
     /// Bytes the sealed memfd really holds when it is sparse (`None`: the whole pinned archive).
     pub kar_sparse_bytes: Option<u64>,
     pub expert_source_mapped: bool,
+    /// Bytes of the served model's routed-expert bank, from the header of its shard 0 (`routed_expert_bytes`). 0: the
+    /// header could not be read, and the load refuses that file when it binds it.
+    pub expert_bank_bytes: u64,
     /// `None`: no prefix cache; `Some(None)`: auto; `Some(Some(bytes))`: explicit (0 = off).
     pub prefix: Option<Option<u64>>,
     pub prompt_cache: usize,
@@ -57,9 +57,10 @@ pub(crate) struct StartArgs {
 /// The pages of a file-mapped expert bank are reclaimable, so `MemAvailable` counts them as free, but they are the
 /// working set of every decode and prefill: a cache sized into them makes the kernel evict experts and swap anonymous
 /// memory instead (laptop, WSL2: VmSwap grew to 4.4 GiB and the swap-out monitor shed repeatedly with a 20 GiB `auto`
-/// cache). Half of the host RAM, at most the bank, stays out of the elastic budget.
-pub(crate) fn mapped_working_set(mem_total: u64, bank_bytes: u64) -> u64 {
-    (mem_total / 2).min(bank_bytes)
+/// cache). Half of the host RAM stays out of the elastic budget, or the operator's `LELEKA_MAPPED_WORKING_SET_GIB` (the
+/// Windows workstation preset sets it): never more than the served model's bank.
+fn mapped_working_set(mem_total: u64, bank_bytes: u64, wished_gib: Option<f64>) -> u64 {
+    wished_gib.map_or(mem_total / 2, |gib| (gib * (1u64 << 30) as f64) as u64).min(bank_bytes)
 }
 
 fn refusal_error(text: String) -> BackendError {
@@ -82,16 +83,13 @@ pub(crate) fn install(memory: &MemoryServices, laptop: bool, settings: &Settings
 }
 
 /// The RAM the plan expects the hot part of a file-mapped expert bank to hold (0 for a RAM copy); the cache budgets of
-/// the open subtract it. `LELEKA_MAPPED_WORKING_SET_GIB` sets it (the workstation preset on Windows does).
+/// the open subtract it.
 fn mapped_reserve(g: &Governor, args: &StartArgs, settings: &Settings) -> u64 {
     if !args.expert_source_mapped {
         return 0;
     }
     let total = g.probe().effective_total().unwrap_or(0);
-    settings.serve.mapped_working_set_gib.map_or_else(
-        || mapped_working_set(total, RESIDENT_BANK_BYTES),
-        |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
-    )
+    mapped_working_set(total, args.expert_bank_bytes, settings.serve.mapped_working_set_gib)
 }
 
 fn kar_form(args: &StartArgs) -> KarForm {
@@ -360,3 +358,6 @@ pub(crate) fn guard_archive(
 ) -> Result<(), BackendError> {
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
