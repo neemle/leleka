@@ -20,13 +20,14 @@ impl QsaPromptAttentionCompletion<'_, '_> {
     }
     pub fn into_values(self) -> Result<Box<[f32]>> {
         self.owner.validate()?;
+        let words = self.owner.output_words(self.t);
         let mut all = Vec::new();
-        all.try_reserve_exact(self.t * 6144 * 4).map_err(|_| Error::HostAllocation)?;
-        all.resize(self.t * 6144 * 4, 0);
+        all.try_reserve_exact(words * 4).map_err(|_| Error::HostAllocation)?;
+        all.resize(words * 4, 0);
         crate::qsa_prompt_kv::read_range(self.owner.output.as_ref().ok_or(Error::ContextPoisoned)?, 0, &mut all)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(self.t * 6144).map_err(|_| Error::HostAllocation)?;
-        for b in all[..self.t * 6144 * 4].chunks_exact(4) {
+        values.try_reserve_exact(words).map_err(|_| Error::HostAllocation)?;
+        for b in all[..words * 4].chunks_exact(4) {
             values.push(f32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?));
         }
         Ok(values.into_boxed_slice())

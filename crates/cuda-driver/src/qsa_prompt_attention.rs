@@ -33,6 +33,8 @@ pub struct QsaPromptAttention<'ctx> {
     /// path never touches it and stays byte-for-byte what it was.
     variants: Option<Module>,
     switches: SelectSwitches,
+    /// Floats of one query/output row of the kernel set the module was loaded for (`query_row_words`).
+    row_words: usize,
     failed: bool,
 }
 pub struct QsaPromptAttentionCompletion<'loan, 'ctx> {
