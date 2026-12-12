@@ -20,7 +20,10 @@ use leleka_cuda_driver::{
 use std::rc::Rc;
 fn driver(e: leleka_cuda_driver::Error) -> Error {
     match e {
-        leleka_cuda_driver::Error::NonFiniteMmqOutput(_) => Error::NonFinite,
+        leleka_cuda_driver::Error::NonFiniteMmqOutput(label) => {
+            crate::bringup_trace!("DBG non-finite output of the driver: {label} (qsa prompt index)");
+            Error::NonFinite
+        }
         other => super::qsa_index::driver_error(other),
     }
 }

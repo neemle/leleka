@@ -44,10 +44,13 @@ case "$OUT" in /dev/shm/*) ;; *) echo "refusing: Q4_OUT must be under /dev/shm (
 for b in leleka-inference leleka-daemon leleka-cli leleka-api; do [ -x "$BIN/$b" ] || { echo "missing $BIN/$b" >&2; exit 3; }; done
 [ -f "$Q4_DIR/Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf" ] || { echo "no shards in $Q4_DIR" >&2; exit 3; }
 # the shared GPU lock (the speed agent's batches hold it too): wait for it here, hold it for the whole arm; the children do not inherit it
+# Q4_LOCK_HELD=1: the caller (a wrapper running several stacks in one GPU slot) already holds the lock on its fd 9
+if [ -z "${Q4_LOCK_HELD:-}" ]; then
 exec 9>>/dev/shm/q4-gpu.lock
 log "waiting for /dev/shm/q4-gpu.lock"
 flock 9
 log "holding /dev/shm/q4-gpu.lock"
+fi
 if pgrep -u "$USER" -f '/leleka-(inference|api|daemon) ' >/dev/null; then
   echo "refusing to start: a stack process of this user is already running" >&2; pgrep -a -u "$USER" -f '/leleka-(inference|api|daemon) ' >&2; exit 3
 fi

@@ -288,6 +288,9 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             return Err(Error::InvalidDriverValue("QSA unused status"));
         }
         if flags[..24].iter().any(|x| *x != 0) {
+            if crate::driver_errors_traced() {
+                eprintln!("DBG qsa prompt index non-finite status words (non-resident run): {:?}", &flags[..24]);
+            }
             return Err(Error::NonFiniteMmqOutput("QSA prompt normalized/index/scores"));
         }
         Ok(())

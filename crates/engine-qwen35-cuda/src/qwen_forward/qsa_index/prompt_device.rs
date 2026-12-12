@@ -27,7 +27,10 @@ const ROLES: [QsaMatrixRole; 6] = [
 ];
 fn device_error(e: DriverError) -> Error {
     match e {
-        DriverError::NonFiniteMmqOutput(_) => Error::NonFinite,
+        DriverError::NonFiniteMmqOutput(label) => {
+            crate::bringup_trace!("DBG non-finite output of the driver: {label} (qsa index prompt device)");
+            Error::NonFinite
+        }
         other => driver_error(other),
     }
 }

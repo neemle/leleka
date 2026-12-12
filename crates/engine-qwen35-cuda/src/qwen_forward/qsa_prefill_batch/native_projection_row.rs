@@ -12,7 +12,10 @@ use super::{
 
 pub(super) fn native_error(error: leleka_cuda_driver::Error) -> Error {
     match error {
-        leleka_cuda_driver::Error::NonFiniteMmqOutput(_) => Error::NonFinite,
+        leleka_cuda_driver::Error::NonFiniteMmqOutput(label) => {
+            crate::bringup_trace!("DBG non-finite output of the driver: {label} (qsa native projection row)");
+            Error::NonFinite
+        }
         other => super::super::qsa_index::driver_error(other),
     }
 }
