@@ -3,7 +3,8 @@
 
 use super::{
     Admission, BackendError, ErrorCode, ForwardError, GenerationRequest, GpuProbe, LoadPhase, Ordering,
-    OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PrefixTail, ServeFailure, Shared,
+    ModelBinding, OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PrefixTail,
+    ServeFailure, Shared,
     StackConfig, Usage, exhausted, invalid, load_failure,
 };
 
@@ -68,13 +69,15 @@ fn prefix_config(
 }
 
 /// The serve stack's configuration for these settings (everything except the weights, which stay loaded), over the
-/// engine's memory services and the operator settings of the engine.
+/// engine's memory services, the operator settings of the engine and the kernels of the bound model.
 pub(super) fn stack_config(
     options: &OriginalServeOptions,
     context_tokens: u32,
-    (memory, settings): (&leleka_memory::MemoryServices, &crate::settings::Settings),
+    (memory, binding): (&leleka_memory::MemoryServices, &ModelBinding),
 ) -> Result<StackConfig, BackendError> {
-    Ok(StackConfig { memory: memory.clone(), ..options_config(options, context_tokens, settings)? })
+    let mut config = options_config(options, context_tokens, binding.settings())?;
+    config.expert_tier = config.expert_tier.for_kernel_set(binding.serving().kernel_set);
+    Ok(StackConfig { memory: memory.clone(), ..config })
 }
 
 fn options_config(
@@ -104,7 +107,8 @@ fn options_config(
     Ok(config)
 }
 
-/// The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
+/// The VRAM expert tier the operator asked for. Unset, it is off for a model with CPU expert kernels and on for one
+/// without them (`ExpertTierConfig::for_kernel_set`).
 fn expert_tier_config(
     settings: &crate::settings::Settings,
 ) -> Result<crate::qwen_forward::original_serve_residency::ExpertTierConfig, BackendError> {
