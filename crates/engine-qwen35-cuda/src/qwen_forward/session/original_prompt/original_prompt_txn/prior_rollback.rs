@@ -161,13 +161,21 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         let DraftRollback { draft, prior } = rollback;
         self.phase.failed.set(true);
         let mut first = draft.restore_physical(binding, dense, prior).err();
+        let draft_error = first;
+        let mut target_failed = false;
         if let Err(error) = self.session.restore_original_checkpoint(binding, dense, layers, checkpoint) {
+            target_failed = true;
             first.get_or_insert(error);
         }
         if first.is_none() {
             first = self.rebind_draft(draft, prior);
         }
         if let Some(error) = first {
+            // a draft that only refused (nothing touched) while the target came back is not a lost owner: the request
+            // fails, the ring waits for the reset to the empty prompt, the executor stays usable (STRA-414)
+            if draft.settle_refusal(target_failed, draft_error.as_ref()) {
+                return Ok(());
+            }
             draft.mark_failed();
             self.session.note_mtp_failure(&error);
             Err(error)
