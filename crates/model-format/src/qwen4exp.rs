@@ -261,6 +261,8 @@ pub use expert_source_bank::ProvisionalExpertSource;
 
 mod file_expert_source;
 pub use file_expert_source::{FileExpertExtent, FileExpertSourceLease};
+mod routed_expert_bytes;
+pub use routed_expert_bytes::routed_expert_bytes;
 
 mod binding_topology;
 mod pinned_model;
