@@ -4,9 +4,10 @@
 //! owned_handle_verifies_artifact_and_streams_exact_tensor_bytes_with_bounded_chunks ....
 
 use super::{
-    Digest, OwnedFixture, STREAM_BUFFER_BYTES, Sha256, VerifiedGgufFile, check_flash_next_profile, inspect, string,
-    tensor_index, tensor_sha256, kernel_set_refusal,
+    Digest, OwnedFixture, STREAM_BUFFER_BYTES, Sha256, VerifiedGgufFile, check_flash_next_profile, header_kernel_set,
+    inspect, kernel_set_refusal, refusal_of_declared_set, string, tensor_index, tensor_sha256,
 };
+use leleka_model_profile::KernelSet;
 
 type ProfileEntries = Vec<(&'static str, u32, Vec<u8>)>;
 
@@ -104,19 +105,40 @@ fn assert_every_integer_width_is_admitted(path: &std::path::Path) {
     }
 }
 
-#[test]
-fn a_shape_whose_kernel_set_is_not_ready_is_refused_from_the_header() {
-    let path = std::env::temp_dir().join(format!("leleka-gguf-kernels-{}", std::process::id()));
-    write_profile(&path, good_profile());
-    assert_eq!(kernel_set_refusal(&path), None);
+/// A header of the Qwen4 shape: 41 blocks (40 of the trunk and the MTP block), its width, heads and expert counts, in
+/// the order of `PROFILE_FIELDS`.
+fn write_qwen4_profile(path: &std::path::Path) {
     let mut entries = good_profile();
     for (entry, value) in entries.iter_mut().zip([41u32, 2048, 16, 2, 256, 8]) {
         entry.2 = value.to_le_bytes().to_vec();
     }
-    write_profile(&path, entries);
-    assert!(kernel_set_refusal(&path).unwrap().contains("qwen4-35b"));
+    write_profile(path, entries);
+}
+
+#[test]
+fn a_shape_whose_kernel_set_is_not_ready_is_refused_from_the_header() {
+    let path = std::env::temp_dir().join(format!("leleka-gguf-kernels-{}", std::process::id()));
+    write_qwen4_profile(&path);
+    let blocked = |set: &KernelSet| KernelSet { blocker: Some("no device has run it"), ..*set }.refusal();
+    let reason = refusal_of_declared_set(&path, blocked).unwrap();
+    assert_eq!(reason, "kernel set qwen4-35b cannot serve yet: no device has run it");
+    let uncompiled = |set: &KernelSet| KernelSet { compiled_for: &[], ..*set }.refusal();
+    let reason = refusal_of_declared_set(&path, uncompiled).unwrap();
+    assert_eq!(reason, "kernel set qwen4-35b has no compiled kernels in this build");
     std::fs::remove_file(&path).unwrap();
+    assert_eq!(refusal_of_declared_set(&path, blocked), None);
+}
+
+#[test]
+fn both_shipped_kernel_sets_are_admitted_from_the_header() {
+    let path = std::env::temp_dir().join(format!("leleka-gguf-admitted-{}", std::process::id()));
+    write_profile(&path, good_profile());
+    assert_eq!(header_kernel_set(&path).unwrap().id, "flash-next");
     assert_eq!(kernel_set_refusal(&path), None);
+    write_qwen4_profile(&path);
+    assert_eq!(header_kernel_set(&path).unwrap().id, "qwen4-35b");
+    assert_eq!(kernel_set_refusal(&path), None);
+    std::fs::remove_file(&path).unwrap();
 }
 
 #[test]
