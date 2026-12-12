@@ -55,22 +55,29 @@ def parse_api(lines):
 
 
 def join(engine, api, spec):
-    """Engine records in request order, with the API's finish reason and the spec stats when the counts allow it."""
-    out, unmatched = [], 0
-    use_api = len(api) == len(engine)
+    """Engine records in request order, with the API's finish reason and the spec stats.
+
+    The API writes "generation done" only for a generation that succeeded, the engine also a line for one whose answer the API
+    refused afterwards (a tool call that breaks its schema); a generation whose client left may have an API record and no
+    engine line. The two lists are matched in order by the prompt size, looking a few API records ahead. `api_joined` says that
+    every API record of a client that stayed found its engine record; `unmatched_pairs` counts engine records without one.
+    """
+    out, unmatched, next_api, matched = [], 0, 0, set()
     use_spec = len(spec) == len(engine)
     for i, e in enumerate(engine):
         r = dict(e)
-        if use_api:
-            a = api[i]
-            if a["prompt"] == e["ptok"]:
-                r.update(finish=a["finish"], t_ms=a["t_ms"], disc=a["disc"])
-            else:
-                unmatched += 1
+        found = next((k for k in range(next_api, min(next_api + 4, len(api))) if api[k]["prompt"] == e["ptok"]), None)
+        if found is None:
+            unmatched += 1
+        else:
+            r.update(finish=api[found]["finish"], t_ms=api[found]["t_ms"], disc=api[found]["disc"])
+            matched.add(found)
+            next_api = found + 1
         if use_spec:
             r.update(accepted=spec[i]["accepted"], offered=spec[i]["offered"])
         out.append(r)
-    return out, {"api_joined": use_api, "spec_joined": use_spec, "unmatched_pairs": unmatched}
+    joined = all(k in matched or a["disc"] for k, a in enumerate(api))
+    return out, {"api_joined": joined, "spec_joined": use_spec, "unmatched_pairs": unmatched}
 
 
 def bucket_stats(reqs):

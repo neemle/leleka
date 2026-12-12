@@ -87,6 +87,15 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((f["engine_requests_total"], f["engine_failures"], f["by_class"], f["by_prompt_bucket"]), (3, 1, {"NonFinite": 1}, {"32-64k": 1}))
         self.assertEqual((f["joined_with_api"], f["failed_ms"]), (True, 92))
 
+    def test_an_engine_record_without_an_api_answer_does_not_shift_the_join(self):
+        run = self.make_run()
+        with open(os.path.join(run, "inference.log"), "w") as f:
+            f.write("\n".join([engine("a", 1000, 0, 30, 10, 500, 100), engine("x", 7000, 0, 20, 5, 100, 50),
+                               engine("b", 20000, 15000, 60, 20, 2500, 400)]) + "\n")
+        r = rep.build(run)
+        self.assertEqual(r["summary"]["finish_reasons"], {"stop": 1, "?": 1, "length": 1})
+        self.assertEqual((r["summary"]["joined"]["api_joined"], r["summary"]["joined"]["unmatched_pairs"]), (True, 1))
+
     def test_a_count_mismatch_is_not_joined(self):
         run = self.make_run()
         with open(os.path.join(run, "leleka-api.log"), "a") as f:
