@@ -1,0 +1,5 @@
+# STRA-414: the probeA cold failure. Turn 1 of the Codex session (11,011 tokens) was the first request after the engine start and failed three
+# times with NonFinite; turn 2 (11,087 tokens, the same prompt plus the resume message) completed. The bodies are rebuilt from the probeA
+# rollout with the Codex CLI against a recording stub (every input item verbatim in the rollout).
+--bodies /dev/shm/q4-nf --pattern body-turn{}.json --seq 1 --retry-failed 2
+--bodies /dev/shm/q4-nf --pattern body-turn{}.json --seq 2

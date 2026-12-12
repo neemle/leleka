@@ -122,7 +122,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)
     }
     /// The guard scan and fence, the attention kernel and the output finiteness scan, on `run` (`run_in` or
-    /// `run_resident`).
+    /// `run_resident`). The output scan covers the floats the kernel writes (`output_words`), not the whole bank row.
     pub(in super::super) fn run_passes(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
@@ -139,7 +139,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         args.extend([Arg::F32(1.442_695_0_f32 / 16.0), Arg::U64(out), Arg::I32(2051)]);
         let attention = LaunchGeometry::new([t as u32, 2, 1], 128, plan.shared);
         run(self, plan.entry(plan.attn_ix), w, attention, Arguments::new(args)?)?;
-        let scan = Arguments::new(vec![Arg::U64(out), Arg::I32((t * 6144) as i32), Arg::U64(status)])?;
+        let scan = Arguments::new(vec![Arg::U64(out), Arg::I32(self.output_words(t) as i32), Arg::U64(status)])?;
         run(self, plan.entry(plan.scan_ix), w, LaunchGeometry::new([guard_grid(t), 1, 1], 256, 0), scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
@@ -211,7 +211,6 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         r
     }
 }
-
 impl KernelPlan {
     pub(in super::super) fn of(kernel: PromptAttnKernel) -> Result<Self> {
         match kernel {

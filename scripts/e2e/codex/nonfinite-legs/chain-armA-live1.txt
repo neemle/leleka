@@ -1,0 +1,4 @@
+# STRA-414: the warm chain of arm A (armA-live1): request 16 (45,122 tokens, a warm tail on a reused 44.5k prefix) failed with NonFinite after
+# 245 ms, request 19 (48,188 tokens) after 587 ms; both completed when sent again with a cold cache. Replayed from a fresh engine, greedy, one
+# request at a time, as the Codex CLI sent them. A failed request is sent once more, as the Codex CLI does.
+--bodies /dev/shm/q4-agentic/nonfinite/armA-live1/run/bodies --seq 1-19 --retry-failed 1

@@ -22,6 +22,7 @@ pub(in super::super) fn validate_ids(ids: &[i32], n: u64, bound_cells: u64) -> R
 }
 pub(super) fn validate_half(word: u16) -> Result<()> {
     if word & 0x7c00 == 0x7c00 {
+        crate::bringup_trace!("DBG non-finite half word {word:#06x} (qsa validate_half)");
         return Err(Error::NonFinite);
     }
     Ok(())
@@ -30,7 +31,8 @@ pub(in super::super) fn validate_values(v: &[f32], n: usize) -> Result<()> {
     if v.len() != n {
         return Err(Error::InvalidDimension);
     }
-    if v.iter().any(|x| !x.is_finite()) {
+    if let Some(at) = v.iter().position(|x| !x.is_finite()) {
+        crate::bringup_trace!("DBG non-finite host value {} at index {at} of {} (qsa validate_values)", v[at], v.len());
         return Err(Error::NonFinite);
     }
     Ok(())

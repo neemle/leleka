@@ -5,7 +5,7 @@
 use super::{
     CompletedDraftKv, DenseWeightCache, Error, ModelBinding, MtpInt8Snapshot, MtpOriginalInt8, OriginalDraftCheckpoint,
     OriginalDraftPublication, OriginalDraftSession, OriginalPromptTxn, QwenSession, Result, TargetStepOrigin,
-    draft_driver_error, published_first_materialized,
+    draft_driver_error, published_first_materialized, window_refused,
 };
 
 impl<'ctx> OriginalDraftSession<'ctx> {
@@ -22,7 +22,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
     ) -> Result<R> {
         if self.failed
             || !self.binding.matches(&binding.identity())
-            || !self.origin.same_prefix(origin)
+            || !self.continues_from(origin)
             || !std::ptr::eq(self.context, session.mtp_context()?)
         {
             return Err(Error::IdentityMismatch);
@@ -40,7 +40,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
     ) -> Result<()> {
         if completed.next_position() != end
             || end == 0
-            || first_materialized > end.saturating_sub(leleka_cuda_driver::MTP_ORIGINAL_WINDOW)
+            || window_refused(self.idle, first_materialized, end, leleka_cuda_driver::MTP_ORIGINAL_WINDOW)
             || !completed.owner_id().same_owner(&self.snapshot.owner_id())
         {
             crate::bringup_trace!(
@@ -110,7 +110,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         if self.failed
             || !self.binding.matches(&binding.identity())
             || !prior.binding.matches(&self.binding)
-            || !self.origin.same_prefix(&prior.origin)
+            || !self.continues_from(&prior.origin)
         {
             return Err(Error::IdentityMismatch);
         }
@@ -137,7 +137,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         empty: &OriginalDraftCheckpoint,
         actual: &TargetStepOrigin,
     ) -> bool {
-        self.failed
+        self.failed_by_device()
             || !self.binding.matches(&binding.identity())
             || !empty.binding.matches(&self.binding)
             || empty.origin.next_position() != 0
@@ -160,7 +160,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             || !actual.same_session(&point.origin)
             || !self.origin.same_session(actual)
             || point.origin.next_position() != actual.next_position()
-            || (point.snapshot.next_position() as u64) < actual.next_position()
+            || (!self.idle && (point.snapshot.next_position() as u64) < actual.next_position())
             || point.first_materialized > point.snapshot.next_position()
     }
     /// A new request starts from the empty prompt: roll the ring back to the empty snapshot taken at load
@@ -182,6 +182,11 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         self.origin = actual;
         self.snapshot = empty.snapshot.clone();
         self.first_materialized = 0;
+        // the empty ring holds no history: a refusal that touched nothing is healed by standing there again
+        if self.refused {
+            self.failed = false;
+            self.refused = false;
+        }
         Ok(())
     }
     /// Conversation resume (generate.cpp `mtp.kv_restore(resume)` after a checkpoint restore): roll the ring
@@ -217,10 +222,10 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         actual: &TargetStepOrigin,
     ) -> Result<()> {
         if self.failed
-            || !self.origin.same_prefix(&prior.origin)
+            || !self.continues_from(&prior.origin)
             || !actual.same_session(&prior.origin)
             || actual.next_position() != prior.origin.next_position()
-            || (prior.snapshot.next_position() as u64) < actual.next_position()
+            || (!self.idle && (prior.snapshot.next_position() as u64) < actual.next_position())
         {
             self.failed = true;
             return Err(Error::IdentityMismatch);

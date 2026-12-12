@@ -292,6 +292,11 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         draft: &mut OriginalDraftSession<'ctx>,
         upto: i64,
     ) -> Result<()> {
+        // a serve that drafts nothing never reads the ring: it stands where the earlier prompt left it, behind the
+        // restored target, and there is nothing to bring back
+        if draft.is_idle() {
+            return Ok(());
+        }
         let origin = session.target_origin()?;
         let actor = self.mtp_actor(binding)?;
         draft.with_mtp_current_ring(binding, session, &origin, |ring, prior| {

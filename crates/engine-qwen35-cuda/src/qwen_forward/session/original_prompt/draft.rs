@@ -16,6 +16,9 @@ pub(in crate::qwen_forward) struct OriginalDraftSession<'ctx> {
     failed: bool,
     /// The serve policy drafts nothing: the ring is not advanced after the prompt, so it may stand behind the target.
     idle: bool,
+    /// The ring was marked failed by a refusal that touched nothing (a rollback precondition), not by a device error:
+    /// the reset to the empty prompt heals it.
+    refused: bool,
 }
 pub(in crate::qwen_forward) struct OriginalDraftCheckpoint {
     binding: BindingIdentity,
@@ -83,5 +86,5 @@ pub(in crate::qwen_forward) use window_origins::WindowOrigins;
 mod original_draft_checkpoint;
 mod original_draft_session_ring_restore;
 mod published_first_materialized;
-use published_first_materialized::draft_driver_error;
+use published_first_materialized::{draft_driver_error, window_refused};
 use published_first_materialized::published_first_materialized;

@@ -5,6 +5,7 @@ use super::{
     A, Arguments, CAP, Error, IndexProgramSpans, Launch, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior,
     QsaPromptIndexWorkspace, Result, encode, ffi,
 };
+use super::query_rows::QueryRows;
 use crate::ple_batch_ffi::Blas;
 use leleka_cuda_model::serving_context::ServingContext;
 
@@ -209,9 +210,11 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             None => self.handle(7, n * 12288 * 4)?,
         };
         let split = vec![A::Address(qfull), A::Address(out[2]), A::I64(plan.t as i64)];
-        push_launch(commands, &plan.serving, Launch::Split((n * 6144) as u32), split)?;
-        push_norm_rope(commands, plan, (out[2], gamma[0]), (24, 256, 6144))?;
-        push_scan(commands, plan, out[2], n * 6144, 1)?;
+        let rows = QueryRows::of(plan.serving.kernel_set.geometry.dims());
+        push_launch(commands, &plan.serving, Launch::Split(rows.words(n) as u32), split)?;
+        let [heads, head_dim, stride] = rows.norm_rope_shape();
+        push_norm_rope(commands, plan, (out[2], gamma[0]), (heads as u32, head_dim as i32, stride))?;
+        push_scan(commands, plan, out[2], rows.words(n), 1)?;
         push_norm_rope(commands, plan, (plan.iq, gamma[2]), (4, 128, 512))?;
         push_scan(commands, plan, plan.iq, n * 512, 2)?;
         self.push_pool_scores_round(commands, plan, gamma[3], out)
@@ -288,6 +291,9 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             return Err(Error::InvalidDriverValue("QSA unused status"));
         }
         if flags[..24].iter().any(|x| *x != 0) {
+            if crate::driver_errors_traced() {
+                eprintln!("DBG qsa prompt index non-finite status words (non-resident run): {:?}", &flags[..24]);
+            }
             return Err(Error::NonFiniteMmqOutput("QSA prompt normalized/index/scores"));
         }
         Ok(())

@@ -38,6 +38,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             first_materialized: 0,
             failed: false,
             idle: false,
+            refused: false,
         })
     }
     /// Literal MtpDrafter::init handoff.  The shared-layout constructor owns
@@ -68,6 +69,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             first_materialized: 0,
             failed: false,
             idle: false,
+            refused: false,
         })
     }
     /// The ring stands on the target prefix: exactly, or, when the serve drafts nothing, anywhere on the same session
@@ -81,6 +83,38 @@ impl<'ctx> OriginalDraftSession<'ctx> {
     /// Marks the policy of this serve as one that drafts nothing (an MTP chain of zero).
     pub(in crate::qwen_forward) fn set_idle(&mut self, idle: bool) {
         self.idle = idle;
+    }
+    /// The serve drafts nothing: the ring is not advanced after the prompt and is never read, so it may stand behind
+    /// the target (a conversation resume after a generated reply leaves it at the end of the earlier prompt).
+    pub(in crate::qwen_forward) fn is_idle(&self) -> bool {
+        self.idle
+    }
+    /// The ring continues from `other`: the same prefix, or, for an idle ring, anywhere on the same session.
+    pub(super) fn continues_from(&self, other: &TargetStepOrigin) -> bool {
+        if self.idle { self.origin.same_session(other) } else { self.origin.same_prefix(other) }
+    }
+    /// A rollback of the draft stopped at a precondition and changed nothing: the ring is unusable for drafting until
+    /// the reset to the empty prompt, but its device state and the target's are intact.
+    pub(in crate::qwen_forward) fn mark_refused(&mut self) {
+        self.failed = true;
+        self.refused = true;
+    }
+    /// After an abort: when the draft's rollback only refused and the target rolled back, the ring is marked refused
+    /// (healed by the reset to the empty prompt) and this returns true; otherwise nothing changes.
+    pub(in crate::qwen_forward) fn settle_refusal(&mut self, target_failed: bool, draft_error: Option<&Error>) -> bool {
+        let forgiven = super::published_first_materialized::draft_refusal_only(
+            target_failed,
+            draft_error,
+            self.failed_by_device(),
+        );
+        if forgiven {
+            self.mark_refused();
+        }
+        forgiven
+    }
+    /// Whether the draft is marked failed by a device error (as opposed to a refusal that only the reset heals).
+    pub(in crate::qwen_forward) fn failed_by_device(&self) -> bool {
+        self.failed && !self.refused
     }
     pub(super) fn validate(&self, binding: &ModelBinding, origin: &TargetStepOrigin) -> Result<()> {
         if self.failed || self.context.is_poisoned() {
