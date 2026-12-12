@@ -13,11 +13,13 @@ use super::{
 pub(super) const NO_LIVE_READING: &str = "the output of this model cannot be read live";
 
 mod buffered;
+mod heartbeat;
 mod text;
 mod tool_run;
 mod tools;
 
 pub(super) use buffered::stream_live_buffered;
+use heartbeat::ResponseEventStream;
 pub(super) use text::stream_live_text;
 pub(super) use tool_run::stream_live_tools;
 
@@ -39,23 +41,6 @@ impl StreamEnv {
     /// Seconds since the epoch and the same moment with nanoseconds, the form response ids use.
     fn now(&self) -> std::time::Duration {
         self.clock.unix_time()
-    }
-}
-
-pub(super) struct ResponseEventStream {
-    receiver: mpsc::Receiver<Value>,
-}
-
-impl Stream for ResponseEventStream {
-    type Item = Result<SseEvent, Infallible>;
-
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Pin::new(&mut self.receiver).poll_recv(context).map(|item| {
-            item.map(|value| {
-                let kind = value["type"].as_str().unwrap_or("error").to_owned();
-                Ok(SseEvent::default().event(kind).data(value.to_string()))
-            })
-        })
     }
 }
 
@@ -92,9 +77,9 @@ pub(super) fn done_usage(done: &crate::wire::Done) -> Usage {
     }
 }
 
-/// The server-sent-event answer that streams `receiver` with the keep-alive comment.
+/// The server-sent-event answer that streams `receiver`, saying something in every silent interval.
 pub(super) fn sse_response(receiver: mpsc::Receiver<Value>) -> Response {
-    Sse::new(ResponseEventStream { receiver }).keep_alive(crate::native_events::keep_alive()).into_response()
+    Sse::new(ResponseEventStream::new(receiver)).keep_alive(crate::native_events::keep_alive()).into_response()
 }
 
 /// Send the first `count` events of the initial trace as they are; the number sent, or `None` when the client is gone.

@@ -128,7 +128,15 @@ done
 
                     reject(copy.deepcopy(events[:-1]))
                     reject(copy.deepcopy(events + events[-1:]))
-                    reject(copy.deepcopy(events[:2] + events[1:]))
+                    reject([copy.deepcopy(e) for e in events[:1] + events])  # a second response.created
+                    changed_repeat = [copy.deepcopy(e) for e in events[:2] + events[1:]]
+                    changed_repeat[2]['response']['instructions'] = 'another'
+                    reject(changed_repeat)
+                    repeated = [copy.deepcopy(e) for e in events[:2] + events[1:]]  # the heartbeat of a silent stream
+                    for number, event in enumerate(repeated):
+                        event['sequence_number'] = number
+                    wire = ''.join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in repeated)
+                    assert replay.verify_sse(wire)[0] == events[-1]['response']
                     reject([copy.deepcopy(e) for e in events if e['type'] != 'response.output_item.done'])
                     reject([copy.deepcopy(e) for e in events if not e['type'].endswith('_arguments.done') and e['type'] != 'response.output_text.done'])
                     bad = copy.deepcopy(events)

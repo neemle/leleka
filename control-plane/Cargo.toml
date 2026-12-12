@@ -62,3 +62,4 @@ leleka-backend-api = { path = "../crates/backend-api", features = ["scripted"] }
 leleka-memory = { path = "../crates/leleka-memory" }
 leleka-tokenizer = { path = "../crates/tokenizer" }
 http-body-util = "0.1"
+tokio = { version = "1", features = ["test-util"] }

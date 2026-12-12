@@ -4,8 +4,9 @@ use http_body::Body as _;
 use serde_json::Value;
 use std::{future::poll_fn, pin::Pin};
 
-/// Transport comments keep silent prefill/buffered output connections active.
-/// They carry no model data, usage, sequence number, or completion semantics.
+/// Transport comments keep silent connections active through intermediaries. They carry no model data, usage, sequence
+/// number, or completion semantics. A client that counts only events gets those from the Responses stream heartbeat,
+/// which the Chat and Messages adapters translate.
 pub(crate) fn keep_alive() -> axum::response::sse::KeepAlive {
     axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15)).text("keep-alive")
 }
