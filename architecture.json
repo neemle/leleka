@@ -13,7 +13,7 @@
   ],
   "L2": ["leleka-gateway-domain", "leleka-engine-core"],
   "L3": [
-   "leleka-libc-shim", "leleka-memory-os", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
+   "leleka-libc-shim", "leleka-memory-os", "leleka-host-power", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
    "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",
    "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-runtime-client",
    "leleka-engine-fake",
@@ -42,7 +42,8 @@
   ["leleka-engine-qwen35-cuda", "leleka-cuda-driver"],
   ["leleka-engine-qwen35-cuda", "leleka-model-format"],
   ["leleka-engine-qwen35-cuda", "leleka-native-cpu-expert"],
-  ["leleka-engine-qwen35-cuda", "leleka-memory-os"]
+  ["leleka-engine-qwen35-cuda", "leleka-memory-os"],
+  ["leleka-engine-qwen35-cuda", "leleka-host-power"]
  ],
  "mechanical_names": {
   "why": "a module name must say what it is and what it is for; names left by mechanical splits (impl_*, *_fn, numbered) make the source hard to read",
@@ -160,6 +161,8 @@
   {"crate": "leleka-engine-qwen35-cuda", "file": "src/qwen_forward/original_serve_residency/pcie_share_controllers.rs", "ratchet": "instant-now", "reason": "control input, not a log line: PcieLag spins until the PCIe copies of a group have landed and PcieAuto times a round from one apply_pending to the next, and the control law reads those wall-clock durations to move the PCIe share; both controllers are opt-in experiments (LELEKA_PCIE_AUTO=lag|on, off in every shipped profile) and their unit tests drive the control law through round() without the clock"},
   {"crate": "leleka-engine-qwen35-cuda", "file": "src/qwen_forward/prefill_profile.rs", "ratchet": "instant-now", "reason": "measurement timer, not decision logic: one reading per prefill stage span, only when the profile switch is on; the reading is a Duration that only feeds a log line or a counter, never a decision"},
   {"crate": "leleka-engine-qwen35-cuda", "file": "src/qwen_forward/prompt_device_rows/prompt_device_read/produce_original_gdn.rs", "ratchet": "instant-now", "reason": "measurement timer, not decision logic: one reading per GDN layer producer lap, only when the command profile is on; the reading is a Duration that only feeds a log line or a counter, never a decision"},
+  {"crate": "leleka-engine-core", "file": "src/host_activity.rs", "ratchet": "dyn-trait", "reason": "port boundary: Box<dyn PowerRequests> is the operating system adapter, chosen once at engine start and called only when work starts and ends"},
+  {"crate": "leleka-host-power", "file": "src/lib.rs", "ratchet": "dyn-trait", "reason": "port boundary: the factory hands the adapter of the built platform to engine-core, once at engine start"},
   {"crate": "leleka-engine-core", "file": "src/family.rs", "ratchet": "dyn-trait", "reason": "EngineFamily::spawn returns Box<dyn Backend>: the family seam is the process boundary of the engine, called once at start-up"},
   {"crate": "leleka-engine-fake", "file": "src/lib.rs", "ratchet": "dyn-trait", "reason": "Box<dyn Backend> is the process boundary: the factory hands the composed engine to the host, which holds one Backend per process (startup composition only, never per round)"},
   {"crate": "leleka-engine-qwen35-cuda", "file": "src/backend/family.rs", "ratchet": "dyn-trait", "reason": "Box<dyn Backend> is the process boundary: the factory hands the composed engine to the host, which holds one Backend per process (startup composition only, never per round)"},

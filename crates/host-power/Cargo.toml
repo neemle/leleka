@@ -1,0 +1,23 @@
+[package]
+name = "leleka-host-power"
+version = "0.1.0"
+description = "Operating-system adapters of the engine's power-request port: Windows power requests, nothing elsewhere"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-engine-core = { path = "../engine-core" }
+leleka-obs = { path = "../obs" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading"] }
+
+# The Windows adapter is system calls on a handle it owns; every block carries a SAFETY comment. The counting that
+# decides when to call them is in leleka-engine-core, which forbids unsafe code.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

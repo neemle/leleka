@@ -10,9 +10,10 @@
 use super::{
     Context, Error, ExpertTierConfig, ModelBinding, OriginalRankedExperts, Result, driver_error, original_cache_startup,
 };
+use crate::host_profile::{OperatorFileError, catalog_with, measured_host};
 use leleka_cuda_driver::{
-    Allocation, Budget, Catalog, ExpertResidency, KvSpec, MeasuredHost, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Placement,
-    Residency, allocate_experts, decide,
+    Allocation, Budget, ExpertResidency, KvSpec, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Placement, Residency,
+    allocate_experts, decide,
 };
 use std::time::{Duration, Instant};
 
@@ -71,17 +72,11 @@ pub(super) fn profile_placement(
     context: &Context<'_>,
     config: &ExpertTierConfig,
 ) -> Result<Placement> {
-    let mut catalog = Catalog::shipped();
-    if let Some(path) = &config.model_profile {
-        let text = std::fs::read_to_string(path).map_err(|_| Error::InputRead)?;
-        catalog.add(&text).map_err(|_| Error::InvalidDimension)?;
-    }
-    let facts = leleka_memory::HostFacts::probe(&leleka_memory_os::HostProc::default());
-    let host = MeasuredHost {
-        compute_capability: context.compute_capability().map_err(|e| driver_error(&e))?,
-        vram_mib: (context.memory_info().map_err(|e| driver_error(&e))?.1 / MIB) as u32,
-        ram_gib: (facts.effective_total().unwrap_or(0) >> 30) as u32,
-    };
+    let catalog = catalog_with(config.model_profile.as_deref()).map_err(|error| match error {
+        OperatorFileError::Unreadable => Error::InputRead,
+        OperatorFileError::Invalid => Error::InvalidDimension,
+    })?;
+    let host = measured_host(context).map_err(|e| driver_error(&e))?;
     let placement = catalog.placement_for(binding.serving().kernel_set, &[], host);
     note(&format!("expert placement profile: {placement:?} for {host:?}"));
     Ok(placement)

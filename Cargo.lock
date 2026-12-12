@@ -1435,6 +1435,7 @@ dependencies = [
  "leleka-engine-core",
  "leleka-experimental-ref",
  "leleka-gateway-text",
+ "leleka-host-power",
  "leleka-memory",
  "leleka-memory-os",
  "leleka-model-format",
@@ -1542,6 +1543,15 @@ name = "leleka-harmony"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "leleka-host-power"
+version = "0.1.0"
+dependencies = [
+ "leleka-engine-core",
+ "leleka-obs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

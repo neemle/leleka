@@ -101,8 +101,12 @@ impl Rig {
         let cancel = Arc::new(AtomicBool::new(false));
         dev.watch_cancel(Arc::clone(&cancel));
         let stack = FakeStack::new(dev.clone(), clock.clone(), prefix);
-        let shared =
-            Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) };
+        let shared = Shared {
+            ready: AtomicBool::new(true),
+            shutdown: AtomicBool::new(false),
+            active: Mutex::new(None),
+            activity: crate::backend::platform_activity(),
+        };
         let tokenizer = tokenizer();
         Self { dev, stack, clock, tokenizer, cancel, shared }
     }

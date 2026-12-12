@@ -4,6 +4,7 @@
 use crate::kernel_set::{GpuGeneration, KernelSet};
 use crate::placement::Placement;
 use crate::profile::{ModelProfile, ProfileError};
+use crate::while_working::WhileWorking;
 
 /// The profile files shipped with the binary, for a host with no profile directory.
 pub const SHIPPED: [&str; 4] = [
@@ -54,14 +55,23 @@ impl Catalog {
         self.profiles.iter().filter(|profile| pins(profile, digests)).find(|profile| suits(profile, host))
     }
 
-    /// The placement of a model of `set` on this host: the first profile (the operator's before the shipped ones) of
-    /// the kernel set that suits the host and, when `digests` are known, pins them; the kernel set's compiled values
-    /// when none does.
+    /// The placement of a model of `set` on this host: from the profile of [`Self::first_for`], else the kernel set's
+    /// compiled values.
     pub fn placement_for(&self, set: &KernelSet, digests: &[&str], host: MeasuredHost) -> Placement {
-        let wanted = |profile: &&ModelProfile| {
+        self.first_for(set, digests, host).and_then(|profile| profile.placement().ok()).unwrap_or(set.placement)
+    }
+
+    /// What the profile of [`Self::first_for`] asks to keep up while work runs; everything off when none suits.
+    pub fn while_working_for(&self, set: &KernelSet, digests: &[&str], host: MeasuredHost) -> WhileWorking {
+        self.first_for(set, digests, host).map(|profile| profile.while_working).unwrap_or_default()
+    }
+
+    /// The first profile (the operator's before the shipped ones) of the kernel set that suits the host and, when
+    /// `digests` are known, pins them.
+    fn first_for(&self, set: &KernelSet, digests: &[&str], host: MeasuredHost) -> Option<&ModelProfile> {
+        self.profiles.iter().find(|profile| {
             profile.kernel_set == set.id && (digests.is_empty() || pins(profile, digests)) && suits(profile, host)
-        };
-        self.profiles.iter().find(wanted).and_then(|profile| profile.placement().ok()).unwrap_or(set.placement)
+        })
     }
 }
 

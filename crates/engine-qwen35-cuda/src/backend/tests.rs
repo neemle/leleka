@@ -2,6 +2,7 @@
 //! admission, request caps and sampling plans, incremental UTF-8 publication, cancel with a full control queue,
 //! control-token encoding, and a request arriving during the deferred tail.
 
+use super::platform_activity;
 use super::{
     Active, ActiveGuard, Arc, AtomicBool, Backend, BackendError, Command, DeferredTail, Digest, ErrorCode,
     EvaluationExecution, FRAME_LIMIT, GenerationRequest, InferenceMode, KAR_LOAD_REPLY_TIMEOUT, KAR_PROFILE,
@@ -12,6 +13,7 @@ use super::{
     pinned_model_descriptor, prepare_prompt, queued_owners_execution_digest, request_sampler, validate_handle,
     validate_kar_selection, validate_load, validate_request,
 };
+mod host_activity;
 #[cfg(feature = "preview-path")]
 use super::{Dimension, InputConstants, Position, native_position};
 #[test]
@@ -45,6 +47,9 @@ fn queued_owner_identity_is_distinct_and_binds_profile_and_actual_bound_mode() {
     assert_ne!(QUEUED_OWNERS_EXECUTION, OPTIMIZED_EXECUTION);
 }
 
+fn active(id: &str, cancel: &Arc<AtomicBool>) -> Active {
+    Active { id: id.into(), cancel: Arc::clone(cancel), _awake: platform_activity().hold() }
+}
 fn native_config() -> RuntimeConfig {
     RuntimeConfig {
         load_config_version: LOAD_CONFIG_VERSION,
@@ -281,7 +286,8 @@ fn cancel_is_independent_of_full_control_queue() {
     let shared = Arc::new(Shared {
         ready: AtomicBool::new(true),
         shutdown: AtomicBool::new(false),
-        active: Mutex::new(Some(Active { id: "synthetic-1".into(), cancel: Arc::clone(&cancel) })),
+        active: Mutex::new(Some(active("synthetic-1", &cancel))),
+        activity: platform_activity(),
     });
     let mut proxy = native_proxy(tx, shared);
     let (reply, _) = mpsc::sync_channel(1);
@@ -371,7 +377,8 @@ fn a_request_arriving_during_the_deferred_tail_is_admitted_and_queued_not_refuse
     let shared = Arc::new(Shared {
         ready: AtomicBool::new(true),
         shutdown: AtomicBool::new(false),
-        active: Mutex::new(Some(Active { id: "finished".into(), cancel })),
+        active: Mutex::new(Some(active("finished", &cancel))),
+        activity: platform_activity(),
     });
     let proxy = native_proxy(tx, Arc::clone(&shared));
     // while the request runs, the next one is refused

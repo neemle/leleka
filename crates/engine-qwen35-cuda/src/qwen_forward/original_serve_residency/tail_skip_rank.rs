@@ -200,7 +200,7 @@ impl ExpertTierConfig {
         if let Some(v) = serve_var(env, "WARM_MIB_S") {
             self.warm_rate_override_mib_s = Some(v.parse().map_err(|_| Error::InvalidDimension)?);
         }
-        self.model_profile = env.get_os("LELEKA_ORIGINAL_SERVE_MODEL_PROFILE").map(PathBuf::from);
+        self.model_profile = env.get_os(crate::host_profile::OPERATOR_PROFILE_VARIABLE).map(PathBuf::from);
         Ok(())
     }
     fn read_pcie(&mut self, env: &impl EnvSource) -> Result<()> {

@@ -287,7 +287,12 @@ impl<'ctx, 'driver> Owner<'ctx, 'driver> {
             tokenizer: run.tokenizer,
             context: run.context,
             eos: run.eos,
-            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
+            shared: Shared {
+                ready: AtomicBool::new(true),
+                shutdown: AtomicBool::new(false),
+                active: Mutex::new(None),
+                activity: crate::backend::platform_activity(),
+            },
         };
         owner_wall_profile::arm().expect("actual owner wall profile admission failed");
         inputs

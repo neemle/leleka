@@ -193,7 +193,12 @@ impl<'ctx, 'driver> Owner<'ctx, 'driver> {
             tokenizer: run.tokenizer,
             context: run.context,
             eos: run.eos,
-            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
+            shared: Shared {
+                ready: AtomicBool::new(true),
+                shutdown: AtomicBool::new(false),
+                active: Mutex::new(None),
+                activity: crate::backend::platform_activity(),
+            },
         };
         let (warm_a, warm_b) = round(&mut inputs, root, run.case, &WARM);
         let (a, b) = round(&mut inputs, root, run.case, &MEASURED);
