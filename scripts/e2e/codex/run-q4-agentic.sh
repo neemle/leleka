@@ -101,7 +101,7 @@ log "starting leleka-inference (arm $ARM)"
 "$BIN/leleka-inference" --listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN \
   --shard0 "$Q4_DIR/Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf" --shard1 "$Q4_DIR/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf" \
   --gpu 0 --gpu-budget "$GPU_BUDGET" --context-tokens "$CONTEXT" \
-  --mtp-pack "$Q4_DIR/mtp-rt" --mtp-staging "$OUT/mtp-staging" --backend-mode original --expert-source resident ${Q4_ENGINE_ARGS:-} \
+  --mtp-pack "$Q4_DIR/mtp-rt" --mtp-staging "$OUT/mtp-staging" --backend-mode original --expert-source mapped ${Q4_ENGINE_ARGS:-} \
   >"$OUT/inference.log" 2>&1 9>&- &
 PID_INF=$!
 sleep 3
