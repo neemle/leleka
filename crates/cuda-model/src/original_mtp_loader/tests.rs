@@ -79,13 +79,14 @@ fn hybrid_selects_int8_and_whole_q4_is_refused_for_the_retained_owner() {
 
 #[test]
 fn captures_outside_the_closed_profile_are_refused_with_a_reason() {
-    let cases: [(OriginalMtpCapture, LoaderError); 12] = [
+    let cases: [(OriginalMtpCapture, LoaderError); 13] = [
         (OriginalMtpCapture { max_t: 0, ..capture() }, LoaderError::MaxTOutOfRange),
         (OriginalMtpCapture { max_t: 9, ..capture() }, LoaderError::MaxTOutOfRange),
         (OriginalMtpCapture { device: -1, ..capture() }, LoaderError::ClosedProfile("device ordinal")),
         (OriginalMtpCapture { n_expert: 256, ..capture() }, LoaderError::ClosedProfile("expert count")),
         (OriginalMtpCapture { top_k: 8, ..capture() }, LoaderError::ClosedProfile("routed expert count")),
-        (OriginalMtpCapture { max_cells: 131_072, ..capture() }, LoaderError::ClosedProfile("session cell capacity")),
+        (OriginalMtpCapture { max_cells: 524_288, ..capture() }, LoaderError::ClosedProfile("session cell capacity")),
+        (OriginalMtpCapture { max_cells: 16_384, ..capture() }, LoaderError::ClosedProfile("session cell capacity")),
         (OriginalMtpCapture { window: 0, ..capture() }, LoaderError::ClosedProfile("draft attention window")),
         (OriginalMtpCapture { window: 16_384, ..capture() }, LoaderError::ClosedProfile("draft attention window")),
         (OriginalMtpCapture { vocabulary: 0, ..capture() }, LoaderError::ClosedProfile("vocabulary")),

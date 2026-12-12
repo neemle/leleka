@@ -52,8 +52,9 @@ pub struct Placement {
 impl Placement {
     pub const MAX_MARGIN_MIB: u32 = 8192;
     pub const MAX_WARM_RATE_MIB_S: u32 = 65_536;
-    /// KV only makes sense from this many tokens.
-    pub const MIN_CONTEXT_TOKENS: u32 = 262_144;
+    /// The smallest launch context a profile may name (the serving geometry admits any whole page count below the
+    /// trained 262,144; the allocation reads the launch context, this bound only keeps a profile's default sane).
+    pub const MIN_CONTEXT_TOKENS: u32 = 16_384;
     pub const MAX_CONTEXT_TOKENS: u32 = 1 << 24;
 
     pub const fn in_bounds(&self) -> bool {

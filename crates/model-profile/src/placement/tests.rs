@@ -44,6 +44,22 @@ fn qwen4<'a>(slots: &'a [u64], free_mib: u64, context_tokens: u64) -> Budget<'a>
 }
 
 #[test]
+fn a_smaller_launch_context_shrinks_the_kv_and_leaves_more_experts_resident_on_a_16_gib_card() {
+    let slots = qwen4_slots();
+    // the same card: what the KV session of a context does not take is free, the rest of the placed items is equal
+    let at = |context_tokens: u64| {
+        let (placed, whole) = (QWEN4_KV.vram_bytes(context_tokens).div_ceil(MIB), QWEN4_KV.vram_bytes(262_144).div_ceil(MIB));
+        let budget = Budget { kv_placed_mib: placed, ..qwen4(&slots, 8_591 + (whole - placed), context_tokens) };
+        allocate(&budget).unwrap()
+    };
+    let (full, half, quarter) = (at(262_144), at(131_072), at(65_536));
+    assert!(half.kv_mib < full.kv_mib && quarter.kv_mib < half.kv_mib);
+    assert!(half.experts_resident > full.experts_resident, "{half}");
+    assert!(quarter.experts_resident > half.experts_resident, "{quarter}");
+    assert_eq!((half.context_tokens, quarter.context_tokens), (131_072, 65_536));
+}
+
+#[test]
 fn qwen4_on_32_gib_at_256k_keeps_every_expert_resident() {
     let slots = qwen4_slots();
     let allocation = allocate(&qwen4(&slots, 24_378, 262_144)).unwrap();
@@ -165,7 +181,7 @@ fn the_budget_line_prints_every_figure_and_nothing_wraps() {
     let broken = Budget { prompt_tail_bytes: u64::MAX, ..qwen4(&slots, 24_378, 262_144) };
     assert!(allocate(&broken).is_err());
     assert_eq!(allocate(&qwen4(&[], 24_378, 262_144)).unwrap().experts_total, 0);
-    assert_eq!(Placement::MIN_CONTEXT_TOKENS, 262_144);
+    assert_eq!(Placement::MIN_CONTEXT_TOKENS, 16_384);
 }
 
 /// Qwen4-35B at 256k with every page on the card: ten layers of 65,536 pages (4,224 B), page table and resolver state,
