@@ -152,7 +152,7 @@ fn blind_plan(
 fn host_ram_advice(input: &PlanInput) -> Vec<String> {
     let mut advice = vec![
         "free host memory (stop other processes; `free -g` and the MemAvailable line of /proc/meminfo)".into(),
-        "use `--expert-source mapped` (read-only mappings of shard 0) instead of the ~50 GB resident copy".into(),
+        "use `--expert-source mapped` (read-only mappings of shard 0) instead of a RAM copy of the expert bank".into(),
         "use `--kar-archive-file` (read-only file) instead of a sealed memfd on small hosts".into(),
         "lower --context-tokens (the pinned K/V image is sized by the serving context)".into(),
     ];
