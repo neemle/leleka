@@ -112,12 +112,12 @@ def rates(requests):
 
 
 def tier_totals(lines):
+    """The engine's counters run over the whole serve, so the last line holds the totals."""
     total = {"groups": 0, "vram": 0, "pcie": 0, "cpu": 0, "adaptations": 0, "swaps": 0}
     for line in lines:
         match = TIER.search(line)
         if match:
-            for key, value in zip(("groups", "vram", "pcie", "cpu", "adaptations", "swaps"), match.groups()):
-                total[key] += int(value)
+            total = {key: int(value) for key, value in zip(("groups", "vram", "pcie", "cpu", "adaptations", "swaps"), match.groups())}
     return total
 
 

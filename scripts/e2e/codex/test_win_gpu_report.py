@@ -39,6 +39,11 @@ class WinReportTest(unittest.TestCase):
         self.assertEqual(table[("0-8k", True)]["dec_tok"], 100)
         self.assertEqual(table[("32-64k", False)]["pf_tok"], 1000)
 
+    def test_tier_totals_are_those_of_the_last_line(self):
+        later = LINES + ["leleka-serve expert tier: 640 layer groups, entries vram 1700 (85.0%) pcie 300 (15.0%) cpu 0 (0.0%), "
+                         "5 adaptations, 90 swaps"]
+        self.assertEqual(report.tier_totals(later), {"groups": 640, "vram": 1700, "pcie": 300, "cpu": 0, "adaptations": 5, "swaps": 90})
+
     def test_tier_totals_and_render(self):
         self.assertEqual(report.tier_totals(LINES)["pcie"], 100)
         samples = [sample(0, 139), sample(5, 30)]

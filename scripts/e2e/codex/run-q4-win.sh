@@ -151,6 +151,8 @@ case "$code" in 200|401) ;; *) log "the tunnel does not reach leleka-api"; exit 
 scp -q -o BatchMode=yes "$HERE/run-q4-remote-driver.sh" "$HERE/hrms_driver.py" "$HERE/hrms_acceptance.py" "$HERE/hrms_acceptance_phase2.py" \
   "$HERE/prompt-hrms.txt" "$HERE/prompt-hrms-phase2.txt" "$HERE/config.toml.tmpl" "$REMOTE:$RDIR/h/" || { log "copy of the harness failed"; exit 7; }
 scp -q -o BatchMode=yes "$KEYFILE" "$REMOTE:$RDIR/api-key" || { log "copy of the test key failed"; exit 7; }
+# a Windows checkout may carry CRLF line ends: the Linux host gets LF
+"${SSH[@]}" "sed -i 's/\r\$//' $RDIR/h/* $RDIR/api-key" || { log "line-end conversion failed"; exit 7; }
 "${SSH[@]}" "chmod 600 $RDIR/api-key; (setsid nohup bash $RDIR/h/run-q4-remote-driver.sh $RDIR $CAP_S http://127.0.0.1:18082 >$RDIR/remote.log 2>&1 </dev/null &)" || { log "remote driver did not start"; exit 7; }
 log "Codex session started on $REMOTE (cap ${CAP_S}s)"
 
