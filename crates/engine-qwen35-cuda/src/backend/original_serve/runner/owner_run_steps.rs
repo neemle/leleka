@@ -31,7 +31,7 @@ pub(super) fn open_run_stack<'a, 'ctx>(
     memory: &MemoryServices,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
     let RecordedModel { artifact_digest, files: model_files } = model;
-    let config = stack_config(options, context_tokens, (memory, binding.settings()))?;
+    let config = stack_config(options, context_tokens, (memory, binding))?;
     let workers = config.cpu_workers;
     // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only;
     // reads nothing the stack uses)

@@ -1,21 +1,22 @@
 //! Explicit admission on an unpublished selected binding. Raw source bytes only.
 use super::{InputBindingError, InputResult, LayerRole, ModelBinding};
+use crate::ple_source::gguf_ple_admitted;
 use leleka_model_format::qwen4exp::{ResidentExpertSourceError, ResidentExpertSourceReport};
 
-/// EXPERIMENTAL `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1` (profile `rtx5090-32g-gguf-ple`): a binding without a KAR archive
-/// (PLE rows from the GGUF shard, `qwen4exp-native-mtp-v1`) may take the expert bank too. Off by default: without it a
-/// binding needs both providers, as before.
-fn gguf_ple_opt_in(settings: &crate::settings::Settings) -> bool {
-    settings.serve.gguf_ple
-}
-
 impl ModelBinding {
+    /// A binding without a KAR archive (PLE rows from the GGUF shard, `qwen4exp-native-mtp-v1`) may take the expert
+    /// bank too where the shard is an admitted PLE source (`gguf_ple_admitted`); otherwise a binding needs both
+    /// providers.
+    fn has_ple_source(&self) -> bool {
+        self.kar_ple.is_some() || gguf_ple_admitted(&self.settings, self.serving().kernel_set)
+    }
+
     /// Root invokes this on its fresh mutable selected binding after actual
     /// KAR/MTP admission, before Driver, preload, sessions or Ready publication.
     /// The mutable loan excludes binding/source loans; fresh session placement
     /// remains the selected caller contract (sessions retain an identity Rc).
     pub(crate) fn load_resident_expert_source(&mut self) -> InputResult<ResidentExpertSourceReport> {
-        if (self.kar_ple.is_none() && !gguf_ple_opt_in(&self.settings)) || self.mtp.is_none() {
+        if !self.has_ple_source() || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
@@ -32,7 +33,7 @@ impl ModelBinding {
     /// (the Original's `--mmap-experts`, GGUF in place). Same preconditions; no RAM is committed for the experts.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn load_mapped_expert_source(&mut self) -> InputResult<ResidentExpertSourceReport> {
-        if (self.kar_ple.is_none() && !gguf_ple_opt_in(&self.settings)) || self.mtp.is_none() {
+        if !self.has_ple_source() || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
@@ -58,7 +59,7 @@ impl ModelBinding {
         &mut self,
         capture: leleka_model_format::qwen4exp::ProvisionalExpertSource,
     ) -> InputResult<ResidentExpertSourceReport> {
-        if (self.kar_ple.is_none() && !gguf_ple_opt_in(&self.settings)) || self.mtp.is_none() {
+        if !self.has_ple_source() || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;

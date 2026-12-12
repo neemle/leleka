@@ -6,7 +6,7 @@ use super::{
     Result, STREAM_BUFFER_BYTES, Seek, SeekFrom, Sha256, TokenizerMetadata, read_index_file,
     read_metadata_snapshot_with_architecture, stream_buffer_bytes, validate_tokenizer_metadata,
 };
-use leleka_model_profile::KernelSet;
+use leleka_model_profile::{KernelSet, KernelSetRefusal};
 
 pub(super) fn parse_artifact_digest(value: &str) -> Result<[u8; 32]> {
     let hex = value.strip_prefix("sha256:").ok_or("invalid GGUF artifact digest")?;
@@ -107,7 +107,16 @@ pub fn header_kernel_set(path: &Path) -> Option<&'static KernelSet> {
 
 /// Why the GGUF file at `path` cannot run, when its header declares a shape whose kernel set is not ready.
 pub fn kernel_set_refusal(path: &Path) -> Option<String> {
-    header_kernel_set(path)?.refusal().map(|refusal| refusal.to_string())
+    refusal_of_declared_set(path, KernelSet::refusal)
+}
+
+/// `kernel_set_refusal` with the readiness question as a parameter: every shipped set is ready, so the tests ask about
+/// one that is not.
+pub(super) fn refusal_of_declared_set(
+    path: &Path,
+    readiness: impl Fn(&KernelSet) -> Option<KernelSetRefusal>,
+) -> Option<String> {
+    readiness(header_kernel_set(path)?).map(|refusal| refusal.to_string())
 }
 
 pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result<()> {

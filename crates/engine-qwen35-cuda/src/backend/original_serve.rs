@@ -114,9 +114,9 @@ pub(super) struct ConfigFacts {
     pub(super) kar_staged: bool,
     pub(super) mtp: bool,
     pub(super) kar_expert: bool,
-    /// EXPERIMENTAL (`LELEKA_ORIGINAL_SERVE_GGUF_PLE=1`, profile `rtx5090-32g-gguf-ple`): the Original path may run
-    /// without any KAR archive, the PLE rows coming from the GGUF shard (`qwen4exp-native-mtp-v1`). Off by default; a
-    /// KAR load without an archive is still refused at Load.
+    /// The Original path may run without any KAR archive, the PLE rows coming from the GGUF shard
+    /// (`qwen4exp-native-mtp-v1`): a model with no KAR form of its n-gram table, or
+    /// `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1` (experimental). A KAR load without an archive is still refused at Load.
     pub(super) gguf_ple: bool,
     /// Any experimental mode (`NativeBackendConfig::experimental`) is enabled.
     pub(super) experimental: bool,

@@ -129,6 +129,13 @@ fn the_pinned_files_ngram_tables_and_forms_are_those_of_the_tested_model() {
 }
 
 #[test]
+fn only_flash_next_has_a_kar_form_of_its_ngram_table() {
+    let catalog = Catalog::shipped();
+    assert!(catalog.pins_kar_ngram_table(FLASH_NEXT.id));
+    assert!(!catalog.pins_kar_ngram_table(QWEN4_35B.id));
+}
+
+#[test]
 fn the_qwen4_pins_are_those_of_the_published_file_headers() {
     let catalog = Catalog::shipped();
     let profile = catalog.profiles().iter().find(|p| p.id == "qwen4-35b-sm120-32g").unwrap();

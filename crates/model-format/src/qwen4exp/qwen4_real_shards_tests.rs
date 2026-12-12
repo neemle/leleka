@@ -1,5 +1,5 @@
 use super::pinned_model::PinnedModel;
-use super::{LayerRole, Qwen4ExpArtifact, TensorRole};
+use super::{LayerRole, Qwen4ExpArtifact, TensorRole, routed_expert_bytes};
 use crate::gguf::VerifiedGgufFile;
 use leleka_model_profile::QWEN4_35B;
 use std::path::PathBuf;
@@ -30,6 +30,18 @@ fn stream_whole(artifact: &mut Qwen4ExpArtifact, layer: u8, role: LayerRole, row
         })
         .unwrap_or_else(|error| panic!("{role:?}: {error}"));
     bytes
+}
+
+#[test]
+#[ignore = "needs the published Qwen4-35B shards: set LELEKA_QWEN4_DIR"]
+fn the_header_of_the_published_shard_0_gives_the_size_of_the_bank_the_loader_maps() {
+    let directory = PathBuf::from(std::env::var("LELEKA_QWEN4_DIR").expect("LELEKA_QWEN4_DIR names the shards"));
+    let first = directory.join("Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf");
+    let planned = routed_expert_bytes(&first, QWEN4_35B.geometry.trunk_layers).expect("the header names the bank");
+    let [first, second] = shards();
+    let mut artifact = Qwen4ExpArtifact::bind(first, second).expect("the published shards bind");
+    let report = artifact.load_mapped_expert_source().expect("the routed banks are admitted");
+    assert_eq!(planned, report.source_bytes);
 }
 
 #[test]

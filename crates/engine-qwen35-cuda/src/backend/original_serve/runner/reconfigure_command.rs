@@ -62,7 +62,7 @@ fn open_stack<'a, 'ctx>(
     options: &OriginalServeOptions,
     tokens: u32,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
-    let config = stack_config(options, tokens, (env.memory, env.binding.settings()))?;
+    let config = stack_config(options, tokens, (env.memory, env.binding))?;
     let workers = config.cpu_workers;
     let opened = OriginalServeStack::open(env.binding, env.context.as_ref(), Rc::clone(env.context), config)
         .map_err(|failure| open_error(&failure))?;

@@ -20,7 +20,8 @@
 //!   prompt-path hits, and every lent slot is refilled from the bank before the first window reads.
 //!
 //! GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity: 95-98 % same top-1,
-//! equal perplexity); a reply with the cache on can differ slightly from one without it. Default off.
+//! equal perplexity); a reply with the cache on can differ slightly from one without it. Off by default for a model
+//! with native CPU expert kernels; a model without them gets the tier on by default (`cpuless_model`).
 use super::{
     contract::{Error, Result},
     moe_weight_cache::MoeWeightCache,
@@ -90,13 +91,19 @@ pub(crate) struct ExpertTierConfig {
     /// Port: the per-request verifier (bank, canonical GDN image, eight window graphs and the commit graph)
     /// is assembled for every decode phase, after the cache; auto sizing keeps this much more free for it.
     pub(crate) decode_reserve_mib: usize,
-    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55): the share of a group's missed experts staged over
-    /// PCIe (by the
-    /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
+    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55; 1 for a model without CPU expert kernels): the share
+    /// of a group's missed experts staged over PCIe (by the copy kernel or DMA, `pcie_mode`). Only used while the tier
+    /// is on.
     pub(crate) pcie_frac: f64,
     /// `pcie_frac` was set by the operator. Unset, a pageable (low-RAM, file-mapped) bank stages nothing over PCIe:
-    /// its misses would be DMA'd from pageable pages (job report: 6.7 vs 10-12 tok/s on the 3080 laptop).
+    /// its misses would be DMA'd from pageable pages (job report: 6.7 vs 10-12 tok/s on the 3080 laptop). That holds
+    /// only where the CPU can compute them (`cpu_expert_tier`).
     pub(crate) pcie_frac_set: bool,
+    /// `slots` was set by the operator (0 included: the tier off).
+    pub(crate) slots_set: bool,
+    /// The served model has native CPU expert kernels (`KernelSet::cpu_expert_tier`, `for_kernel_set`): a missed expert
+    /// may be computed on the CPU.
+    pub(crate) cpu_expert_tier: bool,
     /// `--pcie-mode` (auto).
     pub(crate) pcie_mode: PcieMode,
     /// EXPERIMENTAL, opt-in (`LELEKA_ORIGINAL_SERVE_PCIE_AUTO=on`, default `None` = off; placement class): Strata's
@@ -285,6 +292,8 @@ mod tests;
 #[cfg(test)]
 mod tier_env_tests;
 
+mod cpuless_model;
+pub(in crate::qwen_forward) use cpuless_model::CacheCover;
 mod tail_skip_rank;
 pub(crate) use tail_skip_rank::effective_tail_rank;
 #[cfg(test)]

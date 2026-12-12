@@ -1,8 +1,9 @@
 //! The caches `open` sizes from what the host has: the cross-session prefix cache (budget from the memory governor),
 //! the VRAM expert tier with its loan ladder, and the governor's startup inventory log.
 
+use crate::qwen_forward::contract::Stage;
 use crate::qwen_forward::original_serve_stack::PrefixConfig;
-use crate::qwen_forward::original_serve_residency::PlacementRequest;
+use crate::qwen_forward::original_serve_residency::{CacheCover, PlacementRequest};
 
 use super::{
     Context, Error, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache,
@@ -94,6 +95,21 @@ fn placement_request(
     })
 }
 
+/// The slots the prompt path borrows. Only a ranked cache lends: a profile ranks the experts, and so does the
+/// computed placement (`filled` of it).
+fn prompt_loan(
+    cache: &OriginalExpertCache<'_>,
+    config: &StackConfig,
+    filled: usize,
+    prompt_bytes: usize,
+) -> std::result::Result<Option<usize>, ServeFailure> {
+    let ranked = config.expert_tier.profile.is_some() || filled > 0;
+    if !(config.expert_tier.prefill_borrow && ranked) {
+        return Ok(None);
+    }
+    original_serve_residency::loan_slots(cache, prompt_bytes).map_err(at("expert-cache loan"))
+}
+
 /// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own
 /// buffers).
 pub(super) fn open_expert_cache<'ctx>(
@@ -110,18 +126,33 @@ pub(super) fn open_expert_cache<'ctx>(
     let request = placement_request(binding, config, tail_bytes)?;
     let expert_cache = match open_tier_staged(binding, context, moe, (config, request))? {
         Some((cache, filled)) => {
-            // a profile ranks the experts; so does the computed placement (`filled` of it)
-            let ranked = config.expert_tier.profile.is_some() || filled > 0;
-            if config.expert_tier.prefill_borrow && ranked {
-                loan = original_serve_residency::loan_slots(&cache, prompt_bytes).map_err(at("expert-cache loan"))?;
-            }
+            loan = prompt_loan(&cache, config, filled, prompt_bytes)?;
             note_expert_cache(&cache, filled, loan);
             note_tier_adaptation(&config.expert_tier);
             Some(cache)
         }
         None => None,
     };
+    require_servable(binding, config, expert_cache.as_ref())?;
     Ok((expert_cache, loan))
+}
+
+/// Refuses by name a tier that cannot serve a model without CPU expert kernels (`ExpertTierConfig::refusal`).
+fn require_servable(
+    binding: &ModelBinding,
+    config: &StackConfig,
+    cache: Option<&OriginalExpertCache<'_>>,
+) -> std::result::Result<(), ServeFailure> {
+    let cover = match cache {
+        None => CacheCover::Absent,
+        Some(cache) if cache.admits_every_expert() => CacheCover::EveryExpert,
+        Some(_) => CacheCover::SomeExperts,
+    };
+    let memory = &binding.settings().memory;
+    match config.expert_tier.refusal(binding.serving().kernel_set, memory, cover) {
+        None => Ok(()),
+        Some(why) => Err(ServeFailure { error: Error::Unsupported(Stage::MoeExpert), detail: Some(why) }),
+    }
 }
 
 /// The tier's adaptation settings on the operator log (an A/B arm that sets them can show the engine got them).

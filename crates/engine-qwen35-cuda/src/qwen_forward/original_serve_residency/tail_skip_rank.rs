@@ -94,6 +94,8 @@ impl ExpertTierConfig {
             decode_reserve_mib: 300,
             pcie_frac: 0.45,
             pcie_frac_set: false,
+            slots_set: false,
+            cpu_expert_tier: true,
             pcie_mode: PcieMode::Auto,
             strata_pcie_auto: None,
             adapt_every: 4,
@@ -146,10 +148,11 @@ impl ExpertTierConfig {
     pub(crate) fn pcie_num(&self) -> u32 {
         (self.pcie_frac * 256.0 + 0.5).clamp(0.0, 256.0) as u32
     }
-    /// `pcie_num` for the bank the tier reads: the default 0.55 needs a registered (pinned, aliased) source; a
-    /// pageable mapped bank takes 0 unless the operator set a share.
+    /// `pcie_num` for the bank the tier reads: the default share needs a registered (pinned, aliased) source; a
+    /// pageable mapped bank takes 0 unless the operator set a share, or no CPU kernels can compute the misses.
     pub(crate) fn pcie_num_for(&self, pageable_source: bool) -> u32 {
-        if pageable_source && !self.pcie_frac_set { 0 } else { self.pcie_num() }
+        let leave_to_cpu = pageable_source && !self.pcie_frac_set && self.cpu_expert_tier;
+        if leave_to_cpu { 0 } else { self.pcie_num() }
     }
     pub(crate) fn adaptive(&self) -> bool {
         self.adapt_every > 0 && self.adapt_swaps > 0
@@ -178,6 +181,7 @@ impl ExpertTierConfig {
     fn read_placement(&mut self, env: &impl EnvSource) -> Result<()> {
         if let Some(v) = serve_var(env, "EXPERT_SLOTS") {
             self.slots = if v == "auto" { -1 } else { v.parse().map_err(|_| Error::InvalidDimension)? };
+            self.slots_set = true;
         }
         self.profile = env.get_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
         if let Some(v) = serve_var(env, "EXPERT_PER_LAYER") {

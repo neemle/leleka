@@ -71,20 +71,16 @@ fn prompt_ids(tokenizer: &Tokenizer) -> Vec<u32> {
     tokenizer.encode(&text, false).expect("the prompt tokenizes")
 }
 
-/// The stack settings of the run: no conversation cache, the expert tier from the environment (it must hold every
-/// routed expert: there is no CPU pool for this model).
+/// The stack settings of the run: no conversation cache, the expert tier from the environment with the defaults of a
+/// model without CPU expert kernels.
 fn stack_config() -> StackConfig {
     let mut config =
         StackConfig::new(env_or("LELEKA_SMOKE_MAX_CONTEXT", 4096), &crate::settings::Settings::from_environment());
     config.capacity = env_or("LELEKA_ORIGINAL_SERVE_CAPACITY", 1024);
     config.conversation = None;
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
-        .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* setting");
-    // there is no CPU tier for this model: every expert the cache does not hold comes over PCIe
-    if !config.expert_tier.pcie_frac_set {
-        config.expert_tier.pcie_frac = 1.0;
-        config.expert_tier.pcie_frac_set = true;
-    }
+        .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* setting")
+        .for_kernel_set(&leleka_cuda_driver::QWEN4_35B);
     eprintln!("DBG qwen4: expert tier {:?}", config.expert_tier);
     config
 }
