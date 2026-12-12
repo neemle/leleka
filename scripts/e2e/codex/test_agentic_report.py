@@ -72,6 +72,21 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(s["other_ms"], 10000 - 3000 - 500 - 600)
         self.assertIn("16-32k", rep.text(r))
 
+    def test_engine_failures_are_counted_by_class_and_prompt_size(self):
+        run = tempfile.mkdtemp(prefix="agentic-report-fail-")
+        with open(os.path.join(run, "inference.log"), "w") as f:
+            f.write("\n".join([engine("a", 1000, 0, 30, 10, 500, 100), "leleka-serve request failed: class=NonFinite",
+                               engine("b", 40000, 39000, 60, 20, 100, 400)]) + "\n")
+        with open(os.path.join(run, "leleka-api.log"), "w") as f:
+            f.write("\n".join(["generation start: t_unix_ms=1 prompt_tokens=1000", api(2, "stop", 1000, 0, 30),
+                               "generation start: t_unix_ms=3 prompt_tokens=40000",
+                               "2026-12-12T03:00:00.000Z INFO  api request rid=x ep=responses stream=true model=m http=200 fin=error q_ms=1 ms=92 restart=false err=other",
+                               "generation failed: generation_failed",
+                               "generation start: t_unix_ms=5 prompt_tokens=40000", api(6, "stop", 40000, 39000, 60)]) + "\n")
+        f = rep.build(run)["failures"]
+        self.assertEqual((f["engine_requests_total"], f["engine_failures"], f["by_class"], f["by_prompt_bucket"]), (3, 1, {"NonFinite": 1}, {"32-64k": 1}))
+        self.assertEqual((f["joined_with_api"], f["failed_ms"]), (True, 92))
+
     def test_a_count_mismatch_is_not_joined(self):
         run = self.make_run()
         with open(os.path.join(run, "leleka-api.log"), "a") as f:

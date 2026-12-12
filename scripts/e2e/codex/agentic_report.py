@@ -144,6 +144,54 @@ def turns_summary(run):
     return turns
 
 
+FAIL_LINE = re.compile(r"leleka-serve request failed: class=(\w+)")
+START_LINE = re.compile(r"generation start: t_unix_ms=(\d+) prompt_tokens=(\d+)")
+MS_LINE = re.compile(r"api request rid=\S+ .*? ms=(\d+) ")
+
+
+def failed_requests(run):
+    """The engine's failed requests with the API's view of them (prompt tokens, ms until the failure), joined by order.
+
+    The engine log has one outcome per request (an `engine request` line or a `request failed: class=` line) and the API log one
+    `generation start` per request, in the same order."""
+    outcomes = []
+    for line in read_lines(run, "inference.log"):
+        if ENGINE.search(line):
+            outcomes.append(None)
+        else:
+            m = FAIL_LINE.search(line)
+            if m:
+                outcomes.append(m[1])
+    starts, last_ms = [], {}
+    for line in read_lines(run, "leleka-api.log"):
+        m = START_LINE.search(line)
+        if m:
+            starts.append({"prompt_tokens": int(m[2])})
+            continue
+        m = MS_LINE.search(line)
+        if m and starts:
+            starts[-1]["ms"] = int(m[1])
+    aligned = len(starts) == len(outcomes)
+    out = []
+    for n, cls in enumerate(outcomes):
+        if cls is not None:
+            a = starts[n] if aligned else {}
+            out.append({"n": n, "class": cls, "prompt_tokens": a.get("prompt_tokens"), "ms": a.get("ms")})
+    return out, len(outcomes), aligned
+
+
+def failure_summary(run):
+    failures, total, aligned = failed_requests(run)
+    by_class, by_bucket = {}, {}
+    for f in failures:
+        by_class[f["class"]] = by_class.get(f["class"], 0) + 1
+        for lo, hi, name in BUCKETS:
+            if f["prompt_tokens"] is not None and lo <= f["prompt_tokens"] < hi:
+                by_bucket[name] = by_bucket.get(name, 0) + 1
+    return {"engine_requests_total": total, "engine_failures": len(failures), "by_class": by_class, "by_prompt_bucket": by_bucket,
+            "joined_with_api": aligned, "failed_ms": sum(f["ms"] or 0 for f in failures), "first_failures": failures[:5]}
+
+
 def build(run):
     engine, spec = parse_engine(read_lines(run, "inference.log"))
     api, failed = parse_api(read_lines(run, "leleka-api.log"))
@@ -164,7 +212,7 @@ def build(run):
                "tok_per_round": round(sum(r["otok"] for r in reqs) / max(1, sum(r["rounds"] for r in reqs)), 3),
                "wall_ms": wall_ms, "engine_prefill_ms": round(pf), "engine_decode_ms": round(dec), "tool_ms": codex["tool_ms"],
                "other_ms": (wall_ms - pf - dec - codex["tool_ms"]) if wall_ms else None, "turns": len(turns)}
-    return {"summary": summary, "buckets": bucket_stats(reqs), "codex": codex, "turns": turns, "requests": reqs}
+    return {"summary": summary, "failures": failure_summary(run), "buckets": bucket_stats(reqs), "codex": codex, "turns": turns, "requests": reqs}
 
 
 def text(rep):
@@ -180,6 +228,9 @@ def text(rep):
     for b in rep["buckets"]:
         out.append("   %-8s n=%-4d reuse %5.1f%%  prefill %s tok/s  decode %s tok/s (%d req)  tok/round %s  accept %s" %
                    (b["bucket"], b["requests"], b["reuse_pct"], b["prefill_tok_s"], b["decode_tok_s"], b["decode_requests"], b["tok_per_round"], b.get("accept_rate")))
+    f = rep["failures"]
+    out.append("== Engine failures: %d of %d requests %s, by prompt size %s, %d ms spent in failed requests (api joined: %s)" %
+               (f["engine_failures"], f["engine_requests_total"], f["by_class"], f["by_prompt_bucket"], f["failed_ms"], f["joined_with_api"]))
     c = rep["codex"]
     out.append("== Codex: %d commands (%d non-zero exit), %d error events, %d same-command loops (longest run %d), usage %s" %
                (c["commands"], c["nonzero_exits"], c["error_event_count"], c["same_command_loops"], c["longest_same_command_run"], c["usage"]))
