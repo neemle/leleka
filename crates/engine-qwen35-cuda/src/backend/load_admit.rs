@@ -1,7 +1,7 @@
 //! Load admission: every refusal that needs no model byte, and the start of the memory governor.
 use super::{
     BackendError, EvaluationExecution, InferenceMode, InheritedKarArchive, KAR_MTP_PROFILE, LoadEnv, LoadPhase,
-    ModelDescriptor, NATIVE_MTP_PROFILE, NativeBackendConfig, RuntimeConfig, exhausted, experimental_error,
+    ModelDescriptor, ModelPins, NATIVE_MTP_PROFILE, NativeBackendConfig, RuntimeConfig, exhausted, experimental_error,
     experimental_modes, invalid, load_failure, original_serve, unsupported, validate_kar_selection, validate_load,
     validate_mtp_selection,
 };
@@ -15,6 +15,12 @@ pub(super) fn admit_load(
     requested: &RuntimeConfig,
 ) -> Result<Option<experimental_modes::Plan>, BackendError> {
     validate_load(model, requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    if *model != ModelPins::of_shard0(&env.config.shard0).descriptor() {
+        return Err(load_failure(
+            LoadPhase::Config,
+            unsupported("the model identity is not the one of the configured shards"),
+        ));
+    }
     refuse_kar_experts_with_mtp(env.config, requested)?;
     let plan = plan_experimental(env.config)?;
     let gguf_ple = gguf_ple_load(env.config, requested, env.settings);

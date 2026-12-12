@@ -25,15 +25,12 @@ pub(super) async fn load(State(r): State<Registry>, h: HeaderMap, body: Bytes) -
         Ok(p) => p,
         Err((code, e)) => return error(code, e),
     };
-    let model = pinned_descriptor();
-    if r.0
-        .peers
-        .iter()
-        .find(|p| p.config.id == c.model)
-        .is_none_or(|p| p.config.artifact_digest != model.artifact_digest)
-    {
+    // the model a runtime serves is named by the digest the daemon's runtime entry is configured with
+    let Some(model) =
+        r.0.peers.iter().find(|p| p.config.id == c.model).and_then(|p| pinned_descriptor_of(&p.config.artifact_digest))
+    else {
         return error(StatusCode::BAD_REQUEST, "unsupported_model_identity");
-    }
+    };
     let result = client.load(load_request(&c, model, mode)).await;
     operation_value(&c, result)
 }
@@ -50,14 +47,15 @@ fn explicit_mode(c: &Control) -> Option<proto::inference_mode::Selection> {
         _ => return None,
     })
 }
-fn pinned_descriptor() -> proto::ModelDescriptor {
-    let d = leleka_runtime::backend::pinned_model_descriptor();
-    proto::ModelDescriptor {
+/// The descriptor of the pinned model whose pair digest is `artifact_digest`.
+pub(super) fn pinned_descriptor_of(artifact_digest: &str) -> Option<proto::ModelDescriptor> {
+    let d = leleka_runtime::backend::pinned_model_descriptor_of(artifact_digest)?;
+    Some(proto::ModelDescriptor {
         family: d.family,
         architecture: d.architecture,
         artifact_digest: d.artifact_digest,
         weight_format: d.weight_format,
-    }
+    })
 }
 fn load_request(
     c: &Control,

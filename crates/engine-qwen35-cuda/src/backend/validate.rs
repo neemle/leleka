@@ -2,12 +2,12 @@
 use super::{
     BackendError, Duration, GenerationRequest, InferenceMode, KAR_LOAD_REPLY_TIMEOUT, KAR_MTP_PROFILE, KAR_PROFILE,
     LOAD_CONFIG_VERSION, LoadedModel, MODE_DIGEST, ModelDescriptor, NATIVE_MTP_PROFILE, OUTPUT_LIMIT, PROMPT_LIMIT,
-    REPLY_TIMEOUT, RuntimeConfig, invalid, pinned_model_descriptor, request_sampler, unsupported,
+    REPLY_TIMEOUT, RuntimeConfig, invalid, pinned_model_descriptors, request_sampler, unsupported,
 };
 
 pub(super) fn validate_load(model: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), BackendError> {
     config.validate().map_err(|_| invalid("invalid load configuration"))?;
-    if model != &pinned_model_descriptor() {
+    if !pinned_model_descriptors().contains(model) {
         return Err(unsupported("unsupported pinned model identity"));
     }
     match &config.inference_mode {
@@ -47,7 +47,7 @@ pub(super) fn validate_handle(model: &LoadedModel, kar_expert_native_digest: Opt
     if model.handle.is_empty()
         || model.handle.len() > 128
         || model.handle.chars().any(char::is_control)
-        || model.descriptor != pinned_model_descriptor()
+        || !pinned_model_descriptors().contains(&model.descriptor)
         || model.load_config_version != LOAD_CONFIG_VERSION
         || !mode_identity_valid(model, kar_expert_native_digest)
     {

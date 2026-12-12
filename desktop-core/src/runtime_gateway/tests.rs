@@ -157,3 +157,16 @@ fn runtime_gateway_terminal_without_advertised_text_finish_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_runtime_serves_the_pinned_model_its_configured_digest_names() {
+    let flash_next = leleka_runtime::backend::pinned_model_descriptor();
+    let found = model_control::pinned_descriptor_of(&flash_next.artifact_digest).expect("the original model is pinned");
+    assert_eq!(found.artifact_digest, flash_next.artifact_digest);
+    let digests = leleka_runtime::backend::pinned_model_descriptors().map(|d| d.artifact_digest);
+    assert_eq!(digests.len(), 2);
+    for digest in &digests {
+        assert_eq!(&model_control::pinned_descriptor_of(digest).expect("every pinned model is found").artifact_digest, digest);
+    }
+    assert!(model_control::pinned_descriptor_of("sha256:00").is_none());
+}
