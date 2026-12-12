@@ -43,6 +43,10 @@ pub struct GpuSample {
     pub pcie_rx_kb_s: Option<u32>,
     /// NVML clocks-throttle-reasons bit mask: why the driver holds the clocks down (0: it does not).
     pub throttle_reasons: Option<u64>,
+    pub power_limits: PowerLimits,
+    /// The enforced power limit is far below the board's normal one; `null` when the driver does not say. The sampler
+    /// fills it in.
+    pub power_capped: Option<bool>,
 }
 
 type GpuProbe = Box<dyn Fn() -> Option<GpuSample> + Send + Sync>;
@@ -91,6 +95,8 @@ struct State {
     nan_healed: u64,
     nan_unhealed: u64,
     nan_last: Option<String>,
+    /// Whether the capped-power-limit episode that is running was already reported.
+    power_cap: CapEpisode,
     /// Speculative decode: verified rounds and the tokens they committed (lifetime), and the last request's own ratio.
     spec_rounds: u64,
     spec_tokens: u64,
@@ -273,5 +279,8 @@ mod tests;
 
 mod lock;
 pub use lock::*;
+mod power_cap;
+use power_cap::CapEpisode;
+pub use power_cap::PowerLimits;
 mod render;
 pub use render::*;

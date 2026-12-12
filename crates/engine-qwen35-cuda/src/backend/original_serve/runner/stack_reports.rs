@@ -26,10 +26,17 @@ pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
                 pcie_tx_kb_s: s.pcie_tx_kb_s,
                 pcie_rx_kb_s: s.pcie_rx_kb_s,
                 throttle_reasons: s.throttle_reasons,
+                power_limits: power_limits(s.power_limits),
+                power_capped: None,
             })
         })),
         None => leleka_memory::smi::probe(ordinal),
     }
+}
+
+fn power_limits(nvml: leleka_cuda_driver::nvml::NvmlPowerLimits) -> leleka_memory::telemetry::PowerLimits {
+    let leleka_cuda_driver::nvml::NvmlPowerLimits { enforced_w, default_w, max_w } = nvml;
+    leleka_memory::telemetry::PowerLimits { enforced_w, default_w, max_w }
 }
 
 fn prefix_config(

@@ -14,6 +14,7 @@
 pub mod hist;
 pub mod rate;
 pub mod redact;
+pub mod throttle;
 pub mod time;
 
 pub use redact::{KeyClass, classify_key, register_secret};
