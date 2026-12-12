@@ -62,11 +62,16 @@ pub fn serving_context_of(ctx: &EffectiveContext) -> Result<ServingContext, Serv
     ServingContext::new(cells, &ctx.rope).map_err(ServingError::Driver)
 }
 
+/// The smallest session that is sized. The draft K/V streams through a 32,768-cell window and has no owner for a
+/// session that fits inside it, so a shorter context is served in a session of twice the window.
+const SMALLEST_SERVED_CELLS: usize = 65_536;
+
 /// Admit the operator's `context_tokens` for one backend start and return the serving context it serves:
 ///
 /// - `262144`: the trained context, so the default behaviour is exactly the pinned runtime's.
-/// - smaller: the cell count is `context_tokens` rounded up to a whole KV page, unscaled RoPE: the KV session, the
-///   page tables and the prompt staging pool shrink with it and the VRAM they free goes to the routed experts.
+/// - smaller: the cell count is `context_tokens` rounded up to a whole KV page, never under
+///   [`SMALLEST_SERVED_CELLS`], unscaled RoPE: the KV session, the page tables and the prompt staging pool shrink with
+///   it and the VRAM they free goes to the routed experts.
 /// - larger: the cell count is `context_tokens` rounded up to a whole KV page (4 cells); the rope method and
 ///   factor follow `setup.py` (YaRN, factor = cells / 262144); the Original's memory planner (`plan.hpp`
 ///   arithmetic, INT8 KV, `gpu_budget_bytes` as the pool) must close for the context, then the effective
@@ -78,8 +83,12 @@ pub fn admit_context_tokens(context_tokens: u32, gpu_budget_bytes: u64) -> Resul
     if tokens == TRAINED_CONTEXT as usize {
         return Ok(ServingContext::trained());
     }
+    if tokens == 0 {
+        return Err(ServingError::Driver(DriverError::InvalidSize));
+    }
     if tokens < TRAINED_CONTEXT as usize {
-        return ServingContext::new(cells, &RopeScaling::default()).map_err(ServingError::Driver);
+        let served = cells.max(SMALLEST_SERVED_CELLS);
+        return ServingContext::new(served, &RopeScaling::default()).map_err(ServingError::Driver);
     }
     let request = ContextRequest::new(1, cells as u64, KvFormat::Int8, gpu_budget_bytes);
     serving_context_of(&resolve_context(&request).map_err(ServingError::Policy)?)
@@ -96,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_smaller_context_is_served_with_its_own_cell_count() {
-        for (tokens, cells) in [(131_072u32, 131_072usize), (65_536, 65_536), (32_768, 32_768), (50_001, 50_004)] {
+        for (tokens, cells) in [(131_072u32, 131_072usize), (70_001, 70_004), (65_536, 65_536), (32_768, 65_536), (1, 65_536)] {
             let serving = admit_context_tokens(tokens, 1).unwrap();
             assert_eq!(serving.geometry.cells(), cells, "{tokens}");
             assert!(!serving.rope_is_scaled(), "{tokens}");

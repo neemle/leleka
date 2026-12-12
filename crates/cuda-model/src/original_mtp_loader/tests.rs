@@ -86,7 +86,7 @@ fn captures_outside_the_closed_profile_are_refused_with_a_reason() {
         (OriginalMtpCapture { n_expert: 256, ..capture() }, LoaderError::ClosedProfile("expert count")),
         (OriginalMtpCapture { top_k: 8, ..capture() }, LoaderError::ClosedProfile("routed expert count")),
         (OriginalMtpCapture { max_cells: 524_288, ..capture() }, LoaderError::ClosedProfile("session cell capacity")),
-        (OriginalMtpCapture { max_cells: 16_384, ..capture() }, LoaderError::ClosedProfile("session cell capacity")),
+        (OriginalMtpCapture { max_cells: 32_768, ..capture() }, LoaderError::ClosedProfile("session cell capacity")),
         (OriginalMtpCapture { window: 0, ..capture() }, LoaderError::ClosedProfile("draft attention window")),
         (OriginalMtpCapture { window: 16_384, ..capture() }, LoaderError::ClosedProfile("draft attention window")),
         (OriginalMtpCapture { vocabulary: 0, ..capture() }, LoaderError::ClosedProfile("vocabulary")),

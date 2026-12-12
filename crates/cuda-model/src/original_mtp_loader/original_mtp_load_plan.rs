@@ -62,9 +62,11 @@ impl OriginalMtpLoadPlan {
         Ok(())
     }
     fn check_session(capture: &OriginalMtpCapture) -> PlanResult<()> {
-        // the draft session is sized from the serving context: any whole-page count from the draft window up to the
-        // trained cells (a smaller launch context shrinks it); past the trained cells there is no retained owner
-        if capture.max_cells < CLOSED_WINDOW as u64 || capture.max_cells > CLOSED_MAX_CELLS || capture.max_cells % 4 != 0 {
+        // the draft session is sized from the serving context: any whole-page count past the draft window up to the
+        // trained cells (a smaller launch context shrinks it). A session inside the window keeps its K/V resident and
+        // one past the trained cells is scaled; neither has a retained owner.
+        let window = CLOSED_WINDOW as u64;
+        if capture.max_cells <= window || capture.max_cells > CLOSED_MAX_CELLS || capture.max_cells % 4 != 0 {
             return Err(LoaderError::ClosedProfile("session cell capacity"));
         }
         if capture.window != CLOSED_WINDOW {
