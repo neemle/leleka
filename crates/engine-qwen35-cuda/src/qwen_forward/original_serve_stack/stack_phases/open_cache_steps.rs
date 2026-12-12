@@ -95,6 +95,21 @@ fn placement_request(
     })
 }
 
+/// The slots the prompt path borrows. Only a ranked cache lends: a profile ranks the experts, and so does the
+/// computed placement (`filled` of it).
+fn prompt_loan(
+    cache: &OriginalExpertCache<'_>,
+    config: &StackConfig,
+    filled: usize,
+    prompt_bytes: usize,
+) -> std::result::Result<Option<usize>, ServeFailure> {
+    let ranked = config.expert_tier.profile.is_some() || filled > 0;
+    if !(config.expert_tier.prefill_borrow && ranked) {
+        return Ok(None);
+    }
+    original_serve_residency::loan_slots(cache, prompt_bytes).map_err(at("expert-cache loan"))
+}
+
 /// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own
 /// buffers).
 pub(super) fn open_expert_cache<'ctx>(
@@ -111,11 +126,7 @@ pub(super) fn open_expert_cache<'ctx>(
     let request = placement_request(binding, config, tail_bytes)?;
     let expert_cache = match open_tier_staged(binding, context, moe, (config, request))? {
         Some((cache, filled)) => {
-            // a profile ranks the experts; so does the computed placement (`filled` of it)
-            let ranked = config.expert_tier.profile.is_some() || filled > 0;
-            if config.expert_tier.prefill_borrow && ranked {
-                loan = original_serve_residency::loan_slots(&cache, prompt_bytes).map_err(at("expert-cache loan"))?;
-            }
+            loan = prompt_loan(&cache, config, filled, prompt_bytes)?;
             note_expert_cache(&cache, filled, loan);
             note_tier_adaptation(&config.expert_tier);
             Some(cache)

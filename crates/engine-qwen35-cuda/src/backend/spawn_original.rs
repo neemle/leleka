@@ -10,9 +10,9 @@ use leleka_model_format::gguf::header_kernel_set;
 use std::path::Path;
 
 /// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): decided from the
-/// configuration, the model the header of shard 0 declares and the build's asset probe. `Auto` picks the Original path only when it can start;
-/// `Original` returns a precise refusal instead of falling back; `Preview` never starts it. The caller
-/// spawns the matching backend (`spawn_backend_original_serve`, or its own preview chain).
+/// configuration, the model the header of shard 0 declares and the build's asset probe. `Auto` picks the Original path
+/// only when it can start; `Original` returns a precise refusal instead of falling back; `Preview` never starts it. The
+/// caller spawns the matching backend (`spawn_backend_original_serve`, or its own preview chain).
 pub fn original_serve_choice(
     mode: OriginalServeMode,
     config: &NativeBackendConfig,

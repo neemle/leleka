@@ -80,6 +80,14 @@ fn open_archive() -> InheritedKarArchive {
         }
     }
 }
+/// The routed-expert bank of the pinned shard 0, as its header gives it.
+fn pinned_bank_bytes() -> u64 {
+    leleka_model_format::qwen4exp::routed_expert_bytes(
+        &required_path("LELEKA_STRA169_IQ3S_SHARD0"),
+        leleka_cuda_driver::FLASH_NEXT.geometry.trunk_layers,
+    )
+    .expect("the shard 0 header names the expert bank")
+}
 /// The production startup sequence: plan (or refuse), then lock/guard the memfd, before any model byte is read.
 fn start_governor(
     memory: &MemoryServices,
@@ -97,11 +105,7 @@ fn start_governor(
             kar_file_backed: Some(inherited.file_backed()),
             kar_sparse_bytes: None,
             expert_source_mapped: plan.experts_mapped,
-            expert_bank_bytes: leleka_model_format::qwen4exp::routed_expert_bytes(
-                &required_path("LELEKA_STRA169_IQ3S_SHARD0"),
-                leleka_cuda_driver::FLASH_NEXT.geometry.trunk_layers,
-            )
-            .expect("the shard 0 header names the expert bank"),
+            expert_bank_bytes: pinned_bank_bytes(),
             prefix: plan.prefix_arg(),
             prompt_cache: 6,
         },

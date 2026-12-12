@@ -36,7 +36,9 @@ pub use leleka_cuda_model::{
     original_prefill_schedule, qsa_prompt_attention_select, ring_prefetch, s_gemv_legacy,
 };
 use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_context};
-pub use leleka_model_profile::{Dims, FLASH_NEXT, KERNEL_SETS, KernelSet, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED, QWEN4_35B};
+pub use leleka_model_profile::{
+    Dims, FLASH_NEXT, KERNEL_SETS, KernelSet, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED, QWEN4_35B,
+};
 pub use leleka_model_profile::{
     Allocation, Budget, Catalog, ContextTooLarge, ExpertResidency, KvSpec, KvWindowInputs, MeasuredHost, Placement,
     Residency,

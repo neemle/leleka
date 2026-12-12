@@ -20,8 +20,8 @@
 //!   prompt-path hits, and every lent slot is refilled from the bank before the first window reads.
 //!
 //! GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity: 95-98 % same top-1,
-//! equal perplexity); a reply with the cache on can differ slightly from one without it. Off by default for a model with
-//! native CPU expert kernels; a model without them gets the tier on by default (`cpuless_model`).
+//! equal perplexity); a reply with the cache on can differ slightly from one without it. Off by default for a model
+//! with native CPU expert kernels; a model without them gets the tier on by default (`cpuless_model`).
 use super::{
     contract::{Error, Result},
     moe_weight_cache::MoeWeightCache,
@@ -91,9 +91,9 @@ pub(crate) struct ExpertTierConfig {
     /// Port: the per-request verifier (bank, canonical GDN image, eight window graphs and the commit graph)
     /// is assembled for every decode phase, after the cache; auto sizing keeps this much more free for it.
     pub(crate) decode_reserve_mib: usize,
-    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55; 1 for a model without CPU expert kernels): the share of
-    /// a group's missed experts staged over PCIe (by the copy kernel or DMA, `pcie_mode`). Only used while the tier is
-    /// on.
+    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55; 1 for a model without CPU expert kernels): the share
+    /// of a group's missed experts staged over PCIe (by the copy kernel or DMA, `pcie_mode`). Only used while the tier
+    /// is on.
     pub(crate) pcie_frac: f64,
     /// `pcie_frac` was set by the operator. Unset, a pageable (low-RAM, file-mapped) bank stages nothing over PCIe:
     /// its misses would be DMA'd from pageable pages (job report: 6.7 vs 10-12 tok/s on the 3080 laptop). That holds

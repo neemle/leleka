@@ -11,8 +11,8 @@ pub(super) fn bank_item(args: &StartArgs, reserve: u64) -> FixedItem {
             "expert_bank_working_set",
             reserve,
             Space::HostMapped,
-            "min(MemTotal / 2 or LELEKA_MAPPED_WORKING_SET_GIB, bank): the hot part of the file-mapped bank, reclaimable \
-             but constantly touched",
+            "min(MemTotal / 2 or LELEKA_MAPPED_WORKING_SET_GIB, bank): the hot part of the file-mapped bank, \
+             reclaimable but constantly touched",
         )
     } else {
         FixedItem::new(

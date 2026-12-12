@@ -48,7 +48,8 @@ impl ExpertTierConfig {
                  LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS, free VRAM or lower --context-tokens"
                 .to_owned(),
             CacheCover::SomeExperts => format!(
-                "the VRAM expert cache does not hold every expert and {} would leave missed experts to the CPU: unset it",
+                "the VRAM expert cache does not hold every expert and {} would leave missed experts to the CPU: \
+                 unset it",
                 self.cpu_leg_switch(memory)?
             ),
         };
