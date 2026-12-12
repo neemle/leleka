@@ -64,11 +64,13 @@ def run_codex(cmd, cwd, events, err, deadline):
     return proc.wait(), capped.is_set()
 
 
-def acceptance(script, ws, out, turn):
+def acceptance(script, ws, out, turn, phase):
+    """Run the acceptance script for `phase` (1: M1..M10, 2: M1..M16)."""
     log = os.path.join(out, f"acceptance-turn{turn}.log")
     res = os.path.join(out, f"acceptance-turn{turn}.json")
+    last = 10 if phase == 1 else 16
     with open(log, "w") as f:
-        p = subprocess.run([sys.executable, script, ws, "--json", res], stdout=f, stderr=subprocess.STDOUT, timeout=900)
+        p = subprocess.run([sys.executable, script, ws, "--json", res, "--phase", str(phase)], stdout=f, stderr=subprocess.STDOUT, timeout=900)
     try:
         with open(res) as f:
             data = json.load(f)
@@ -76,8 +78,8 @@ def acceptance(script, ws, out, turn):
         data = {"checks_passed": 0, "checks_total": 0, "milestones": {}}
     todo = sorted((m for m, (ok, n) in data["milestones"].items() if ok < n), key=lambda s: int(s[1:]))
     # a milestone that never produced a check (the server did not start) is unfinished too
-    todo = sorted(set(todo) | {f"M{i}" for i in range(1, 11) if f"M{i}" not in data["milestones"]}, key=lambda s: int(s[1:]))
-    data.update(exit=p.returncode, todo=todo, milestones_passed=10 - len(todo))
+    todo = sorted(set(todo) | {f"M{i}" for i in range(1, last + 1) if f"M{i}" not in data["milestones"]}, key=lambda s: int(s[1:]))
+    data.update(exit=p.returncode, todo=todo, milestones_passed=last - len(todo), phase=phase)
     return data
 
 
@@ -87,9 +89,10 @@ def main():
     ap.add_argument("--workspace", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--prompt", required=True)
+    ap.add_argument("--prompt2", help="the phase-2 prompt, sent when phase 1 passes every check")
     ap.add_argument("--acceptance", required=True)
     ap.add_argument("--cap-s", type=float, required=True)
-    ap.add_argument("--max-turns", type=int, default=12)
+    ap.add_argument("--max-turns", type=int, default=30)
     ap.add_argument("--stale-turns", type=int, default=3, help="stop after this many turns in a row without a new passing check")
     a = ap.parse_args()
     ws, out = os.path.abspath(a.workspace), os.path.abspath(a.out)
@@ -99,33 +102,43 @@ def main():
     deadline = start + a.cap_s
     with open(a.prompt) as f:
         seed = f.read()
-    best, stale, turn = -1, 0, 0
+    seed2 = None
+    if a.prompt2:
+        with open(a.prompt2) as f:
+            seed2 = f.read()
+    best, stale, turn, phase = -1, 0, 0, 1
+    next_text = ""  # what the next resume says: the continuation text, or the phase-2 prompt
     with open(os.path.join(out, "codex-events.jsonl"), "a") as events, open(os.path.join(out, "codex.err"), "a") as err, \
             open(os.path.join(out, "turns.jsonl"), "a") as turns:
         while True:
             turn += 1
             if turn == 1:
                 cmd = [a.codex, "exec", "--json", "--skip-git-repo-check", "-C", ws, seed]
-                todo_text = ""
             else:
-                cmd = [a.codex, "exec", "resume", "--last", "--json", "--skip-git-repo-check", CONTINUE.format(todo=todo_text)]
+                cmd = [a.codex, "exec", "resume", "--last", "--json", "--skip-git-repo-check", next_text]
             t0 = now_ms()
             rc, capped = run_codex(cmd, ws, events, err, deadline)
             t1 = now_ms()
-            acc = acceptance(a.acceptance, ws, out, turn)
-            rec = {"turn": turn, "start_ms": t0, "end_ms": t1, "rc": rc, "capped": capped, "acceptance": {k: acc[k] for k in
-                   ("checks_passed", "checks_total", "milestones_passed", "todo", "exit")}, "continuation": todo_text}
+            acc = acceptance(a.acceptance, ws, out, turn, phase)
+            rec = {"turn": turn, "phase": phase, "start_ms": t0, "end_ms": t1, "rc": rc, "capped": capped, "acceptance": {k: acc[k] for k in
+                   ("checks_passed", "checks_total", "milestones_passed", "todo", "exit")}, "continuation": next_text[:300]}
             turns.write(json.dumps(rec) + "\n")
             turns.flush()
-            print(f"turn {turn}: rc={rc} capped={capped} {(t1 - t0) / 1000:.0f} s, checks {acc['checks_passed']}/{acc['checks_total']}, unfinished {acc['todo']}", flush=True)
-            if capped or acc["exit"] == 0 or time.time() >= deadline or turn >= a.max_turns:
+            print(f"turn {turn} (phase {phase}): rc={rc} capped={capped} {(t1 - t0) / 1000:.0f} s, checks {acc['checks_passed']}/{acc['checks_total']}, unfinished {acc['todo']}", flush=True)
+            if capped or time.time() >= deadline or turn >= a.max_turns:
+                break
+            if acc["exit"] == 0:
+                if phase == 1 and seed2:
+                    phase, best, stale, next_text = 2, -1, 0, seed2
+                    print("phase 1 finished: sending the phase-2 prompt", flush=True)
+                    continue
                 break
             stale = stale + 1 if acc["checks_passed"] <= best else 0
             best = max(best, acc["checks_passed"])
             if stale >= a.stale_turns:
                 print("no progress for %d turns: stopping" % stale, flush=True)
                 break
-            todo_text = ", ".join(acc["todo"]) or "none reported (the acceptance run itself failed)"
+            next_text = CONTINUE.format(todo=", ".join(acc["todo"]) or "none reported (the acceptance run itself failed)")
     print(f"session ended after {time.time() - start:.0f} s, {turn} turn(s)", flush=True)
 
 

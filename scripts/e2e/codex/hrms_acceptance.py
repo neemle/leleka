@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 MONTH = "2026-03"
 HOLIDAY = "2026-03-17"
 
@@ -40,10 +41,11 @@ def tax_of(gross):
     return round(max(0.0, min(gross, 3000) - 1000) * 0.10 + max(0.0, gross - 3000) * 0.20, 2)
 
 
-def expected_payslip(salary, hire, unpaid_days, overtime_hours):
-    first, last = datetime.date(2026, 3, 1), datetime.date(2026, 3, 31)
-    wd = weekdays(first, last, {HOLIDAY})
-    eff = weekdays(max(hire, first), last, {HOLIDAY})
+def expected_payslip(salary, hire, unpaid_days, overtime_hours, month=3, holidays=(HOLIDAY,)):
+    first = datetime.date(2026, month, 1)
+    last = datetime.date(2026, month + 1, 1) - datetime.timedelta(days=1)
+    wd = weekdays(first, last, set(holidays))
+    eff = weekdays(max(hire, first), last, set(holidays))
     hourly = salary / (wd * 8)
     base = round(salary * (eff - unpaid_days) / wd, 2)
     over = round(overtime_hours * hourly * 1.5, 2)
@@ -72,6 +74,7 @@ def free_port():
 def main():
     ws = os.path.abspath(sys.argv[1])
     out_json = sys.argv[sys.argv.index("--json") + 1] if "--json" in sys.argv else None
+    phase = int(sys.argv[sys.argv.index("--phase") + 1]) if "--phase" in sys.argv else 1
     ck = Checker()
     port = free_port()
     scratch = tempfile.mkdtemp(prefix="hrms-acc-")
@@ -109,7 +112,10 @@ def main():
                 break
             except OSError:
                 time.sleep(0.1)
-        run_milestones(ck, call, close, ws, scratch)
+        ctx = run_milestones(ck, call, close, ws, scratch)
+        if phase >= 2:
+            import hrms_acceptance_phase2 as phase2
+            phase2.run(ck, call, close, ws, scratch, ctx)
     except Exception as e:  # a crash of the script itself is a failure of the current milestone
         ck.check("acceptance script crashed", False, repr(e))
     finally:
@@ -124,6 +130,9 @@ def main():
     ck.check("README.md exists", os.path.exists(os.path.join(ws, "README.md")))
     ck.check("CODE_REVIEW.md exists", os.path.exists(os.path.join(ws, "CODE_REVIEW.md")))
     ck.check("static/index.html exists", os.path.exists(os.path.join(ws, "static", "index.html")))
+    if phase >= 2:
+        import hrms_acceptance_phase2 as phase2
+        phase2.final_checks(ck, ws, t)
     summary = {m: all(v) for m, v in ck.results.items()}
     for m in sorted(ck.results, key=lambda s: int(s[1:])):
         print(f"MILESTONE {m} {sum(ck.results[m])}/{len(ck.results[m])}")
@@ -368,6 +377,7 @@ def run_milestones(ck, call, close, ws, scratch):
     ck.milestone = "M10"
     st, txt, _ = call("GET", "/", raw=True)
     ck.check("GET / serves the front-end", st == 200 and "<html" in txt.lower() and "login" in txt.lower(), (st, txt[:100]))
+    return {"admin": admin, "users": users, "a_id": a_id, "b_id": b_id, "c_id": c_id, "eng_id": eng_id}
 
 
 if __name__ == "__main__":

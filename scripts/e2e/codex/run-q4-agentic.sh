@@ -56,6 +56,8 @@ export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolki
 export LELEKA_ORIGINAL_SERVE_GGUF_PLE=1 LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=${LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS:-auto}
 export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_ORIGINAL_SERVE_SEED=0
 export LELEKA_SPEC_STATS=1 LELEKA_LOG_LEGACY=1 RUST_BACKTRACE=1
+# synthetic prompts only: the raw text of a generation that fails (a tool call that breaks its schema) goes to the API log
+export STRATA_DEBUG_FAILED_OUTPUT=1
 if [ "$ARM" = B ]; then
   # target-only: the adaptive window off, one row per round, no suffix drafter (record da64d861)
   export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4 LELEKA_SPEC_MTP_MAX_T=1 LELEKA_SPEC_SUFFIX=0
@@ -149,9 +151,9 @@ E2E_API_KEY=$(cat "$KEYFILE")
 rm -rf "$WS" "$CODEX_HOME"; mkdir -p "$WS" "$CODEX_HOME"; chmod 700 "$CODEX_HOME"
 sed -e "s|@MODEL@|qwen4-35b|" -e "s|@BASE_URL@|http://127.0.0.1:8081|" -e "s|@EFFORT@|$EFFORT|" "$HERE/config.toml.tmpl" >"$CODEX_HOME/config.toml"
 "$CODEX_BIN" --version | tee "$OUT/codex-version.txt"
-sha256sum "$HERE/prompt-hrms.txt" "$HERE/hrms_acceptance.py" "$HERE/hrms_driver.py" >"$OUT/harness.sha256"
+sha256sum "$HERE/prompt-hrms.txt" "$HERE/prompt-hrms-phase2.txt" "$HERE/hrms_acceptance.py" "$HERE/hrms_acceptance_phase2.py" "$HERE/hrms_driver.py" >"$OUT/harness.sha256"
 log "Codex session starts (cap ${CAP_S}s)"
-python3 -u "$HERE/hrms_driver.py" --codex "$CODEX_BIN" --workspace "$WS" --out "$OUT" --prompt "$HERE/prompt-hrms.txt" \
+python3 -u "$HERE/hrms_driver.py" --codex "$CODEX_BIN" --workspace "$WS" --out "$OUT" --prompt "$HERE/prompt-hrms.txt" --prompt2 "$HERE/prompt-hrms-phase2.txt" \
   --acceptance "$HERE/hrms_acceptance.py" --cap-s "$CAP_S" 2>&1 | tee "$OUT/driver.log"
 log "session finished"
 python3 "$HERE/agentic_report.py" "$OUT" --json "$OUT/report.json" 2>&1 | tee "$OUT/report.txt"
