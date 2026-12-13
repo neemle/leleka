@@ -130,17 +130,23 @@ impl VerifiedGgufFile {
         Ok(absolute)
     }
 
-    /// A fresh read-only shared mapping of the retained verified descriptor.
+    /// A fresh shared mapping of the retained verified descriptor, read-only for a file on disk.
     #[cfg(target_os = "linux")]
     #[allow(unsafe_code)]
     fn map_view(&self, map_offset: u64, map_len: usize) -> LoadResult<*mut std::ffi::c_void> {
-        // SAFETY: a fresh read-only shared mapping of the retained verified descriptor at a page-aligned
-        // offset inside the indexed file; the kernel picks the address. No existing memory is replaced.
+        let protection = if self.writable_views {
+            rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE
+        } else {
+            rustix::mm::ProtFlags::READ
+        };
+        // SAFETY: a fresh shared mapping of the retained verified descriptor at a page-aligned offset inside the
+        // indexed file; the kernel picks the address. No existing memory is replaced. A writable view exists only of
+        // a file this process generated, and only shared references to its bytes are ever handed out.
         unsafe {
             rustix::mm::mmap(
                 std::ptr::null_mut(),
                 map_len,
-                rustix::mm::ProtFlags::READ,
+                protection,
                 rustix::mm::MapFlags::SHARED,
                 &self.file,
                 map_offset,

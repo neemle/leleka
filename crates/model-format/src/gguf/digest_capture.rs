@@ -1,10 +1,10 @@
 //! Opt-in transport only. The original digest/index gates still own admission.
+#[cfg(test)]
+use super::ResidentTensor;
 use super::{
     Cursor, Digest, File, IndexRules, Path, Result, Seek, SeekFrom, Sha256, TensorIndex, VerifiedGgufFile, ensure_size,
     open_regular_file, parse_artifact_digest, parse_index, read_index_file, stream_file_span,
 };
-#[cfg(test)]
-use super::ResidentTensor;
 use crate::qwen4exp::ProvisionalExpertSource;
 
 pub(crate) fn open_expert_capture(
@@ -36,7 +36,13 @@ fn open_with_capture(
     ensure_size(&file, size, "GGUF source size changed during verification")?;
     let index = read_index_file(&mut file, size, true)?;
     ensure_size(&file, size, "GGUF source size changed during indexing")?;
-    let mut verified = VerifiedGgufFile { file, index, artifact_sha256: actual_digest, resident_source_id: None };
+    let mut verified = VerifiedGgufFile {
+        file,
+        index,
+        artifact_sha256: actual_digest,
+        resident_source_id: None,
+        writable_views: false,
+    };
     capture.bind_verified(&mut verified);
     Ok((verified, capture))
 }

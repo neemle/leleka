@@ -27,7 +27,7 @@ impl VerifiedGgufFile {
         let actual = verify_digest(&file, &metadata, (&expected, policy))?;
         let index = read_index_file(&mut file, size, true)?;
         ensure_size(&file, size, "GGUF source size changed during indexing")?;
-        Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None })
+        Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None, writable_views: false })
     }
 
     /// A file this process generated and owns alone (an anonymous memory file): indexed strictly like any other;
@@ -36,7 +36,7 @@ impl VerifiedGgufFile {
         let size = file.metadata()?.len();
         let index = read_index_file(&mut file, size, true)?;
         ensure_size(&file, size, "generated GGUF size changed during indexing")?;
-        Ok(Self { file, index, artifact_sha256: identity, resident_source_id: None })
+        Ok(Self { file, index, artifact_sha256: identity, resident_source_id: None, writable_views: true })
     }
 
     pub fn index(&self) -> &TensorIndex {

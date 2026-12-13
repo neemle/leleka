@@ -89,6 +89,9 @@ pub struct VerifiedGgufFile {
     index: TensorIndex,
     artifact_sha256: [u8; 32],
     resident_source_id: Option<u64>,
+    /// Views of this file are mapped writable: a driver that cannot page-lock a read-only mapping can then lock
+    /// them. Only for a file this process generated and owns; nothing writes through a view.
+    writable_views: bool,
 }
 
 const STREAM_BUFFER_BYTES: usize = 16 * 1024 * 1024;
@@ -181,8 +184,8 @@ pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};
 
 mod stream_buffer_bytes;
 pub use stream_buffer_bytes::*;
-mod verified_gguf_file;
 mod parse_artifact_digest;
+mod verified_gguf_file;
 pub use parse_artifact_digest::*;
 mod read_metadata_snapshot_with_architecture;
 pub use read_metadata_snapshot_with_architecture::*;
