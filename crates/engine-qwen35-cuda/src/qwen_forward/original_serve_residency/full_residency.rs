@@ -81,8 +81,7 @@ pub(super) fn profile_placement(
     note(&format!("expert placement profile: {placement:?} for {host:?}"));
     let (major, minor) = host.compute_capability;
     if let Some(ignored) = binding.serving().kernel_set.decode.not_applied_note(major, minor) {
-        static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| note(&ignored));
+        note(&ignored);
     }
     Ok(placement)
 }
