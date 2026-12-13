@@ -77,6 +77,14 @@ impl Planes {
         self.arm
     }
 
+    pub fn codes(&self) -> &[u8] {
+        &self.codes
+    }
+
+    pub fn scales(&self) -> &[u16] {
+        &self.scales
+    }
+
     /// The weights the arm's own bytes stand for. `state_values` is the trellis code's table.
     pub fn values(&self, state_values: &[i8]) -> Vec<f32> {
         let mut out = vec![0.0f32; self.scales.len() * BLOCK_WEIGHTS];

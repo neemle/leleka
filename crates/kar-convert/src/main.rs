@@ -8,12 +8,14 @@
 //!   lossless <ref file> <rows> <cols>
 //!   weighted <shard> <calibration dir> <out dir> <recipes> [<layers>]
 //!   proxy <shard> <calibration dir> <validation dir> <gguf part 1> <gguf part 2> <recipes> <layers>
+//!   gain <from dir> <to dir> <arm suffix> <tensor> <factor>
 
 mod calibration;
 mod check_gguf;
 mod convert;
 mod errors;
 mod expert_source;
+mod gain;
 mod gpu;
 mod linalg;
 mod lossless;
@@ -41,7 +43,8 @@ const USAGE: &str = "usage: plan <index> <tree> [<layers>] | validate <shard> <b
                      convert <shard> <out> <arms> [<layers>] | manifest <out> <model> <revision> <code version> | \
                      check-gguf <gguf> <dir> <layer> | lossless <ref file> <rows> <cols> | \
                      weighted <shard> <calibration> <out> <recipes> [<layers>] | \
-                     proxy <shard> <calibration> <validation> <gguf 1> <gguf 2> <recipes> <layers>";
+                     proxy <shard> <calibration> <validation> <gguf 1> <gguf 2> <recipes> <layers> | \
+                     gain <from> <to> <suffix> <tensor> <factor>";
 
 fn weighted(shard: &str, dirs: [&str; 2], list: &str, layers: &str) -> Result<(), String> {
     let layers = wanted(layers)?;
@@ -113,6 +116,10 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["weighted", shard, calibration, out, list, layers] => weighted(shard, [calibration, out], list, layers),
         ["proxy", shard, calibration, validation, first, second, list, layers] => {
             proxy_run(shard, [calibration, validation, first, second], list, layers)
+        }
+        ["gain", from, to, suffix, tensor, factor] => {
+            let factor = factor.parse().map_err(|_| "the factor must be a number")?;
+            gain::run(Path::new(from), Path::new(to), (suffix, tensor), factor)
         }
         ["check-gguf", gguf, dir, layer] => check_order(gguf, dir, layer),
         ["lossless", file, rows, cols] => check_lossless(file, rows, cols),
