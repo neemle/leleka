@@ -48,6 +48,12 @@ impl Sums {
         cost
     }
 
+    /// The least-squares scale of the plain squared error.
+    fn plain_scale(&self) -> f32 {
+        if self.power > 0.0 { (self.cross / self.power).max(0.0) as f32 } else { 0.0 }
+    }
+
+    /// The least-squares scale of the shaped cost.
     fn least_squares_scale(&self) -> f32 {
         let (mut cross, mut power) = (self.cross, self.power);
         for (&weights, &path) in self.dot_weights.iter().zip(&self.dot_path) {
@@ -117,8 +123,11 @@ impl BlockEncoder {
                 *alpha = (old + (along - old) / (1.0 + norms[r])) as f32;
             }
             best.offer(&sums, fitted, &path);
-            if round == 0 && stored_form(fitted) > 0.0 {
-                scale = stored_form(fitted);
+            let plain = sums.plain_scale();
+            best.offer(&sums, plain, &path);
+            // The search's scale is refitted once, by the plain error; later searches differ by their shift only.
+            if round == 0 && stored_form(plain) > 0.0 {
+                scale = stored_form(plain);
             }
         }
         // A block of zeros, or one too small for any f16 scale.

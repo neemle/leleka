@@ -401,9 +401,13 @@ extern "C" __global__ void __launch_bounds__(THREADS) kar_trellis_encode_shaped(
         search_tail_biting(shared, node);
         project_path(shared, shape, t, rank, vectors);
         offer_shaped(shared, shape, t, rank, scale, best);
-        float fitted = 0.0f;
+        float fitted = 0.0f, plain = 0.0f;
         if (t == 0) {
             double cross = shape.cross, power = shape.power;
+            if (power > 0.0) {
+                const double ratio = cross / power;
+                plain = (float) (ratio > 0.0 ? ratio : 0.0);
+            }
             for (int r = 0; r < rank; ++r) {
                 cross = cross + shape.dot_weights[r] * shape.dot_path[r];
                 power = power + shape.dot_path[r] * shape.dot_path[r];
@@ -418,9 +422,11 @@ extern "C" __global__ void __launch_bounds__(THREADS) kar_trellis_encode_shaped(
         }
         fitted = publish_scale(shared, t, fitted);
         offer_shaped(shared, shape, t, rank, fitted, best);
-        // The scale is refitted once; later searches differ by their shift only.
-        if (round == 0 && stored_form(fitted) > 0.0f) {
-            scale = stored_form(fitted);
+        plain = publish_scale(shared, t, plain);
+        offer_shaped(shared, shape, t, rank, plain, best);
+        // The search's scale is refitted once, by the plain error; later searches differ by their shift only.
+        if (round == 0 && stored_form(plain) > 0.0f) {
+            scale = stored_form(plain);
         }
     }
     const bool nothing = publish_scale(shared, t, __isinf(best.error) ? 1.0f : 0.0f) != 0.0f;
