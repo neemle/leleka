@@ -13,7 +13,8 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Weighting {
     Diagonal { alpha: f32, damp: f32, tau: f32 },
-    Carried { damp: f64, shaping: Option<Shaped> },
+    /// `own`: gate and up take every expert's own second moments, blended with that many rows of the layer's.
+    Carried { damp: f64, own: Option<f64>, shaping: Option<Shaped> },
 }
 
 /// How a block shapes its own error.
@@ -34,19 +35,24 @@ pub struct Recipe {
 impl Recipe {
     pub fn parse(text: &str) -> Result<Self, String> {
         let number = |s: &str| s.parse::<f32>().map_err(|_| format!("{text}: {s} is not a number"));
-        let parts: Vec<&str> = text.split(':').collect();
+        // A trailing `own=<rows>` belongs to `carry` and `shape`.
+        let (body, own) = match text.split_once(":own=") {
+            Some((body, rows)) => (body, Some(f64::from(number(rows)?))),
+            None => (text, None),
+        };
+        let parts: Vec<&str> = body.split(':').collect();
         let (name, weighting, power) = match parts[..] {
             [name, "diag", alpha, damp, tau, power] => {
                 let weighting = Weighting::Diagonal { alpha: number(alpha)?, damp: number(damp)?, tau: number(tau)? };
                 (name, weighting, number(power)?)
             }
             [name, "carry", damp, power] => {
-                (name, Weighting::Carried { damp: f64::from(number(damp)?), shaping: None }, number(power)?)
+                (name, Weighting::Carried { damp: f64::from(number(damp)?), own, shaping: None }, number(power)?)
             }
             [name, "shape", damp, power, rank, iterations] => {
                 let count = |s: &str| s.parse::<u32>().map_err(|_| format!("{text}: {s} is not a count"));
                 let shaping = Some(Shaped { rank: count(rank)? as usize, iterations: count(iterations)? });
-                (name, Weighting::Carried { damp: f64::from(number(damp)?), shaping }, number(power)?)
+                (name, Weighting::Carried { damp: f64::from(number(damp)?), own, shaping }, number(power)?)
             }
             _ => {
                 return Err(format!(
@@ -68,9 +74,10 @@ mod tests {
         let diag = Recipe::parse("tr1w:diag:1:0.5:32:2").unwrap();
         assert_eq!(diag.weighting, Weighting::Diagonal { alpha: 1.0, damp: 0.5, tau: 32.0 });
         let carried = Recipe::parse("tr1q:carry:0.5:2").unwrap().weighting;
-        assert_eq!(carried, Weighting::Carried { damp: 0.5, shaping: None });
-        let shaped = Recipe::parse("tr1q:shape:0.5:2:4:8").unwrap().weighting;
-        assert_eq!(shaped, Weighting::Carried { damp: 0.5, shaping: Some(Shaped { rank: 4, iterations: 8 }) });
+        assert_eq!(carried, Weighting::Carried { damp: 0.5, own: None, shaping: None });
+        let shaped = Recipe::parse("tr1q:shape:0.5:2:4:8:own=64").unwrap().weighting;
+        let shaping = Some(Shaped { rank: 4, iterations: 8 });
+        assert_eq!(shaped, Weighting::Carried { damp: 0.5, own: Some(64.0), shaping });
         assert!(Recipe::parse("tr1w:diag:1").is_err());
     }
 }
