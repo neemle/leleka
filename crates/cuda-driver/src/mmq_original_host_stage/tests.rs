@@ -4,7 +4,7 @@
 use super::*;
 #[test]
 fn scales_finite_matches_the_one_fp16_field_rule() {
-    for (kind, block) in [(18u32, 98usize), (21, 110), (22, 82), (23, 136), (20, 18), (42, 18)] {
+    for (kind, block) in [(8u32, 34usize), (18, 98), (21, 110), (22, 82), (23, 136), (20, 18), (42, 18)] {
         let mut bytes = vec![0x11u8; block * 3];
         assert!(scales_finite(kind, &bytes));
         for bits in [0x7c00u16, 0x7e00, 0xfc00, 0x7c01, 0xffff] {
@@ -15,7 +15,7 @@ fn scales_finite_matches_the_one_fp16_field_rule() {
         assert!(scales_finite(kind, &bytes));
         assert!(!scales_finite(kind, &bytes[..block + 1]), "partial block");
     }
-    assert!(!scales_finite(8, &[0u8; 34]));
+    assert!(!scales_finite(0, &[0u8; 34]), "a kind no routed expert has");
 }
 
 /// `ring` zeroed page-aligned heap buffers: the allocations to free later and their addresses.
