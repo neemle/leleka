@@ -98,7 +98,16 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         let sizes = sizes(capacity, sms, q8_experts)?;
         let charge = if arena_only { sizes[TMP] } else { total(sizes)? };
         Self::admit_charge(context, charge)?;
-        let mut bank = Self {
+        let mut bank = Self::unloaded(context, capacity, (arena_only, q8_experts));
+        if let Err(e) = bank.init(sizes, charge) {
+            return combine(Err(e), bank.close());
+        }
+        Ok(bank)
+    }
+
+    /// A bank with no module, function or buffer yet.
+    fn unloaded(context: &'ctx Context<'ctx>, capacity: u32, (arena_only, q8_experts): (bool, bool)) -> Self {
+        Self {
             context,
             capacity,
             arena_only,
@@ -112,11 +121,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             functions: [[None; 11]; FORMATS.len()],
             fixups: [[None; 11]; FORMATS.len()],
             failed: false,
-        };
-        if let Err(e) = bank.init(sizes, charge) {
-            return combine(Err(e), bank.close());
         }
-        Ok(bank)
     }
 
     /// The charge plus a 128 MiB reserve must fit the context budget and the physical free memory.

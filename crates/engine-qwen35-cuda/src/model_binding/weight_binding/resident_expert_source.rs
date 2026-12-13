@@ -1,6 +1,8 @@
 //! Explicit admission on an unpublished selected binding. Raw source bytes only.
 use super::{InputBindingError, InputResult, LayerRole, ModelBinding};
 use crate::ple_source::gguf_ple_admitted;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use leleka_cuda_driver::MmqWorkspace;
 use leleka_model_format::qwen4exp::{ResidentExpertSourceError, ResidentExpertSourceReport};
 
 impl ModelBinding {
@@ -76,11 +78,14 @@ impl ModelBinding {
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
-    /// Whether the routed experts are served as Q8_0 (from weight files), a format an MMQ workspace serves only when
-    /// told to.
-    pub(crate) fn has_q8_routed_experts(&self) -> InputResult<bool> {
+    /// Tells `workspace`, before its group bank is enabled, when the routed experts are served as Q8_0 (from weight
+    /// files): a format it serves only when told to.
+    pub(crate) fn select_routed_expert_formats(&self, workspace: &mut MmqWorkspace<'_>) -> InputResult<()> {
         let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
-        Ok(artifact.serves_expert_weight_files())
+        if artifact.serves_expert_weight_files() {
+            workspace.serve_q8_routed_experts();
+        }
+        Ok(())
     }
 
     pub(crate) fn retained_expert_bank_members(&self) -> InputResult<RetainedExpertBankMembers> {

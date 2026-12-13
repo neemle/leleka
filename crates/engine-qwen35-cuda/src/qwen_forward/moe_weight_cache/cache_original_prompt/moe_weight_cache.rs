@@ -69,14 +69,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
         context: &'ctx Context<'ctx>,
         capacity: u32,
     ) -> Result<MmqWorkspace<'ctx>> {
-        let q8_experts = binding.has_q8_routed_experts().map_err(binding_error)?;
         let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace().map_err(|e| {
             crate::bringup_trace!("DBG arena step 1 driver err: {e:?}");
             driver_error(e)
         })?;
-        if q8_experts {
-            workspace.serve_q8_routed_experts();
-        }
+        binding.select_routed_expert_formats(&mut workspace).map_err(binding_error)?;
         if let Err(primary) = workspace.enable_original_expert_group_arena(capacity) {
             let _ = workspace.close();
             return Err(driver_error(primary));
