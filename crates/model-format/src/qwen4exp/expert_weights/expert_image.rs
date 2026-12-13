@@ -104,7 +104,7 @@ fn plan(artifact: &Qwen4ExpArtifact, files: &[ExpertTensorFiles]) -> Result<Vec<
     let mut used = 0usize;
     let mut slots = Vec::with_capacity(roles.len());
     let mut offset = 0u64;
-    for layer_roles in roles.chunks_exact(3) {
+    for layer_roles in roles.as_chunks::<3>().0 {
         let mut replaced = 0usize;
         for &role in layer_roles {
             let tensor = artifact.tensor(role)?;

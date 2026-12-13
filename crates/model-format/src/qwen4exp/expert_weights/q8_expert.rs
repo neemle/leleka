@@ -62,7 +62,7 @@ fn stage_block(
 
 /// One stage: its int8 values and scale are stored as they are, the scale repeated over the eight Q8_0 blocks.
 fn copy_stage(source: &StageBlock, out: &mut [u8]) {
-    for (part, q8) in out.chunks_exact_mut(Q8_BYTES).enumerate() {
+    for (part, q8) in out.as_chunks_mut::<Q8_BYTES>().0.iter_mut().enumerate() {
         q8[..SCALE_BYTES].copy_from_slice(&source.scale.to_le_bytes());
         for (byte, value) in q8[SCALE_BYTES..].iter_mut().zip(&source.values[part * Q8_WEIGHTS..]) {
             *byte = *value as u8;
@@ -72,7 +72,7 @@ fn copy_stage(source: &StageBlock, out: &mut [u8]) {
 
 /// Several stages: the weights are summed and each block of 32 gets its own scale.
 fn requantise(sum: &[f32; BLOCK_WEIGHTS], out: &mut [u8], residual: &mut Residual) {
-    for (weights, q8) in sum.chunks_exact(Q8_WEIGHTS).zip(out.chunks_exact_mut(Q8_BYTES)) {
+    for (weights, q8) in sum.as_chunks::<Q8_WEIGHTS>().0.iter().zip(out.as_chunks_mut::<Q8_BYTES>().0) {
         let largest = weights.iter().fold(0.0f32, |m, w| m.max(w.abs()));
         let bits = f32_to_f16_bits(largest / 127.0);
         let scale = f16_bits_to_f32(bits);
@@ -94,7 +94,7 @@ pub(super) fn convert(
     out: &mut [u8],
     residual: &mut Residual,
 ) {
-    for (block, q8) in out.chunks_exact_mut(Q8_PER_BLOCK * Q8_BYTES).enumerate().take(blocks) {
+    for (block, q8) in out.as_chunks_mut::<{ Q8_PER_BLOCK * Q8_BYTES }>().0.iter_mut().enumerate().take(blocks) {
         if let [(codec, expert)] = stages {
             copy_stage(&stage_block(*codec, expert, (block, blocks), levels), q8);
             continue;

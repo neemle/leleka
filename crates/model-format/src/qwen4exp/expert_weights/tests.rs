@@ -21,7 +21,7 @@ fn noise(seed: u64, length: usize) -> Vec<u8> {
 fn stage(codec: ExpertStageCodec, seed: u64, exponent: u16) -> (ExpertStageCodec, Vec<u8>) {
     let mut bytes = noise(seed, codec.expert_bytes(BLOCKS));
     let scales = bytes.len() - BLOCKS * 2;
-    for (block, scale) in bytes[scales..].chunks_exact_mut(2).enumerate() {
+    for (block, scale) in bytes[scales..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
         scale.copy_from_slice(&(exponent | (block as u16 * 37)).to_le_bytes());
     }
     (codec, bytes)
@@ -54,7 +54,9 @@ fn served(stages: &[(ExpertStageCodec, Vec<u8>)]) -> (Vec<f32>, Residual) {
     let mut residual = Residual::default();
     q8_expert::convert(stages, BLOCKS, &trellis_block::gaussian_levels(), &mut out, &mut residual);
     let weights = out
-        .chunks_exact(Q8_BYTES)
+        .as_chunks::<Q8_BYTES>()
+        .0
+        .iter()
         .flat_map(|q8| {
             let scale = f16_bits_to_f32(u16::from_le_bytes([q8[0], q8[1]]));
             q8[2..].iter().map(move |&b| f32::from(b as i8) * scale)
@@ -82,7 +84,7 @@ fn two_stages_are_summed_within_the_q8_step() {
     let wanted: Vec<f32> =
         reference(base.0, &base.1).iter().zip(reference(correction.0, &correction.1)).map(|(a, b)| a + b).collect();
     let (weights, residual) = served(&[base, correction]);
-    for (block, (got, want)) in weights.chunks_exact(32).zip(wanted.chunks_exact(32)).enumerate() {
+    for (block, (got, want)) in weights.as_chunks::<32>().0.iter().zip(wanted.as_chunks::<32>().0).enumerate() {
         let step = want.iter().fold(0.0f32, |m, w| m.max(w.abs())) / 127.0;
         assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() <= step * 0.51), "block of 32 number {block}");
     }
