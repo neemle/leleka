@@ -140,3 +140,4 @@ use blank::kernel;
 use blank::phase;
 mod original_moe_prompt_device_drop;
 mod original_moe_prompt_device_operations;
+pub use original_moe_prompt_device_operations::calibration_rows::MoeCalibrationRows;

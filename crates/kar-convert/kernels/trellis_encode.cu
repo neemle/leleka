@@ -20,6 +20,7 @@ struct block_memory {
     int8_t       table[STATES];
     float        weight[WEIGHTS];
     float        target[WEIGHTS];
+    float        importance[WEIGHTS]; // of each weight's squared error, in weight order
     uint16_t     path[WEIGHTS];
     uint16_t     chosen[WEIGHTS];
     double       warp_sum[16];
@@ -83,10 +84,11 @@ static __device__ __forceinline__ void forward(block_memory & shared, node_threa
             }
         }
         const float target = shared.target[(step + shift) & (WEIGHTS - 1)];
+        const float importance = shared.importance[WEIGHTS - 1 - ((step + shift) & (WEIGHTS - 1))];
 #pragma unroll
         for (uint32_t c = 0; c < 8; ++c) {
             const float distance = __fsub_rn(target, node.value[c]);
-            next[node.to[c]] = __fadd_rn(best, __fmul_rn(distance, distance));
+            next[node.to[c]] = __fadd_rn(best, __fmul_rn(importance, __fmul_rn(distance, distance)));
         }
         word |= oldest << (3 * (step % 10));
         if (step % 10 == 9 || step == WEIGHTS - 1) {
@@ -190,7 +192,7 @@ static __device__ __forceinline__ void offer(
     if (t < WEIGHTS) {
         const float value = __fmul_rn((float) shared.table[shared.path[t]], __half2float(stored));
         const double distance = (double) __fsub_rn(shared.weight[WEIGHTS - 1 - t], value);
-        term = __dmul_rn(distance, distance);
+        term = __dmul_rn((double) shared.importance[WEIGHTS - 1 - t], __dmul_rn(distance, distance));
     }
     const double error = sum_terms(shared, t, term);
     if (t == 0) {
@@ -212,8 +214,9 @@ static __device__ __forceinline__ float least_squares_scale(block_memory & share
     double cross = 0.0, power = 0.0;
     if (t < WEIGHTS) {
         const double value = (double) shared.table[shared.path[t]];
-        cross = __dmul_rn((double) shared.weight[WEIGHTS - 1 - t], value);
-        power = __dmul_rn(value, value);
+        const double weighted = __dmul_rn((double) shared.importance[WEIGHTS - 1 - t], value);
+        cross = __dmul_rn((double) shared.weight[WEIGHTS - 1 - t], weighted);
+        power = __dmul_rn(value, weighted);
     }
     const double cross_sum = sum_terms(shared, t, cross);
     __syncthreads();
@@ -244,10 +247,12 @@ static __device__ __forceinline__ float natural_scale(const block_memory & share
 }
 
 static __device__ __forceinline__ void set_up(
-        block_memory & shared, node_thread & node, const float * weights, const int8_t * values) {
+        block_memory & shared, node_thread & node, const float * weights, const float * importance,
+        const int8_t * values) {
     const uint32_t t = node.t;
     if (t < WEIGHTS) {
         shared.weight[t] = weights[t];
+        shared.importance[t] = importance[t];
     }
     for (uint32_t i = t; i < STATES; i += THREADS) {
         shared.table[i] = values[i];
@@ -278,12 +283,13 @@ static __device__ __forceinline__ void pack(const block_memory & shared, const u
 // Grid: one thread block of 32 x 16 per block of weights.
 extern "C" __global__ void __launch_bounds__(THREADS) kar_trellis_encode(
         const float * __restrict__ weights, const int8_t * __restrict__ values, uint32_t * __restrict__ codes,
-        uint16_t * __restrict__ scales, const float code_rms) {
+        uint16_t * __restrict__ scales, const float code_rms, const float * __restrict__ importance) {
     __shared__ block_memory shared;
     node_thread node;
     node.t = threadIdx.x + 32 * threadIdx.y;
     const uint32_t t = node.t;
-    set_up(shared, node, weights + (size_t) blockIdx.x * WEIGHTS, values);
+    const size_t first = (size_t) blockIdx.x * WEIGHTS;
+    set_up(shared, node, weights + first, importance + first, values);
     best_found best = { __hiloint2double(0x7ff00000, 0), 0 };
     float scale = publish_scale(shared, t, t == 0 ? stored_form(natural_scale(shared, code_rms)) : 0.0f);
     // One encode and one refit, each path offered at its own scale and at its least-squares scale.

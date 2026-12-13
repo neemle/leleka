@@ -39,6 +39,40 @@ impl Planes {
         Ok(Self { arm, codes, scales })
     }
 
+    /// A trellis arm that counts every weight's squared error `importance` times, on the GPU.
+    pub fn weighted(
+        encoder: &TrellisEncoder<'_>,
+        arm: Arm,
+        weights: &[f32],
+        importance: &[f32],
+    ) -> Result<Self, String> {
+        let blocks = weights.len() / BLOCK_WEIGHTS;
+        let mut codes = vec![0u8; blocks * arm.block_code_bytes()];
+        let mut scales = vec![0u16; blocks];
+        encoder.encode_weighted((weights, importance), &mut codes, &mut scales)?;
+        Ok(Self { arm, codes, scales })
+    }
+
+    /// Code bytes and scales already made, in weight order.
+    pub fn from_blocks(arm: Arm, codes: Vec<u8>, scales: Vec<u16>) -> Self {
+        Self { arm, codes, scales }
+    }
+
+    /// The planes of a file of experts of `blocks_per_expert` blocks.
+    pub fn from_file(arm: Arm, file: &[u8], blocks_per_expert: usize) -> Result<Self, String> {
+        let code_plane = blocks_per_expert * arm.block_code_bytes();
+        let expert = code_plane + blocks_per_expert * SCALE_BYTES;
+        if file.is_empty() || file.len() % expert != 0 {
+            return Err("a file that does not hold whole experts".into());
+        }
+        let (mut codes, mut scales) = (Vec::new(), Vec::new());
+        for one in file.chunks_exact(expert) {
+            codes.extend_from_slice(&one[..code_plane]);
+            scales.extend(one[code_plane..].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)));
+        }
+        Ok(Self { arm, codes, scales })
+    }
+
     pub fn arm(&self) -> Arm {
         self.arm
     }

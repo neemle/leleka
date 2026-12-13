@@ -32,6 +32,11 @@ enum ExpertArm {
     Reference,
     Trellis,
     CorrectedTrellis,
+    /// The trellis code chosen with each column weighted by its input's second moment.
+    WeightedTrellis,
+    CorrectedWeightedTrellis,
+    /// The weighted code with each block's error carried into the columns encoded after it.
+    CarriedTrellis,
 }
 
 impl ExpertArm {
@@ -40,6 +45,9 @@ impl ExpertArm {
             "ref" => Some(Self::Reference),
             "tr1" => Some(Self::Trellis),
             "tr1+tr2" => Some(Self::CorrectedTrellis),
+            "tr1w" => Some(Self::WeightedTrellis),
+            "tr1w+tr2w" => Some(Self::CorrectedWeightedTrellis),
+            "tr1q" => Some(Self::CarriedTrellis),
             _ => None,
         }
     }
@@ -50,6 +58,11 @@ impl ExpertArm {
             Self::Reference => &[("ref", ExpertStageCodec::Int8)],
             Self::Trellis => &[("tr1", ExpertStageCodec::Trellis)],
             Self::CorrectedTrellis => &[("tr1", ExpertStageCodec::Trellis), ("tr2", ExpertStageCodec::Trellis)],
+            Self::WeightedTrellis => &[("tr1w", ExpertStageCodec::Trellis)],
+            Self::CorrectedWeightedTrellis => {
+                &[("tr1w", ExpertStageCodec::Trellis), ("tr2w", ExpertStageCodec::Trellis)]
+            }
+            Self::CarriedTrellis => &[("tr1q", ExpertStageCodec::Trellis)],
         }
     }
 }
@@ -60,7 +73,8 @@ pub(crate) fn request(settings: &Settings) -> Result<Option<ExpertWeightsRequest
         return Ok(None);
     };
     let value = settings.env().get(ARM).unwrap_or_default();
-    let arm = ExpertArm::parse(&value).ok_or_else(|| format!("{ARM} is `{value}`: expected ref, tr1 or tr1+tr2"))?;
+    let arm = ExpertArm::parse(&value)
+        .ok_or_else(|| format!("{ARM} is `{value}`: expected ref, tr1, tr1+tr2, tr1w, tr1w+tr2w or tr1q"))?;
     Ok(Some(ExpertWeightsRequest { directory: PathBuf::from(directory), arm }))
 }
 

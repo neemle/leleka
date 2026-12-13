@@ -20,11 +20,11 @@ pub struct Converter<'gpu> {
 }
 
 /// What one arm file stands for, next to the weights it came from.
-struct Encoded<'a> {
-    planes: &'a Planes,
+pub(crate) struct Encoded<'a> {
+    pub(crate) planes: &'a Planes,
     /// The weights a model running this arm multiplies with.
-    values: &'a [f32],
-    seconds: f64,
+    pub(crate) values: &'a [f32],
+    pub(crate) seconds: f64,
 }
 
 /// A trellis stage with its decoded values.
@@ -117,7 +117,7 @@ impl Converter<'_> {
 }
 
 /// The errors are those of the values a model running the arm sees: for the correction, both stages together.
-fn record(m: &Matrices, arm: Arm, encoded: &Encoded<'_>, reference: &[f32]) -> Value {
+pub(crate) fn record(m: &Matrices, arm: Arm, encoded: &Encoded<'_>, reference: &[f32]) -> Value {
     json!({
         "arm": arm.suffix(),
         "layer": m.layer,

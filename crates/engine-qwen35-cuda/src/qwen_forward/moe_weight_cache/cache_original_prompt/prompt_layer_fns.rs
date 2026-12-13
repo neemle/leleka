@@ -10,6 +10,7 @@ use leleka_cuda_driver::{
     MappedExpertBank, MmqFormat, MmqWorkspace, OriginalMmqCopySchedule, OriginalMoePromptDevice, OriginalMoePromptLayer,
 };
 
+mod calibration_dump;
 mod prompt_ring_prefetch;
 #[cfg(test)]
 mod routing_tests;
@@ -80,6 +81,7 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
     let layout = leleka_cuda_driver::SharedExpertLayout { formats, has_low_half: false };
     let mut layer_program = io.program.prepare(read, shared, weights, layout).map_err(driver_error)?;
     drop(prepare_span);
+    calibration_dump::dump(io.binding, io.layer, &mut layer_program)?;
     note_routing(io.routing.as_deref_mut(), (io.layer, io.binding), (layer_program.experts(), layer_program.counts()));
     let spans_span = prof::span(PStage::MoeSpans, None);
     let (sources, routed) = scan.collect(layer_program.experts()).map_err(at("collect"))?;

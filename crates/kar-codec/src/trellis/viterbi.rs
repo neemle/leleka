@@ -40,19 +40,26 @@ impl Workspace {
     }
 }
 
-/// `values[s]` is the reconstruction of state `s`; `path[i]` receives the state that reproduces `targets[i]`.
-pub(super) fn search(values: &[f32], targets: &[f32], ends: Ends, ws: &mut Workspace, path: &mut [u16]) {
+/// `values[s]` is the reconstruction of state `s`; `path[i]` receives the state that reproduces `targets[i]`, whose
+/// squared error counts `importance[i]` times.
+pub(super) fn search(
+    values: &[f32],
+    (targets, importance): (&[f32], &[f32]),
+    ends: Ends,
+    ws: &mut Workspace,
+    path: &mut [u16],
+) {
     for (state, cost) in ws.cost.iter_mut().enumerate() {
         *cost = if ends.allows(state) { 0.0 } else { f32::INFINITY };
     }
-    for (step, &target) in targets.iter().enumerate() {
-        advance(values, target, step, ws);
+    for (step, (&target, &importance)) in targets.iter().zip(importance).enumerate() {
+        advance(values, (target, importance), step, ws);
     }
     trace_back(ends, targets.len(), ws, path);
 }
 
 /// One symbol: the best predecessor of every node, then the cost of each of its successors.
-fn advance(values: &[f32], target: f32, step: usize, ws: &mut Workspace) {
+fn advance(values: &[f32], (target, importance): (f32, f32), step: usize, ws: &mut Workspace) {
     let back = &mut ws.back[step * NODES..(step + 1) * NODES];
     let successors = ws.next.as_chunks_mut::<BRANCHES>().0.iter_mut().zip(values.as_chunks::<BRANCHES>().0);
     for (node, ((next, values), back)) in successors.zip(back).enumerate() {
@@ -66,7 +73,7 @@ fn advance(values: &[f32], target: f32, step: usize, ws: &mut Workspace) {
         *back = oldest;
         for (next, &value) in next.iter_mut().zip(values) {
             let distance = target - value;
-            *next = best + distance * distance;
+            *next = best + importance * (distance * distance);
         }
     }
     std::mem::swap(&mut ws.cost, &mut ws.next);
@@ -84,13 +91,22 @@ fn trace_back(ends: Ends, steps: usize, ws: &Workspace, path: &mut [u16]) {
 
 /// A path that closes on itself (the paper's two-search approximation): a free search over the targets rotated by half
 /// puts the seam in the middle, and its node at the seam is then fixed at both ends of the real search.
-pub(super) fn search_tail_biting(values: &[f32], targets: &[f32], ws: &mut Workspace, path: &mut [u16]) {
-    let half = targets.len() / 2;
-    let mut rotated = [0.0f32; BLOCK_WEIGHTS];
-    rotated[..targets.len() - half].copy_from_slice(&targets[half..]);
-    rotated[targets.len() - half..targets.len()].copy_from_slice(&targets[..half]);
-    search(values, &rotated[..targets.len()], Ends::Free, ws, path);
+pub(super) fn search_tail_biting(
+    values: &[f32],
+    (targets, importance): (&[f32], &[f32]),
+    ws: &mut Workspace,
+    path: &mut [u16],
+) {
+    let (steps, half) = (targets.len(), targets.len() / 2);
+    let rotate = |from: &[f32]| {
+        let mut to = [0.0f32; BLOCK_WEIGHTS];
+        to[..steps - half].copy_from_slice(&from[half..steps]);
+        to[steps - half..steps].copy_from_slice(&from[..half]);
+        to
+    };
+    let (rotated, rotated_importance) = (rotate(targets), rotate(importance));
+    search(values, (&rotated[..steps], &rotated_importance[..steps]), Ends::Free, ws, path);
     // The rotated step of the last real target.
-    let seam = usize::from(path[targets.len() - half - 1]) % NODES;
-    search(values, targets, Ends::Overlap(seam), ws, path);
+    let seam = usize::from(path[steps - half - 1]) % NODES;
+    search(values, (targets, importance), Ends::Overlap(seam), ws, path);
 }

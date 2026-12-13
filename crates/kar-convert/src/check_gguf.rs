@@ -33,7 +33,7 @@ fn locate(file: &File, name: &str) -> Result<Stored, String> {
     Ok(Stored { offset, bytes: info.bytes as usize, experts: info.dims[2] as usize, shape })
 }
 
-fn gguf_weights(path: &Path, name: &str) -> Result<(ExpertShape, Vec<f32>), String> {
+pub(crate) fn gguf_weights(path: &Path, name: &str) -> Result<(ExpertShape, Vec<f32>), String> {
     let io = |error: std::io::Error| format!("{}: {error}", path.display());
     let mut file = File::open(path).map_err(io)?;
     let stored = locate(&file, name)?;

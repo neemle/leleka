@@ -6,19 +6,27 @@
 //!   manifest <out dir> <model id> <revision> <code version>
 //!   check-gguf <IQ3_S GGUF of the same model> <dir with ref files> <layer>
 //!   lossless <ref file> <rows> <cols>
+//!   weighted <shard> <calibration dir> <out dir> <recipes> [<layers>]
+//!   proxy <shard> <calibration dir> <validation dir> <gguf part 1> <gguf part 2> <recipes> <layers>
 
+mod calibration;
 mod check_gguf;
 mod convert;
 mod errors;
 mod expert_source;
 mod gpu;
+mod linalg;
 mod lossless;
 mod manifest;
 mod output;
 mod parallel;
 mod planes;
+mod proxy;
+mod recipe;
 mod shard_plan;
 mod validate;
+mod weighted;
+mod weighted_convert;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -30,7 +38,27 @@ use crate::gpu::trellis_encoder::TrellisEncoder;
 
 const USAGE: &str = "usage: plan <index> <tree> [<layers>] | validate <shard> <blocks> | \
                      convert <shard> <out> <arms> [<layers>] | manifest <out> <model> <revision> <code version> | \
-                     check-gguf <gguf> <dir> <layer> | lossless <ref file> <rows> <cols>";
+                     check-gguf <gguf> <dir> <layer> | lossless <ref file> <rows> <cols> | \
+                     weighted <shard> <calibration> <out> <recipes> [<layers>] | \
+                     proxy <shard> <calibration> <validation> <gguf 1> <gguf 2> <recipes> <layers>";
+
+fn weighted(shard: &str, dirs: [&str; 2], list: &str, layers: &str) -> Result<(), String> {
+    let layers = wanted(layers)?;
+    let shard = expert_source::Shard::open(Path::new(shard))?;
+    let gpu = Gpu::open()?;
+    let recipes = weighted_convert::recipes(list)?;
+    weighted_convert::open(TrellisEncoder::new(&gpu)?, dirs.map(Path::new), recipes)?.shard(&shard, &layers)
+}
+
+fn proxy_run(shard: &str, paths: [&str; 4], list: &str, layers: &str) -> Result<(), String> {
+    let layers = numbers(layers)?;
+    let shard = expert_source::Shard::open(Path::new(shard))?;
+    let gpu = Gpu::open()?;
+    let [calibration, validation, first, second] = paths.map(Path::new);
+    let recipes = weighted_convert::recipes(list)?;
+    let encoder = TrellisEncoder::new(&gpu)?;
+    proxy::Proxy { encoder, calibration, validation, ggufs: [first, second], recipes }.run(&shard, &layers)
+}
 
 fn arms(list: &str) -> Result<Vec<Arm>, String> {
     list.split(',').map(|s| Arm::from_suffix(s).ok_or(format!("unknown arm {s}"))).collect()
@@ -77,6 +105,11 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["plan", index, listing] => plan(index, listing, ""),
         ["plan", index, listing, layers] => plan(index, listing, layers),
         ["validate", shard, blocks] => validate_shard(shard, blocks),
+        ["weighted", shard, calibration, out, list] => weighted(shard, [calibration, out], list, ""),
+        ["weighted", shard, calibration, out, list, layers] => weighted(shard, [calibration, out], list, layers),
+        ["proxy", shard, calibration, validation, first, second, list, layers] => {
+            proxy_run(shard, [calibration, validation, first, second], list, layers)
+        }
         ["check-gguf", gguf, dir, layer] => check_order(gguf, dir, layer),
         ["lossless", file, rows, cols] => check_lossless(file, rows, cols),
         ["convert", shard, out, arm_list] => convert_shard(shard, out, arm_list, ""),

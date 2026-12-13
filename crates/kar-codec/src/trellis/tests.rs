@@ -48,7 +48,7 @@ fn the_search_equals_the_exhaustive_search() {
     let exhaustive = (0..STATES).flat_map(|s| (0..512).map(move |c| (s, c))).map(|(s, c)| cost(s, c));
     let smallest = exhaustive.fold(f32::INFINITY, f32::min);
     let mut path = [0u16; 3];
-    search(&values, &targets, Ends::Free, &mut Workspace::new(), &mut path);
+    search(&values, (&targets, &[1.0; 3]), Ends::Free, &mut Workspace::new(), &mut path);
     let found: f32 = path.iter().zip(&targets).map(|(&s, &t)| (t - values[usize::from(s)]).powi(2)).sum();
     assert_eq!(found, smallest);
 }

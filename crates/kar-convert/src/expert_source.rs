@@ -42,6 +42,11 @@ pub struct Routed {
 }
 
 impl Routed {
+    /// False for the experts of the multi-token predictor, whose layer numbers repeat the model's.
+    pub fn of_language_model(&self) -> bool {
+        self.name.starts_with("model.")
+    }
+
     /// The names of the matrices it holds.
     pub fn tensors(&self) -> &'static [&'static str] {
         if self.fused { &["gate", "up"] } else { &["down"] }
