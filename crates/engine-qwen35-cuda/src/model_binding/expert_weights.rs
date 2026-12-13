@@ -1,0 +1,150 @@
+//! Routed experts from weight files instead of the GGUF expert tensors, when the operator asks for it:
+//! `LELEKA_EXPERT_WEIGHTS_DIR` names a directory with a `manifest.json`, `LELEKA_EXPERT_WEIGHTS_ARM` which of its
+//! files to serve (`ref`, `tr1` or `tr1+tr2`). Unset, nothing here runs and the model serves its GGUF experts.
+//! Layers the manifest does not cover keep their GGUF experts.
+
+mod manifest;
+
+#[cfg(test)]
+mod tests;
+
+use crate::settings::{EnvSource, Settings};
+use leleka_model_format::qwen4exp::{
+    ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, LayerRole, Qwen4ExpArtifact,
+};
+use manifest::{Manifest, ManifestFile};
+use std::path::PathBuf;
+
+const DIRECTORY: &str = "LELEKA_EXPERT_WEIGHTS_DIR";
+const ARM: &str = "LELEKA_EXPERT_WEIGHTS_ARM";
+const ROLES: [(&str, LayerRole); 3] = [
+    ("gate", LayerRole::FfnGateExperts),
+    ("up", LayerRole::FfnUpExperts),
+    ("down", LayerRole::FfnDownExperts),
+];
+
+/// The files the operator asked to serve.
+#[derive(Debug)]
+pub(crate) struct ExpertWeightsRequest {
+    directory: PathBuf,
+    arm: ExpertArm,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExpertArm {
+    Reference,
+    Trellis,
+    CorrectedTrellis,
+}
+
+impl ExpertArm {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ref" => Some(Self::Reference),
+            "tr1" => Some(Self::Trellis),
+            "tr1+tr2" => Some(Self::CorrectedTrellis),
+            _ => None,
+        }
+    }
+
+    /// The file suffixes whose weights add up to the served ones, with how each is coded.
+    fn stages(self) -> &'static [(&'static str, ExpertStageCodec)] {
+        match self {
+            Self::Reference => &[("ref", ExpertStageCodec::Int8)],
+            Self::Trellis => &[("tr1", ExpertStageCodec::Trellis)],
+            Self::CorrectedTrellis => &[("tr1", ExpertStageCodec::Trellis), ("tr2", ExpertStageCodec::Trellis)],
+        }
+    }
+}
+
+/// The request in the operator's settings; `None` when no directory is named.
+pub(crate) fn request(settings: &Settings) -> Result<Option<ExpertWeightsRequest>, String> {
+    let Some(directory) = settings.env().get(DIRECTORY).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let value = settings.env().get(ARM).unwrap_or_default();
+    let arm = ExpertArm::parse(&value).ok_or_else(|| format!("{ARM} is `{value}`: expected ref, tr1 or tr1+tr2"))?;
+    Ok(Some(ExpertWeightsRequest { directory: PathBuf::from(directory), arm }))
+}
+
+impl ExpertWeightsRequest {
+    /// Verifies the files and builds the bank the artifact serves its routed experts from.
+    pub(crate) fn attach(&self, artifact: &mut Qwen4ExpArtifact, trunk_layers: u32) -> Result<(), String> {
+        let manifest = Manifest::read(&self.directory)?;
+        let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
+        manifest::verify(&self.directory, &used)?;
+        let report = artifact.attach_expert_weights(&tensors).map_err(|error| format!("{error:?}"))?;
+        leleka_cuda_driver::serve_q8_routed_experts();
+        eprintln!(
+            "leleka-serve: routed experts from weight files ({:?}, manifest model `{}`): {} tensors built, {} copied \
+             from the GGUF, {:.2} GiB served as Q8_0 in anonymous memory, re-quantisation error {:.5}",
+            self.arm,
+            manifest.model,
+            report.replaced,
+            report.copied,
+            report.bytes as f64 / f64::from(1u32 << 30),
+            report.requantisation_error,
+        );
+        Ok(())
+    }
+
+    /// Host bytes the built bank takes, for the memory plan made before any file is opened; `gguf_bank` is the
+    /// routed-expert bank of the GGUF, whose uncovered share is copied into it.
+    pub(crate) fn bank_bytes(&self, gguf_bank: u64, trunk_layers: u32) -> Result<u64, String> {
+        let manifest = Manifest::read(&self.directory)?;
+        let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
+        // A block of 256 weights is served as 8 Q8_0 blocks of 34 bytes.
+        let built: u64 = used
+            .iter()
+            .take(tensors.len() * self.arm.stages().len())
+            .step_by(self.arm.stages().len())
+            .map(|file| file.experts * file.rows * (file.cols / 256) * 8 * 34)
+            .sum();
+        let slots = u64::from(trunk_layers) * 3;
+        let copied = gguf_bank / slots.max(1) * slots.saturating_sub(tensors.len() as u64);
+        Ok(built + copied)
+    }
+
+    /// The tensors the manifest covers for this arm and the files they are built from, tensor by tensor.
+    fn select(
+        &self,
+        files: &[ManifestFile],
+        trunk_layers: u32,
+    ) -> Result<(Vec<ExpertTensorFiles>, Vec<ManifestFile>), String> {
+        let stages = self.arm.stages();
+        let mut tensors = Vec::new();
+        let mut used = Vec::new();
+        for layer in 0..u8::try_from(trunk_layers).map_err(|_| "too many layers".to_owned())? {
+            for (role_name, role) in ROLES {
+                let found: Vec<(&ManifestFile, ExpertStageCodec)> = stages
+                    .iter()
+                    .filter_map(|&(suffix, codec)| {
+                        let name = format!("blk.{layer}.ffn_{role_name}.{suffix}");
+                        files.iter().find(|file| file.name == name).map(|file| (file, codec))
+                    })
+                    .collect();
+                let Some(&(first, _)) = found.first() else { continue };
+                if found.len() != stages.len()
+                    || found.iter().any(|(f, _)| (f.experts, f.rows, f.cols) != (first.experts, first.rows, first.cols))
+                {
+                    return Err(format!("blk.{layer}.ffn_{role_name}: the arm needs every stage, of one shape"));
+                }
+                tensors.push(ExpertTensorFiles {
+                    layer,
+                    role,
+                    rows: first.rows,
+                    columns: first.cols,
+                    stages: found
+                        .iter()
+                        .map(|&(file, codec)| ExpertStageFile { path: self.directory.join(&file.name), codec })
+                        .collect(),
+                });
+                used.extend(found.iter().map(|&(file, _)| file.clone()));
+            }
+        }
+        if tensors.is_empty() {
+            return Err("the manifest has no expert file of this arm".to_owned());
+        }
+        Ok((tensors, used))
+    }
+}

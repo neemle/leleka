@@ -4,8 +4,8 @@
 use super::{E, InputResult};
 
 /// Bytes of one block of the formats whose rows are admitted by their scale.
-const BLOCK_BYTES: [(u32, usize); 9] =
-    [(16, 66), (17, 74), (29, 56), (18, 98), (21, 110), (22, 82), (23, 136), (20, 18), (42, 18)];
+const BLOCK_BYTES: [(u32, usize); 10] =
+    [(8, 34), (16, 66), (17, 74), (29, 56), (18, 98), (21, 110), (22, 82), (23, 136), (20, 18), (42, 18)];
 
 /// The finite admission of one row of `values` values (the oracle `validate_rows` is checked against).
 #[cfg(test)]

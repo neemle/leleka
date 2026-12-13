@@ -154,6 +154,12 @@ fn slot(
             if columns % q8_expert::BLOCK_WEIGHTS as u64 != 0 || given.stages.is_empty() {
                 return Err(BindingError::Geometry("expert_weights_block"));
             }
+            if (given.rows, given.columns) != (rows, columns) {
+                return Err(refuse(format!(
+                    "{}: the files declare experts of {} x {}, the model has {rows} x {columns}",
+                    tensor.name, given.rows, given.columns
+                )));
+            }
             let blocks = usize::try_from(rows * (columns / q8_expert::BLOCK_WEIGHTS as u64))
                 .map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
             let mut stages = Vec::with_capacity(given.stages.len());

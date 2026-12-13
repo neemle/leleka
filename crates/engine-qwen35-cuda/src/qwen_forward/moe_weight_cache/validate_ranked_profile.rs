@@ -108,6 +108,8 @@ fn qwen4_format(down: bool, raw_kind: u32) -> Option<(MmqFormat, usize, usize)> 
         (true, 18) => Some((F::Iq3XxsDown, 256, 98)),
         (true, 21) => Some((F::Iq3SDown, 256, 110)),
         (true, 22) => Some((F::Iq2SDown, 256, 82)),
+        (false, 8) => Some((F::Q8GateUp, 32, 34)),
+        (true, 8) => Some((F::Q8Down, 32, 34)),
         _ => None,
     }
 }

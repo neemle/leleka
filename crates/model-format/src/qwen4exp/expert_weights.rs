@@ -37,6 +37,9 @@ pub struct ExpertStageFile {
 pub struct ExpertTensorFiles {
     pub layer: u8,
     pub role: LayerRole,
+    /// The matrix of one expert as the files declare it; checked against the model's tensor.
+    pub rows: u64,
+    pub columns: u64,
     pub stages: Vec<ExpertStageFile>,
 }
 

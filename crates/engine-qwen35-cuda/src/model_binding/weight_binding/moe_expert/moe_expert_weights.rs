@@ -60,6 +60,8 @@ fn routed_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
         (false, 16) => Some(K::Iq2Xxs),
         (false, 17) => Some(K::Iq2Xs),
         (false, 29) => Some(K::Iq1M),
+        // Q8_0 experts: a bank built from expert weight files.
+        (false, 8) | (true, 8) => Some(K::Q8_0),
         (false, 18) | (true, 18) => Some(K::Iq3Xxs),
         (false, 21) | (true, 21) => Some(K::Iq3S),
         (false, 22) | (true, 22) => Some(K::Iq2S),
