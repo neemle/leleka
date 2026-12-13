@@ -1,0 +1,100 @@
+//! Offline converter of routed expert weights into the KAR arm files.
+//!
+//!   plan <model.safetensors.index.json> <tree.json> [<layers: 19,20>]
+//!   validate <shard> <blocks>
+//!   convert <shard> <out dir> <arms: ref,tr1,tr2> [<layers: 19,20>]
+//!   manifest <out dir> <model id> <revision> <code version>
+
+mod convert;
+mod errors;
+mod expert_source;
+mod gpu;
+mod lossless;
+mod manifest;
+mod output;
+mod parallel;
+mod planes;
+mod shard_plan;
+mod validate;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use leleka_kar_codec::expert_file::Arm;
+
+use crate::gpu::driver::Gpu;
+use crate::gpu::trellis_encoder::TrellisEncoder;
+
+const USAGE: &str = "usage: plan <index> <tree> [<layers>] | validate <shard> <blocks> | \
+                     convert <shard> <out> <arms> [<layers>] | manifest <out> <model> <revision> <code version>";
+
+fn arms(list: &str) -> Result<Vec<Arm>, String> {
+    list.split(',').map(|s| Arm::from_suffix(s).ok_or(format!("unknown arm {s}"))).collect()
+}
+
+fn numbers(list: &str) -> Result<Vec<usize>, String> {
+    list.split(',').map(|s| s.parse().map_err(|_| format!("{s} is not a layer number"))).collect()
+}
+
+fn plan(index: &str, listing: &str, layers: &str) -> Result<(), String> {
+    let lines = shard_plan::lines(Path::new(index), Path::new(listing), &wanted(layers)?)?;
+    lines.iter().for_each(|line| println!("{line}"));
+    Ok(())
+}
+
+/// No list means every layer.
+fn wanted(layers: &str) -> Result<Vec<usize>, String> {
+    if layers.is_empty() { Ok(Vec::new()) } else { numbers(layers) }
+}
+
+fn convert_shard(shard: &str, out: &str, arm_list: &str, layers: &str) -> Result<(), String> {
+    let layers = wanted(layers)?;
+    let shard = expert_source::Shard::open(Path::new(shard))?;
+    let gpu = Gpu::open()?;
+    println!("device: {}", gpu.name()?);
+    let converter = convert::Converter {
+        encoder: TrellisEncoder::new(&gpu)?,
+        out: output::OutDir::open(Path::new(out))?,
+        arms: arms(arm_list)?,
+    };
+    converter.shard(&shard, &layers)
+}
+
+fn validate_shard(shard: &str, blocks: &str) -> Result<(), String> {
+    let blocks = blocks.parse().map_err(|_| "blocks must be a number")?;
+    let shard = expert_source::Shard::open(Path::new(shard))?;
+    let gpu = Gpu::open()?;
+    println!("device: {}", gpu.name()?);
+    validate::run(&shard, &TrellisEncoder::new(&gpu)?, blocks)
+}
+
+fn run(args: &[&str]) -> Result<(), String> {
+    match args {
+        ["plan", index, listing] => plan(index, listing, ""),
+        ["plan", index, listing, layers] => plan(index, listing, layers),
+        ["validate", shard, blocks] => validate_shard(shard, blocks),
+        ["convert", shard, out, arm_list] => convert_shard(shard, out, arm_list, ""),
+        ["convert", shard, out, arm_list, layers] => convert_shard(shard, out, arm_list, layers),
+        ["manifest", out, model, revision, code_version] => {
+            let origin = manifest::Origin {
+                model: (*model).to_string(),
+                revision: (*revision).to_string(),
+                code_version: (*code_version).to_string(),
+            };
+            manifest::write(&output::OutDir::open(Path::new(out))?, &origin)
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

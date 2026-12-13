@@ -1,6 +1,14 @@
 //! KAR scalar calibration, bit-plane encoding, and CPU decoding (moved from `control-plane/src/kar_codec.rs`,
 //! whose archive tests still cover it). Experimental: the caller selects samples and lossy rates; serving does not
 //! enable this path.
+//!
+//! The expert weight files of the four comparison arms (reference, its lossless coding, trellis, trellis plus
+//! correction) are `expert_file`, `int8_reference`, `rans` and `trellis`; none of them depends on a model's sizes.
+
+pub mod expert_file;
+pub mod int8_reference;
+pub mod rans;
+pub mod trellis;
 
 pub struct EncodedPlanes {
     pub scales: Vec<u16>,

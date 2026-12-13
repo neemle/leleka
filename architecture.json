@@ -15,7 +15,7 @@
   "L3": [
    "leleka-libc-shim", "leleka-memory-os", "leleka-host-power", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
    "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",
-   "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-runtime-client",
+   "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-kar-convert", "leleka-runtime-client",
    "leleka-engine-fake",
    "leleka-engine-qwen35-cuda"
   ],
@@ -39,6 +39,7 @@
   ["leleka-gpu-npu-worker", "leleka-gptoss-igpu"],
   ["leleka-gpu-npu-worker", "leleka-gptoss-npu"],
   ["leleka-offline-tools", "leleka-model-format"],
+  ["leleka-kar-convert", "leleka-offline-tools"],
   ["leleka-engine-qwen35-cuda", "leleka-cuda-driver"],
   ["leleka-engine-qwen35-cuda", "leleka-model-format"],
   ["leleka-engine-qwen35-cuda", "leleka-native-cpu-expert"],
