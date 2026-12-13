@@ -73,10 +73,14 @@ impl Layer {
             .zip(&self.matrices)
             .map(|(v, m)| format!("{} {:.4}", m.tensor, relative(&m.weights, v)))
             .collect();
+        let along = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(&a, &b)| f64::from(a) * f64::from(b)).sum::<f64>();
+        let whole = along(&self.reference, &self.reference);
         println!(
-            "layer {} {name}: output error {:.5} (weights {})",
+            "layer {} {name}: output error {:.5}, kept {:.4}, size {:.4} (weights {})",
             self.matrices[0].layer,
             relative(&self.reference, &out),
+            along(&self.reference, &out) / whole,
+            (along(&out, &out) / whole).sqrt(),
             weights.join(", ")
         );
     }
