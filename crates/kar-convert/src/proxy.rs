@@ -5,7 +5,6 @@ use std::path::Path;
 
 use leleka_kar_codec::trellis::value_table::state_values;
 
-use crate::activity::multipliers;
 use crate::calibration::{ExpertRows, LayerRows};
 use crate::check_gguf::gguf_weights;
 use crate::expert_source::{Matrices, Shard};
@@ -14,7 +13,7 @@ use crate::linalg::times_transposed;
 use crate::parallel;
 use crate::planes::Planes;
 use crate::recipe::Recipe;
-use crate::weighted::{Counts, Family, Input, encode, gated_inputs, guide};
+use crate::weighted::{Family, Input, encode, gated_inputs, guide};
 
 pub struct Proxy<'a, 'gpu> {
     pub encoder: TrellisEncoder<'gpu>,
@@ -128,18 +127,14 @@ impl Proxy<'_, '_> {
         let row_weights = rows.row_weights(recipe.power);
         let input = Input::Shared { experts: &per_expert, all: &rows.input, row_weights: &row_weights };
         let shared = guide(recipe.weighting, &input, width)?;
-        let planes = |n: usize, guide, active| -> Result<Vec<f32>, String> {
-            let counts = Counts { guide, large: recipe.large, active };
-            let made: Planes = encode(&self.encoder, layer.family(n), &layer.matrices[n].weights, counts)?;
+        let planes = |n: usize, guide| -> Result<Vec<f32>, String> {
+            let made: Planes = encode(&self.encoder, layer.family(n), &layer.matrices[n].weights, guide)?;
             Ok(made.values(&table))
         };
-        let [first, second, _] = layer.weights();
-        let active = (recipe.active > 0.0).then(|| multipliers(&first, &second, &per_expert, width, recipe.active));
-        let of = |n: usize| active.as_ref().map(|both| both[n].as_slice());
-        let (gate, up) = (planes(0, &shared, of(0))?, planes(1, &shared, of(1))?);
+        let (gate, up) = (planes(0, &shared)?, planes(1, &shared)?);
         let gated = gated_inputs(&gate, &up, &per_expert, width);
         let own = guide(recipe.weighting, &Input::Own(&gated), hidden)?;
-        let down = planes(2, &own, None)?;
+        let down = planes(2, &own)?;
         Ok([gate, up, down])
     }
 

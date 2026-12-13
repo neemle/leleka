@@ -7,7 +7,6 @@
 
 pub mod decoder;
 pub mod encoder;
-pub mod shaped;
 pub mod value_table;
 mod viterbi;
 

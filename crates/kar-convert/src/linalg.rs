@@ -97,30 +97,6 @@ pub fn leading_directions(h: &[f32], n: usize, rank: usize, sweeps: usize) -> (V
     (vectors, values)
 }
 
-/// An importance `d` of mean 1 and directions `v_r` (rank x n) with which `sum d e^2 + sum_r (v_r . e)^2` is about
-/// proportional to `|L e|^2`: the leading directions of `L^T L` beyond the mean of the rest of its spectrum, and what
-/// of its diagonal they leave.
-pub fn shaped_metric(l: &[f32], n: usize, rank: usize) -> (Vec<f32>, Vec<f32>) {
-    let columns: Vec<f32> = (0..n).flat_map(|i| (0..n).map(move |k| l[k * n + i])).collect();
-    let s = times_transposed(&columns, &columns, n);
-    let trace: f32 = (0..n).map(|i| s[i * n + i]).sum();
-    let (mut vectors, values) = leading_directions(&s, n, rank, 40);
-    let floor = ((trace - values.iter().sum::<f32>()) / (n - rank) as f32).max(trace * 1e-6 / n as f32);
-    let mut diagonal: Vec<f32> = (0..n).map(|i| s[i * n + i]).collect();
-    for (vector, value) in vectors.chunks_exact_mut(n).zip(values) {
-        let gain = (value - floor).max(0.0).sqrt();
-        vector.iter_mut().for_each(|v| *v *= gain);
-        diagonal.iter_mut().zip(vector.iter()).for_each(|(d, &v)| *d -= v * v);
-    }
-    let smallest = floor * 0.1;
-    diagonal.iter_mut().for_each(|d| *d = d.max(smallest));
-    let mean = diagonal.iter().sum::<f32>() / n as f32;
-    diagonal.iter_mut().for_each(|d| *d /= mean);
-    let root = mean.sqrt();
-    vectors.iter_mut().for_each(|v| *v /= root);
-    (diagonal, vectors)
-}
-
 /// The lower-triangular `L` with `L L^T = h` of a symmetric positive-definite `n x n` matrix.
 fn cholesky(h: &[f64], n: usize) -> Result<Vec<f64>, String> {
     let mut l = vec![0.0f64; n * n];

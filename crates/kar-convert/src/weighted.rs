@@ -4,18 +4,18 @@ use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS};
 use leleka_kar_codec::trellis::BLOCK_CODE_BYTES;
 
 use crate::calibration::ExpertRows;
-use crate::gpu::trellis_encoder::{Shaping, TrellisEncoder};
-use crate::linalg::{dot, second_moment_matrix, shaped_metric, times_transposed, trailing_factor};
+use crate::gpu::trellis_encoder::TrellisEncoder;
+use crate::linalg::{dot, second_moment_matrix, times_transposed, trailing_factor};
 use crate::parallel::{self, zip_chunks};
 use crate::planes::Planes;
-use crate::recipe::{Shaped, Weighting};
+use crate::recipe::Weighting;
 
 /// What the matrices of one family are weighted by.
 pub enum Guide {
     /// Every expert's column importance.
     Columns(Vec<Vec<f32>>),
     /// Trailing factors of the input's second-moment matrix: one for all experts, or one each.
-    Factors(Vec<Vec<f32>>, Option<Shaped>),
+    Factors(Vec<Vec<f32>>),
 }
 
 /// The input of one family, as far as its guide needs it.
@@ -79,11 +79,11 @@ pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Gui
         (Weighting::Diagonal { alpha, damp, tau }, Input::Own(experts)) => {
             Guide::Columns(columns(experts, cols, (alpha, damp, tau), false))
         }
-        (Weighting::Carried { damp, own: None, shaping, .. }, Input::Shared { all, row_weights, .. }) => {
+        (Weighting::Carried { damp, own: None }, Input::Shared { all, row_weights, .. }) => {
             let h = second_moment_matrix(all, row_weights, cols, true);
-            Guide::Factors(vec![trailing_factor(&h, cols, damp)?], shaping)
+            Guide::Factors(vec![trailing_factor(&h, cols, damp)?])
         }
-        (Weighting::Carried { damp, own: Some(prior), shaping, .. }, Input::Shared { experts, all, row_weights }) => {
+        (Weighting::Carried { damp, own: Some(prior) }, Input::Shared { experts, all, row_weights }) => {
             let layer = second_moment_matrix(all, row_weights, cols, true);
             let factor = |e: usize| {
                 let mut h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
@@ -93,16 +93,15 @@ pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Gui
                 trailing_factor(&h, cols, damp)
             };
             let factors = parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?;
-            Guide::Factors(factors, shaping)
+            Guide::Factors(factors)
         }
-        (Weighting::Carried { damp, down, shaping, .. }, Input::Own(experts)) => {
-            let damp = down.unwrap_or(damp);
+        (Weighting::Carried { damp, .. }, Input::Own(experts)) => {
             let factor = |e: usize| {
                 let h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
                 trailing_factor(&h, cols, damp)
             };
             let factors = parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?;
-            Guide::Factors(factors, shaping)
+            Guide::Factors(factors)
         }
     })
 }
@@ -134,31 +133,14 @@ pub struct Family {
     pub cols: usize,
 }
 
-/// Counts every weight of a block `1 + large * (w / rms)^2` times what `importance` says.
-fn favour_large(importance: &mut [f32], weights: &[f32], large: f32) {
-    let mean = weights.iter().map(|w| w * w).sum::<f32>() / weights.len() as f32;
-    if large > 0.0 && mean > 0.0 {
-        importance.iter_mut().zip(weights).for_each(|(d, w)| *d *= 1.0 + large * (w * w / mean));
-    }
-}
-
-/// What a weight's error counts beyond its expert's guide.
-#[derive(Clone, Copy)]
-pub struct Counts<'a> {
-    pub guide: &'a Guide,
-    pub large: f32,
-    /// A multiplier for every weight.
-    pub active: Option<&'a [f32]>,
-}
-
-/// The first trellis stage of `weights` under `counts`.
+/// The first trellis stage of `weights` under `guide`.
 pub fn encode(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    counts: Counts<'_>,
+    guide: &Guide,
 ) -> Result<Planes, String> {
-    match counts.guide {
+    match guide {
         Guide::Columns(importance) => {
             let mut all = Vec::with_capacity(weights.len());
             for expert in importance {
@@ -166,7 +148,7 @@ pub fn encode(
             }
             Planes::weighted(encoder, Arm::TrellisFirst, weights, &all)
         }
-        Guide::Factors(factors, shaping) => carried(encoder, family, weights, (factors, *shaping), counts),
+        Guide::Factors(factors) => carried(encoder, family, weights, factors),
     }
 }
 
@@ -190,8 +172,7 @@ fn carried(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    (factors, shaping): (&[Vec<f32>], Option<Shaped>),
-    Counts { large, active, .. }: Counts<'_>,
+    factors: &[Vec<f32>],
 ) -> Result<Planes, String> {
     let (cols, width) = (family.cols, BLOCK_WEIGHTS);
     let (rows, per_row) = (family.experts * family.rows, cols / width);
@@ -220,26 +201,8 @@ fn carried(
         let mut block_codes = vec![0u8; rows * BLOCK_CODE_BYTES];
         let mut block_scales = vec![0u16; rows];
         let mut importance = Vec::with_capacity(rows * width);
-        if let Some(Shaped { rank, iterations }) = shaping {
-            let metrics = parallel::map(parts.len(), |f| shaped_metric(&parts[f].0, width, rank));
-            (0..rows).for_each(|row| importance.extend_from_slice(&metrics[factor_of(row / family.rows)].0));
-            let directions: Vec<f32> = metrics.iter().flat_map(|(_, v)| v.iter().copied()).collect();
-            let which: Vec<u32> = (0..rows).map(|row| factor_of(row / family.rows) as u32).collect();
-            let shaping = Shaping { directions: &directions, rank, which: &which, iterations };
-            encoder.encode_shaped((&targets, &importance), &shaping, &mut block_codes, &mut block_scales)?;
-        } else {
-            (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
-            zip_chunks((weights, cols), (&mut importance, width), |row, own, counts| {
-                if let Some(active) = active {
-                    let multipliers = &active[row * cols + first..row * cols + first + width];
-                    counts.iter_mut().zip(multipliers).for_each(|(d, &m)| *d *= m);
-                    let mean = counts.iter().sum::<f32>() / width as f32;
-                    counts.iter_mut().for_each(|d| *d = (*d / mean).max(1e-3));
-                }
-                favour_large(counts, &own[first..first + width], large);
-            });
-            encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
-        }
+        (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
+        encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
         for (row, (code, &scale)) in block_codes.chunks_exact(BLOCK_CODE_BYTES).zip(&block_scales).enumerate() {
             let at = row * per_row + block;
             codes[at * BLOCK_CODE_BYTES..(at + 1) * BLOCK_CODE_BYTES].copy_from_slice(code);

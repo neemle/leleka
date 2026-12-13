@@ -107,7 +107,6 @@ fn check(code: i32, what: &str) -> Result<(), String> {
 pub enum Arg {
     Pointer(u64),
     Float(f32),
-    Unsigned(u32),
 }
 
 /// A device allocation, freed on drop.
@@ -201,7 +200,6 @@ impl Gpu {
             .map(|arg| match arg {
                 Arg::Pointer(value) => std::ptr::from_mut(value).cast(),
                 Arg::Float(value) => std::ptr::from_mut(value).cast(),
-                Arg::Unsigned(value) => std::ptr::from_mut(value).cast(),
             })
             .collect();
         let (none, params) = (std::ptr::null_mut(), pointers.as_mut_ptr());

@@ -2,13 +2,12 @@
 //! the same bytes, for the weights, for the residual the correction encodes and under unequal column importance.
 
 use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS};
-use leleka_kar_codec::trellis::shaped::Cost;
 use leleka_kar_codec::trellis::{BLOCK_CODE_BYTES, encoder::BlockEncoder, value_table::state_values};
 use leleka_obs::time::{Clock as _, SystemClock};
 
 use crate::errors::{squared_distance, squared_norm};
 use crate::expert_source::{Matrices, Shard};
-use crate::gpu::trellis_encoder::{Shaping, TrellisEncoder};
+use crate::gpu::trellis_encoder::TrellisEncoder;
 use crate::parallel::zip_chunks;
 use crate::planes::Planes;
 
@@ -55,38 +54,6 @@ fn compare(
     Ok(differing)
 }
 
-/// The shaped kernel against its CPU definition: two directions, one of them large, and six searches a block.
-fn compare_shaped(encoder: &TrellisEncoder<'_>, weights: &[f32]) -> Result<usize, String> {
-    let (rank, iterations) = (2, 6);
-    let directions: Vec<f32> = (0..rank * BLOCK_WEIGHTS)
-        .map(|n| if n < BLOCK_WEIGHTS { 0.5 } else { (((n * 7919) % 101) as f32 - 50.0) / 400.0 })
-        .collect();
-    let blocks = weights.len() / BLOCK_WEIGHTS;
-    let which = vec![0u32; blocks];
-    let (mut codes, mut scales) = (vec![0u8; blocks * BLOCK_CODE_BYTES], vec![0u16; blocks]);
-    let shaping = Shaping { directions: &directions, rank, which: &which, iterations };
-    let importance = unequal(weights.len());
-    encoder.encode_shaped((weights, &importance), &shaping, &mut codes, &mut scales)?;
-    let mut records = vec![0u8; blocks * RECORD];
-    zip_chunks((weights, BLOCK_WEIGHTS), (&mut records, RECORD), |block, weights, record| {
-        let (codes, scale) = record.split_at_mut(BLOCK_CODE_BYTES);
-        let counts = &importance[block * BLOCK_WEIGHTS..(block + 1) * BLOCK_WEIGHTS];
-        let cost = Cost { importance: counts, directions: &directions };
-        let found = BlockEncoder::new().encode_shaped(weights, cost, iterations, codes);
-        scale.copy_from_slice(&found.to_le_bytes());
-    });
-    let cpu = records.as_chunks::<RECORD>().0;
-    let gpu = codes.as_chunks::<BLOCK_CODE_BYTES>().0.iter().zip(&scales);
-    let differing = gpu
-        .zip(cpu)
-        .filter(|((code, scale), record)| {
-            record[..BLOCK_CODE_BYTES] != code[..] || record[BLOCK_CODE_BYTES..] != scale.to_le_bytes()
-        })
-        .count();
-    println!("shaped: {blocks} blocks, {differing} differ");
-    Ok(differing)
-}
-
 /// `count` blocks evenly spread over the matrices.
 fn sample(m: &Matrices, count: usize) -> Vec<f32> {
     let blocks = m.weights.len() / BLOCK_WEIGHTS;
@@ -117,8 +84,7 @@ pub fn run(shard: &Shard, encoder: &TrellisEncoder<'_>, count: usize) -> Result<
     let ones = vec![1.0f32; weights.len()];
     let differing = compare(encoder, "weights", (&weights, &ones))?
         + compare(encoder, "residual", (&residual, &ones))?
-        + compare(encoder, "weighted", (&weights, &unequal(weights.len())))?
-        + compare_shaped(encoder, &weights)?;
+        + compare(encoder, "weighted", (&weights, &unequal(weights.len())))?;
     println!(
         "relative L2 to BF16: reference {:.5}, trellis {:.5}, trellis + correction {:.5}",
         relative(&weights, &reference),

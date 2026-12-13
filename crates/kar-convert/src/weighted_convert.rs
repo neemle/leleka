@@ -9,7 +9,6 @@ use leleka_kar_codec::trellis::value_table::state_values;
 use leleka_obs::time::{Clock as _, SystemClock};
 use serde_json::json;
 
-use crate::activity::multipliers;
 use crate::calibration::{ExpertRows, LayerRows};
 use crate::convert::{Encoded, record};
 use crate::expert_source::{Matrices, Routed, Shard};
@@ -17,7 +16,7 @@ use crate::gpu::trellis_encoder::TrellisEncoder;
 use crate::output::{OutDir, sha256_hex};
 use crate::planes::Planes;
 use crate::recipe::Recipe;
-use crate::weighted::{Counts, Family, Input, encode, gated_inputs, guide};
+use crate::weighted::{Family, Input, encode, gated_inputs, guide};
 
 pub struct WeightedConverter<'gpu> {
     pub encoder: TrellisEncoder<'gpu>,
@@ -76,17 +75,9 @@ impl WeightedConverter<'_> {
             let row_weights = rows.row_weights(recipe.power);
             let input = Input::Shared { experts: &per_expert, all: &rows.input, row_weights: &row_weights };
             let guide = guide(recipe.weighting, &input, cols)?;
-            let active = match (matrices, recipe.active > 0.0) {
-                ([gate, up], true) => {
-                    Some(multipliers(&gate.weights, &up.weights, &per_expert, cols, recipe.active))
-                }
-                _ => None,
-            };
-            for (n, (m, reference)) in matrices.iter().zip(&references).enumerate() {
+            for (m, reference) in matrices.iter().zip(&references) {
                 let start = SystemClock.now();
-                let active = active.as_ref().map(|both| both[n].as_slice());
-                let counts = Counts { guide: &guide, large: recipe.large, active };
-                let planes = encode(&self.encoder, family(m), &m.weights, counts)?;
+                let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
                 self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), reference)?;
             }
         }
@@ -113,8 +104,7 @@ impl WeightedConverter<'_> {
             let gated: Vec<ExpertRows> = gated_inputs(&gate, &up, &per_expert, width);
             let guide = guide(recipe.weighting, &Input::Own(&gated), hidden)?;
             let start = SystemClock.now();
-            let counts = Counts { guide: &guide, large: recipe.large, active: None };
-            let planes = encode(&self.encoder, family(m), &m.weights, counts)?;
+            let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
             self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), &reference)?;
         }
         Ok(())

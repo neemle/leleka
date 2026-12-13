@@ -1,6 +1,5 @@
 use super::decoder::{decode_block, state_of};
 use super::encoder::BlockEncoder;
-use super::shaped::Cost;
 use super::value_table::{gaussian_levels, state_values};
 use super::viterbi::{Ends, Workspace, search};
 use super::{BLOCK_CODE_BYTES, BRANCHES, NODES, STATES};
@@ -69,33 +68,6 @@ fn a_block_decodes_close_to_its_weights_and_its_path_closes_on_itself() {
         let newer = state_of(&codes, (t + 1) % BLOCK_WEIGHTS);
         assert_eq!(state_of(&codes, t) / BRANCHES, newer % NODES, "weight {t}");
     }
-}
-
-/// Shaping by the constant direction trades a little squared error for a far smaller sum of the errors.
-#[test]
-fn shaping_lowers_the_shaped_cost() {
-    let weights = gaussian(64 * BLOCK_WEIGHTS, 23);
-    let table = state_values();
-    let directions = [0.5f32; BLOCK_WEIGHTS];
-    let (mut plain, mut shaped) = ([0.0f64; 2], [0.0f64; 2]);
-    let mut encoder = BlockEncoder::new();
-    for block in weights.chunks(BLOCK_WEIGHTS) {
-        let (mut codes, mut back) = (vec![0u8; BLOCK_CODE_BYTES], vec![0.0f32; BLOCK_WEIGHTS]);
-        for (totals, shape) in [(&mut plain, false), (&mut shaped, true)] {
-            let scale = if shape {
-                let cost = Cost { importance: &[1.0; BLOCK_WEIGHTS], directions: &directions };
-                encoder.encode_shaped(block, cost, 8, &mut codes)
-            } else {
-                encoder.encode(block, &mut codes)
-            };
-            decode_block(&table, &codes, scale, &mut back);
-            let errors = || block.iter().zip(&back).map(|(a, b)| f64::from(a - b));
-            totals[0] += errors().map(|e| e * e).sum::<f64>();
-            totals[1] += errors().map(|e| 0.5 * e).sum::<f64>().powi(2);
-        }
-    }
-    println!("plain |e|^2 {:.3} along {:.3}; shaped |e|^2 {:.3} along {:.3}", plain[0], plain[1], shaped[0], shaped[1]);
-    assert!(shaped[0] + shaped[1] < plain[0] + plain[1]);
 }
 
 #[test]
