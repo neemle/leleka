@@ -1,12 +1,12 @@
 //! Binding of the two pinned GGUF shards into a Qwen4ExpArtifact (identity, split and metadata checks), and its
 //! read API: tensor lookup and streaming of rows, expert rows, whole matrices and the token embedding table.
 
+use super::expert_weights::file_of_mut;
 use super::{
     BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PinnedModel, Qwen4ExpArtifact, Qwen4ExpTopology,
     ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, io, plan_row,
     plan_stream_rows, topology, validate_logical_views, validate_owner_index_split, validate_owner_metadata_split,
 };
-use super::expert_weights::file_of_mut;
 
 impl Qwen4ExpArtifact {
     pub fn bind(shard0: VerifiedGgufFile, shard1: VerifiedGgufFile) -> Result<Self, BindingError> {

@@ -62,10 +62,7 @@ pub const SERVED_EXPERT_KIND: u32 = 8;
 impl Qwen4ExpArtifact {
     /// Builds the expert bank from `files` and serves every routed expert from it from now on. Must run before the
     /// expert bank is loaded or any expert descriptor is handed out.
-    pub fn attach_expert_weights(
-        &mut self,
-        files: &[ExpertTensorFiles],
-    ) -> Result<ExpertWeightsReport, BindingError> {
+    pub fn attach_expert_weights(&mut self, files: &[ExpertTensorFiles]) -> Result<ExpertWeightsReport, BindingError> {
         if self.expert_override.is_some() || self.resident_experts.is_some() {
             return Err(BindingError::Role("expert_weights_already_bound"));
         }
@@ -80,12 +77,9 @@ impl Qwen4ExpArtifact {
     /// The roles of the routed expert tensors, layer by layer.
     fn routed_expert_roles(&self) -> Result<Vec<TensorRole>, BindingError> {
         let topology = &self.topology;
-        let layers = compiled_shapes::expert_layers(
-            topology.block_count,
-            topology.expert_count,
-            topology.embedding_length,
-        )
-        .ok_or(BindingError::Geometry("expert_weights_layers"))?;
+        let layers =
+            compiled_shapes::expert_layers(topology.block_count, topology.expert_count, topology.embedding_length)
+                .ok_or(BindingError::Geometry("expert_weights_layers"))?;
         let roles = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
         Ok((0..layers).flat_map(|layer| roles.map(|role| TensorRole::Layer { layer, role })).collect())
     }
@@ -110,10 +104,7 @@ pub(super) fn file_of_mut<'a>(
 ) -> &'a mut VerifiedGgufFile {
     let routed = matches!(
         role,
-        TensorRole::Layer {
-            role: LayerRole::FfnGateExperts | LayerRole::FfnUpExperts | LayerRole::FfnDownExperts,
-            ..
-        }
+        TensorRole::Layer { role: LayerRole::FfnGateExperts | LayerRole::FfnUpExperts | LayerRole::FfnDownExperts, .. }
     );
     match bank {
         Some(bank) if routed => bank,

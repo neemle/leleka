@@ -79,11 +79,8 @@ fn one_stage_is_served_without_loss() {
 fn two_stages_are_summed_within_the_q8_step() {
     let base = stage(ExpertStageCodec::Trellis, 11, 0x3400);
     let correction = stage(ExpertStageCodec::Trellis, 13, 0x2c00);
-    let wanted: Vec<f32> = reference(base.0, &base.1)
-        .iter()
-        .zip(reference(correction.0, &correction.1))
-        .map(|(a, b)| a + b)
-        .collect();
+    let wanted: Vec<f32> =
+        reference(base.0, &base.1).iter().zip(reference(correction.0, &correction.1)).map(|(a, b)| a + b).collect();
     let (weights, residual) = served(&[base, correction]);
     for (block, (got, want)) in weights.chunks_exact(32).zip(wanted.chunks_exact(32)).enumerate() {
         let step = want.iter().fold(0.0f32, |m, w| m.max(w.abs())) / 127.0;

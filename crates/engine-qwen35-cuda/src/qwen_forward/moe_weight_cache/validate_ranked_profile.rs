@@ -147,19 +147,13 @@ pub(super) fn original_mmq_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bo
     Ok(layouts.iter().all(Option::is_some))
 }
 fn triplet_roles_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
-    gate.role != 0
-        || up.role != 1
-        || down.role != 2
-        || gate.expert.is_none_or(|e| e >= leleka_cuda_driver::MAX_EXPERTS)
+    gate.role != 0 || up.role != 1 || down.role != 2 || gate.expert.is_none_or(|e| e >= leleka_cuda_driver::MAX_EXPERTS)
 }
 fn triplet_ids_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
     gate.expert != up.expert || gate.expert != down.expert || gate.layer != up.layer || gate.layer != down.layer
 }
 fn gate_up_geometry_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor) -> bool {
-    !is_gate_up_shape(gate)
-        || !is_gate_up_shape(up)
-        || gate.bytes != 627_200
-        || up.bytes != 627_200
+    !is_gate_up_shape(gate) || !is_gate_up_shape(up) || gate.bytes != 627_200 || up.bytes != 627_200
 }
 pub(super) fn integer_iq3_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bool> {
     let [gate, up, down] = *keys;

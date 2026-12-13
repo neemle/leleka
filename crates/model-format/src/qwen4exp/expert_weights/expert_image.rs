@@ -2,9 +2,7 @@
 //! from the weight files (and, where none are given, copied from shard 0) by all cores, one expert at a time.
 
 use super::q8_expert::{self, Residual};
-use super::{
-    ExpertStageCodec, ExpertTensorFiles, ExpertWeightsReport, SERVED_EXPERT_KIND, trellis_block,
-};
+use super::{ExpertStageCodec, ExpertTensorFiles, ExpertWeightsReport, SERVED_EXPERT_KIND, trellis_block};
 use crate::qwen4exp::{BindingError, Qwen4ExpArtifact, ResolvedTensor, TensorRole, VerifiedGgufFile};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -65,7 +63,8 @@ pub(super) fn build(
     let residual = fill(&slots, &shard, &image, data_start).map_err(io_refusal)?;
     let digest: [u8; 32] = Sha256::digest(&header).into();
     let file_size = total;
-    let entries = slots.iter().enumerate().map(|(number, slot)| (slot.role, resolved(slot, number, data_start, file_size)));
+    let entries =
+        slots.iter().enumerate().map(|(number, slot)| (slot.role, resolved(slot, number, data_start, file_size)));
     let entries: Entries = entries.collect();
     let replaced = slots.iter().filter(|slot| matches!(slot.source, Source::Stages { .. })).count();
     let report = ExpertWeightsReport {
@@ -183,8 +182,7 @@ fn slot(
 
 /// A stage file holds exactly the experts of its tensor.
 fn open_stage(stage: &super::ExpertStageFile, experts: usize, blocks: usize) -> Result<File, BindingError> {
-    let file = File::open(&stage.path)
-        .map_err(|error| refuse(format!("{}: {error}", stage.path.display())))?;
+    let file = File::open(&stage.path).map_err(|error| refuse(format!("{}: {error}", stage.path.display())))?;
     let length = file.metadata().map_err(io_refusal)?.len();
     let wanted = (experts * stage.codec.expert_bytes(blocks)) as u64;
     if length != wanted {

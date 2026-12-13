@@ -40,9 +40,8 @@ fn a_manifest_without_the_arm_is_refused() {
 
 #[test]
 fn a_built_tensor_takes_34_bytes_per_32_weights() {
-    let (tensors, used) = request(ExpertArm::CorrectedTrellis)
-        .select(&[layer(0, "tr1"), layer(0, "tr2")].concat(), 40)
-        .unwrap();
+    let (tensors, used) =
+        request(ExpertArm::CorrectedTrellis).select(&[layer(0, "tr1"), layer(0, "tr2")].concat(), 40).unwrap();
     let built: u64 = used.iter().step_by(2).map(|f| f.experts * f.rows * (f.cols / 256) * 8 * 34).sum();
     assert_eq!((tensors.len(), built), (3, 3 * 256 * 1_048_576 / 32 * 34));
 }

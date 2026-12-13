@@ -231,12 +231,11 @@ pub use crate::original_verify::sm120::set_overrides as set_sm120_overrides;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use crate::original_verify::{
     MAX_PCIE_FETCHES as ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalVerifier, OriginalVerifyBank,
-    OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGdnJournal,
-    OriginalVerifyExtent, OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry,
-    OriginalVerifyGpuPlan,
-    OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource, OriginalVerifyRearm,
-    OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
-    OriginalVerifyWindowTokens,
+    OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyExtent,
+    OriginalVerifyGdnJournal, OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry,
+    OriginalVerifyGpuPlan, OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource,
+    OriginalVerifyRearm, OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow,
+    OriginalVerifyWindowResult, OriginalVerifyWindowTokens,
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
 pub use crate::context_matvec_k_quant_projections::MatvecDims;
@@ -274,11 +273,10 @@ pub use crate::original_verify::{
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use crate::original_verify::{
     HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalGdnShape, OriginalHcShape, OriginalVerifyExpertFormats,
-    OriginalVerifyGdnProjections,
-    OriginalVerifyGrBinding, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights, OriginalVerifyNativeMatrix,
-    OriginalVerifyProjBinding, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyQsaLayerWeights,
-    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PleBuffers, PleKeyBuffer, QsaRope,
-    unsealed_window_assets,
+    OriginalVerifyGdnProjections, OriginalVerifyGrBinding, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights,
+    OriginalVerifyNativeMatrix, OriginalVerifyProjBinding, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding,
+    OriginalVerifyQsaLayerWeights, OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PleBuffers, PleKeyBuffer,
+    QsaRope, unsealed_window_assets,
 };
 #[cfg(all(
     feature = "cuda-driver",

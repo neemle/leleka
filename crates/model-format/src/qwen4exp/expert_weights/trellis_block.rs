@@ -36,8 +36,7 @@ pub(super) fn decode(code: &[u8], levels: &[i8; 256], out: &mut [i8; BLOCK_WEIGH
     let code: &[u8; CODE_BYTES] = code.try_into().expect("a block of code bytes");
     for (t, value) in out.iter_mut().enumerate() {
         let first = t * SYMBOL_BITS;
-        let window =
-            (0..3).fold(0u32, |window, n| window | u32::from(code[(first / 8 + n) % CODE_BYTES]) << (8 * n));
+        let window = (0..3).fold(0u32, |window, n| window | u32::from(code[(first / 8 + n) % CODE_BYTES]) << (8 * n));
         let state = (window >> (first % 8)) & STATE_MASK;
         *value = levels[(state.wrapping_mul(GOLDEN) >> 24) as usize];
     }

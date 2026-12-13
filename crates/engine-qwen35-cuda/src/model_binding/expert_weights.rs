@@ -17,11 +17,8 @@ use std::path::PathBuf;
 
 const DIRECTORY: &str = "LELEKA_EXPERT_WEIGHTS_DIR";
 const ARM: &str = "LELEKA_EXPERT_WEIGHTS_ARM";
-const ROLES: [(&str, LayerRole); 3] = [
-    ("gate", LayerRole::FfnGateExperts),
-    ("up", LayerRole::FfnUpExperts),
-    ("down", LayerRole::FfnDownExperts),
-];
+const ROLES: [(&str, LayerRole); 3] =
+    [("gate", LayerRole::FfnGateExperts), ("up", LayerRole::FfnUpExperts), ("down", LayerRole::FfnDownExperts)];
 
 /// The files the operator asked to serve.
 #[derive(Debug)]

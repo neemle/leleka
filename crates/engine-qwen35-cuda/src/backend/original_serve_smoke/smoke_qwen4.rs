@@ -9,11 +9,11 @@
 //! * `LELEKA_Q4_PROMPT_IDS` (comma separated token ids) or `LELEKA_Q4_PROMPT` (text, tokenized by the model's own
 //!   tokenizer); `LELEKA_Q4_MAX_NEW` (default 16);
 //! * `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto` and the other `LELEKA_ORIGINAL_SERVE_*` settings of the other smokes.
-use super::{
-    ModelBinding, PathBuf, Qwen4ExpArtifact, StackConfig, Tokenizer, VerifiedGgufFile, collect, dbg_el, env,
-    env_or, open_stack, optin, report_timing, request, required_path,
-};
 use super::{Driver, Rc};
+use super::{
+    ModelBinding, PathBuf, Qwen4ExpArtifact, StackConfig, Tokenizer, VerifiedGgufFile, collect, dbg_el, env, env_or,
+    open_stack, optin, report_timing, request, required_path,
+};
 use crate::model_binding::weight_binding::ServedArtifact;
 use leleka_cuda_driver::{QWEN4_35B, ServingContext};
 
@@ -103,9 +103,7 @@ fn requests(tokenizer: &Tokenizer) -> Vec<(usize, Vec<u32>)> {
         .map(|item| {
             let (count, ids) = item.split_once(':').expect("a request is max_new:id,id,..");
             let ids = match (ids.strip_prefix('@'), ids.strip_prefix('<')) {
-                (Some(text), _) => {
-                    tokenizer.encode(&text.replace("\\n", "\n"), true).expect("the prompt tokenizes")
-                }
+                (Some(text), _) => tokenizer.encode(&text.replace("\\n", "\n"), true).expect("the prompt tokenizes"),
                 (None, Some(path)) => {
                     let text = std::fs::read_to_string(path).expect("the prompt file is readable");
                     tokenizer.encode(&text, true).expect("the prompt tokenizes")
