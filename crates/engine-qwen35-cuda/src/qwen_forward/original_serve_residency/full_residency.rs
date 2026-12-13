@@ -79,6 +79,10 @@ pub(super) fn profile_placement(
     let host = measured_host(context).map_err(|e| driver_error(&e))?;
     let placement = catalog.placement_for(binding.serving().kernel_set, &[], host);
     note(&format!("expert placement profile: {placement:?} for {host:?}"));
+    let (major, minor) = host.compute_capability;
+    if let Some(ignored) = binding.serving().kernel_set.decode.not_applied_note(major, minor) {
+        note(&ignored);
+    }
     Ok(placement)
 }
 
