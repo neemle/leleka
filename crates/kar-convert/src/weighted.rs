@@ -5,7 +5,7 @@ use leleka_kar_codec::trellis::BLOCK_CODE_BYTES;
 
 use crate::calibration::ExpertRows;
 use crate::gpu::trellis_encoder::{Shaping, TrellisEncoder};
-use crate::linalg::{dot, second_moment_matrix, shaping_directions, times_transposed, trailing_factor};
+use crate::linalg::{dot, second_moment_matrix, shaped_metric, times_transposed, trailing_factor};
 use crate::parallel::{self, zip_chunks};
 use crate::planes::Planes;
 use crate::recipe::{Shaped, Weighting};
@@ -188,14 +188,15 @@ fn carried(
         });
         let mut block_codes = vec![0u8; rows * BLOCK_CODE_BYTES];
         let mut block_scales = vec![0u16; rows];
+        let mut importance = Vec::with_capacity(rows * width);
         if let Some(Shaped { rank, iterations }) = shaping {
-            let directions: Vec<f32> =
-                parallel::map(parts.len(), |f| shaping_directions(&parts[f].0, width, rank)).concat();
+            let metrics = parallel::map(parts.len(), |f| shaped_metric(&parts[f].0, width, rank));
+            (0..rows).for_each(|row| importance.extend_from_slice(&metrics[factor_of(row / family.rows)].0));
+            let directions: Vec<f32> = metrics.iter().flat_map(|(_, v)| v.iter().copied()).collect();
             let which: Vec<u32> = (0..rows).map(|row| factor_of(row / family.rows) as u32).collect();
             let shaping = Shaping { directions: &directions, rank, which: &which, iterations };
-            encoder.encode_shaped(&targets, &shaping, &mut block_codes, &mut block_scales)?;
+            encoder.encode_shaped((&targets, &importance), &shaping, &mut block_codes, &mut block_scales)?;
         } else {
-            let mut importance = Vec::with_capacity(rows * width);
             (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
             encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
         }

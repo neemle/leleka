@@ -280,17 +280,18 @@ static __device__ __forceinline__ void pack(const block_memory & shared, const u
     codes[t] = word;
 }
 
-// Noise shaping (STRA-412): the error e = w - s q counts |e|^2 + sum_r (v_r . e)^2, for `rank` directions v_r of 256
-// values. A target shifted by sum_r a_r v_r makes the plain search minimise |e|^2 + 2 sum_r a_r (v_r . e); a_r is
-// stepped towards v_r . e over `iterations` searches and the path of the smallest true cost is kept.
+// Noise shaping (STRA-412): the error e = w - s q counts sum_j d_j e_j^2 + sum_r (v_r . e)^2, for the importance d
+// and `rank` directions v_r of 256 values. A target shifted by sum_r a_r v_r / d makes the weighted search minimise
+// sum d e^2 + 2 sum_r a_r (v_r . e); a_r is stepped towards v_r . e over `iterations` searches and the path of the
+// smallest true cost is kept.
 #define MAX_RANK 16
 
 struct shaping {
     double  dot_weights[MAX_RANK]; // v_r . w
     double  dot_path[MAX_RANK];    // v_r . (the path's values)
-    double  norm[MAX_RANK];        // |v_r|^2
+    double  norm[MAX_RANK];        // sum v_r^2 / d
     float   alpha[MAX_RANK];
-    double  cross, power, energy;  // w . values, |values|^2, |w|^2
+    double  cross, power, energy;  // sums of d w values, d values^2, d w^2
 };
 
 // Keeps the current path at `scale` (as stored in f16) if its shaped cost is the smallest so far; thread 0 decides.
@@ -324,14 +325,15 @@ static __device__ __forceinline__ void offer_shaped(
 // The sums of the current path that its cost and the next shift need.
 static __device__ __forceinline__ void project_path(
         block_memory & shared, shaping & shape, const uint32_t t, const int rank, const float * __restrict__ vectors) {
-    double value = 0.0, weight = 0.0;
+    double value = 0.0, weight = 0.0, weighted = 0.0;
     if (t < WEIGHTS) {
-        value  = (double) shared.table[shared.path[t]];
-        weight = (double) shared.weight[WEIGHTS - 1 - t];
+        value    = (double) shared.table[shared.path[t]];
+        weight   = (double) shared.weight[WEIGHTS - 1 - t];
+        weighted = (double) shared.importance[WEIGHTS - 1 - t] * value;
     }
-    const double cross = sum_terms(shared, t, weight * value);
+    const double cross = sum_terms(shared, t, weight * weighted);
     __syncthreads();
-    const double power = sum_terms(shared, t, value * value);
+    const double power = sum_terms(shared, t, value * weighted);
     __syncthreads();
     if (t == 0) {
         shape.cross = cross;
@@ -351,7 +353,9 @@ static __device__ __forceinline__ void project_path(
 static __device__ __forceinline__ void prepare_shaping(
         block_memory & shared, shaping & shape, const uint32_t t, const int rank, const float * __restrict__ vectors) {
     const double weight = t < WEIGHTS ? (double) shared.weight[t] : 0.0;
-    const double energy = sum_terms(shared, t, weight * weight);
+    const double inverse = t < WEIGHTS ? 1.0 / (double) shared.importance[t] : 0.0;
+    const double importance = t < WEIGHTS ? (double) shared.importance[t] : 0.0;
+    const double energy = sum_terms(shared, t, weight * (importance * weight));
     if (t == 0) {
         shape.energy = energy;
     }
@@ -360,7 +364,7 @@ static __device__ __forceinline__ void prepare_shaping(
         __syncthreads();
         const double dot = sum_terms(shared, t, along * weight);
         __syncthreads();
-        const double norm = sum_terms(shared, t, along * along);
+        const double norm = sum_terms(shared, t, along * along * inverse);
         if (t == 0) {
             shape.dot_weights[r] = dot;
             shape.norm[r] = norm;
@@ -391,10 +395,11 @@ extern "C" __global__ void __launch_bounds__(THREADS) kar_trellis_encode_shaped(
     for (uint32_t round = 0; round < iterations && scale > 0.0f; ++round) {
         if (t < WEIGHTS) {
             const int column = WEIGHTS - 1 - t;
-            float goal = shared.weight[column];
+            float shift = 0.0f;
             for (int r = 0; r < rank; ++r) {
-                goal = __fadd_rn(goal, __fmul_rn(shape.alpha[r], vectors[r * WEIGHTS + column]));
+                shift = __fadd_rn(shift, __fmul_rn(shape.alpha[r], vectors[r * WEIGHTS + column]));
             }
+            const float goal = __fadd_rn(shared.weight[column], __fdiv_rn(shift, shared.importance[column]));
             shared.target[t] = __fdiv_rn(goal, scale);
         }
         __syncthreads();

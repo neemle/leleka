@@ -1,5 +1,6 @@
 use super::decoder::{decode_block, state_of};
 use super::encoder::BlockEncoder;
+use super::shaped::Cost;
 use super::value_table::{gaussian_levels, state_values};
 use super::viterbi::{Ends, Workspace, search};
 use super::{BLOCK_CODE_BYTES, BRANCHES, NODES, STATES};
@@ -82,7 +83,8 @@ fn shaping_lowers_the_shaped_cost() {
         let (mut codes, mut back) = (vec![0u8; BLOCK_CODE_BYTES], vec![0.0f32; BLOCK_WEIGHTS]);
         for (totals, shape) in [(&mut plain, false), (&mut shaped, true)] {
             let scale = if shape {
-                encoder.encode_shaped(block, &directions, 8, &mut codes)
+                let cost = Cost { importance: &[1.0; BLOCK_WEIGHTS], directions: &directions };
+                encoder.encode_shaped(block, cost, 8, &mut codes)
             } else {
                 encoder.encode(block, &mut codes)
             };

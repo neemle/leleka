@@ -90,10 +90,11 @@ impl<'gpu> TrellisEncoder<'gpu> {
         Ok(())
     }
 
-    /// Encodes whole blocks with their error shaped by `shaping`, over `iterations` searches a block.
+    /// Encodes whole blocks with their error shaped by `shaping`, over `iterations` searches a block. A weight's
+    /// finite, positive importance counts its own squared error.
     pub fn encode_shaped(
         &self,
-        weights: &[f32],
+        (weights, importance): (&[f32], &[f32]),
         shaping: &Shaping<'_>,
         codes: &mut [u8],
         scales: &mut [u16],
@@ -101,6 +102,7 @@ impl<'gpu> TrellisEncoder<'gpu> {
         let blocks = weights.len() / BLOCK_WEIGHTS;
         let sets = shaping.directions.len() / (shaping.rank.max(1) * BLOCK_WEIGHTS);
         if !weights.len().is_multiple_of(BLOCK_WEIGHTS)
+            || importance.len() != weights.len()
             || shaping.which.len() != blocks
             || codes.len() != blocks * BLOCK_CODE_BYTES
             || scales.len() != blocks
@@ -114,12 +116,13 @@ impl<'gpu> TrellisEncoder<'gpu> {
         let directions = self.gpu.buffer(std::mem::size_of_val(shaping.directions))?;
         directions.upload(shaping.directions)?;
         let which = self.gpu.buffer(BATCH_BLOCKS * 4)?;
-        let ones = vec![1.0f32; weights.len().min(BATCH_BLOCKS * BLOCK_WEIGHTS)];
-        self.batch.importance.upload(&ones)?;
-        let parts = weights.chunks(BATCH_BLOCKS * BLOCK_WEIGHTS).zip(shaping.which.chunks(BATCH_BLOCKS));
+        let size = BATCH_BLOCKS * BLOCK_WEIGHTS;
+        let inputs = weights.chunks(size).zip(importance.chunks(size));
+        let parts = inputs.zip(shaping.which.chunks(BATCH_BLOCKS));
         let outputs = codes.chunks_mut(BATCH_BLOCKS * BLOCK_CODE_BYTES).zip(scales.chunks_mut(BATCH_BLOCKS));
-        for ((weights, sets), (codes, scales)) in parts.zip(outputs) {
+        for (((weights, importance), sets), (codes, scales)) in parts.zip(outputs) {
             self.batch.weights.upload(weights)?;
+            self.batch.importance.upload(importance)?;
             which.upload(sets)?;
             let args = [
                 Arg::Pointer(self.batch.weights.address),
