@@ -199,7 +199,14 @@ pub struct Qwen4ExpArtifact {
     tokenizer: TokenizerMetadata,
     roles: BTreeMap<TensorRole, ResolvedTensor>,
     resident_experts: Option<expert_source_bank::ResidentExpertBank>,
+    /// The bank built from expert weight files; while present it is what every routed expert is read from.
+    expert_override: Option<VerifiedGgufFile>,
 }
+
+mod expert_weights;
+pub use expert_weights::{
+    ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, ExpertWeightsReport, SERVED_EXPERT_KIND,
+};
 
 struct LogicalShardView<'a> {
     index: &'a TensorIndex,

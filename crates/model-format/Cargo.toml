@@ -10,6 +10,9 @@ autotests = false
 [dependencies]
 sha2 = "0.11"
 leleka-model-profile = { path = "../model-profile" }
+# Expert weight files: binary16 conversion of their block scales.
+leleka-kar-codec = { path = "../kar-codec" }
+leleka-quant-core = { path = "../quant-core" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.5", features = ["mm", "param", "fs"] }

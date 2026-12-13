@@ -30,6 +30,15 @@ impl VerifiedGgufFile {
         Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None })
     }
 
+    /// A file this process generated and owns alone (an anonymous memory file): indexed strictly like any other;
+    /// `identity` stands where a verified file's digest does and is not a hash of the contents.
+    pub(crate) fn from_generated(mut file: File, identity: [u8; 32]) -> Result<Self> {
+        let size = file.metadata()?.len();
+        let index = read_index_file(&mut file, size, true)?;
+        ensure_size(&file, size, "generated GGUF size changed during indexing")?;
+        Ok(Self { file, index, artifact_sha256: identity, resident_source_id: None })
+    }
+
     pub fn index(&self) -> &TensorIndex {
         &self.index
     }

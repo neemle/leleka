@@ -84,5 +84,12 @@ pub struct ResidentExpertBankSpan {
 
 mod retention_metadata_bytes;
 pub use retention_metadata_bytes::*;
+
+/// Whether a bank of `bytes` passes the same source cap and memory headroom as a resident expert bank.
+pub(super) fn bank_fits(bytes: u64) -> bool {
+    usize::try_from(bytes)
+        .ok()
+        .is_some_and(|bytes| memory_available().is_ok_and(|available| admit(bytes, available).is_ok()))
+}
 mod qwen4_exp_artifact;
 mod resident_expert_bank_lease;
