@@ -39,10 +39,9 @@ fn shards() -> [VerifiedGgufFile; 2] {
 fn binding_and_tokenizer() -> (ModelBinding, Tokenizer, u32) {
     let [first, second] = shards();
     let mut artifact = Qwen4ExpArtifact::bind(first, second).expect("the published shards bind");
-    let operator = crate::settings::Settings::from_environment();
-    if let Some(weights) = crate::model_binding::expert_weights::request(&operator).expect("expert weight options") {
-        let trunk = QWEN4_35B.geometry.trunk_layers;
-        weights.attach(&mut artifact, trunk).expect("the expert weight files attach");
+    let settings = std::sync::Arc::new(crate::settings::Settings::from_environment());
+    if let Some(weights) = crate::model_binding::expert_weights::request(&settings).expect("expert weight options") {
+        weights.attach(&mut artifact, QWEN4_35B.geometry.trunk_layers).expect("the expert weight files attach");
     }
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
@@ -55,7 +54,6 @@ fn binding_and_tokenizer() -> (ModelBinding, Tokenizer, u32) {
     .expect("the model's tokenizer builds");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("the header names the EOS");
     let serving = qwen4_serving();
-    let settings = std::sync::Arc::new(crate::settings::Settings::from_environment());
     let served = ServedArtifact::new(artifact, serving, settings);
     let mut binding = ModelBinding::from_artifact_with_pinned_mtp(
         served,

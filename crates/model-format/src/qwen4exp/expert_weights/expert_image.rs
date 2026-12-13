@@ -32,6 +32,9 @@ enum Source {
     Stages { files: Vec<(ExpertStageCodec, File)>, blocks: usize },
 }
 
+/// Kind, bytes of one expert as served and source of one tensor.
+type Origin = (u32, usize, Source);
+
 impl Slot {
     fn bytes(&self) -> u64 {
         self.expert_bytes as u64 * self.experts as u64
@@ -51,30 +54,40 @@ pub(super) fn build(
     let slots = plan(artifact, files)?;
     let header = header(&slots);
     let data_start = header.len() as u64;
-    let bank: u64 = slots.iter().map(Slot::bytes).sum();
     let total = slots.last().map_or(data_start, |last| data_start + align(last.offset + last.bytes()));
+    let image = reserve(total, &header)?;
+    let shard = artifact.shards[0].duplicate_descriptor().map_err(BindingError::Io)?;
+    let residual = fill(&slots, &shard, &image, data_start).map_err(io_refusal)?;
+    let digest: [u8; 32] = Sha256::digest(&header).into();
+    let entries = entries(&slots, data_start, total);
+    let report = report(&slots, residual);
+    let image = VerifiedGgufFile::from_generated(image, digest).map_err(BindingError::Io)?;
+    Ok((image, report, entries))
+}
+
+/// An anonymous file of `total` bytes that starts with `header`; refused when the memory does not hold it.
+fn reserve(total: u64, header: &[u8]) -> Result<File, BindingError> {
     if !crate::qwen4exp::expert_source_bank::bank_fits(total) {
         return Err(refuse(format!("the expert bank of {total} bytes does not fit the available memory")));
     }
     let image = anonymous_file().map_err(io_refusal)?;
     image.set_len(total).map_err(io_refusal)?;
-    write_at(&image, &header, 0).map_err(io_refusal)?;
-    let shard = artifact.shards[0].duplicate_descriptor().map_err(BindingError::Io)?;
-    let residual = fill(&slots, &shard, &image, data_start).map_err(io_refusal)?;
-    let digest: [u8; 32] = Sha256::digest(&header).into();
-    let file_size = total;
-    let entries =
-        slots.iter().enumerate().map(|(number, slot)| (slot.role, resolved(slot, number, data_start, file_size)));
-    let entries: Entries = entries.collect();
+    write_at(&image, header, 0).map_err(io_refusal)?;
+    Ok(image)
+}
+
+fn entries(slots: &[Slot], data_start: u64, file_size: u64) -> Entries {
+    slots.iter().enumerate().map(|(number, slot)| (slot.role, resolved(slot, number, data_start, file_size))).collect()
+}
+
+fn report(slots: &[Slot], residual: Residual) -> ExpertWeightsReport {
     let replaced = slots.iter().filter(|slot| matches!(slot.source, Source::Stages { .. })).count();
-    let report = ExpertWeightsReport {
+    ExpertWeightsReport {
         replaced,
         copied: slots.len() - replaced,
-        bytes: bank,
+        bytes: slots.iter().map(Slot::bytes).sum(),
         requantisation_error: if residual.norm > 0.0 { (residual.error / residual.norm).sqrt() } else { 0.0 },
-    };
-    let image = VerifiedGgufFile::from_generated(image, digest).map_err(BindingError::Io)?;
-    Ok((image, report, entries))
+    }
 }
 
 fn io_refusal(error: io::Error) -> BindingError {
@@ -98,31 +111,38 @@ fn resolved(slot: &Slot, number: usize, data_start: u64, file_size: u64) -> Reso
     }
 }
 
-/// Every routed-expert tensor of the trunk, with its source. A layer is replaced as a whole or not at all.
+/// Every routed-expert tensor of the trunk, with its source.
 fn plan(artifact: &Qwen4ExpArtifact, files: &[ExpertTensorFiles]) -> Result<Vec<Slot>, BindingError> {
     let roles = artifact.routed_expert_roles()?;
     let mut used = 0usize;
     let mut slots = Vec::with_capacity(roles.len());
-    let mut offset = 0u64;
     for layer_roles in roles.as_chunks::<3>().0 {
-        let mut replaced = 0usize;
-        for &role in layer_roles {
-            let tensor = artifact.tensor(role)?;
-            let given = find(files, role)?;
-            replaced += usize::from(given.is_some());
-            let slot = slot(tensor, role, given, offset)?;
-            offset = align(offset + slot.bytes());
-            slots.push(slot);
-        }
-        used += replaced;
-        if replaced != 0 && replaced != 3 {
-            return Err(refuse("expert weight files must cover gate, up and down of a layer together"));
-        }
+        used += plan_layer(artifact, files, layer_roles, &mut slots)?;
     }
     if used != files.len() || used == 0 {
         return Err(refuse("expert weight files name a tensor the model has no routed bank for, or none at all"));
     }
     Ok(slots)
+}
+
+/// Appends the tensors of one layer and returns how many come from weight files: all of them or none.
+fn plan_layer(
+    artifact: &Qwen4ExpArtifact,
+    files: &[ExpertTensorFiles],
+    roles: &[TensorRole],
+    slots: &mut Vec<Slot>,
+) -> Result<usize, BindingError> {
+    let mut replaced = 0usize;
+    for &role in roles {
+        let given = find(files, role)?;
+        replaced += usize::from(given.is_some());
+        let offset = slots.last().map_or(0, |last| align(last.offset + last.bytes()));
+        slots.push(slot(artifact.tensor(role)?, role, given, offset)?);
+    }
+    if replaced != 0 && replaced != roles.len() {
+        return Err(refuse("expert weight files must cover gate, up and down of a layer together"));
+    }
+    Ok(replaced)
 }
 
 fn find(files: &[ExpertTensorFiles], role: TensorRole) -> Result<Option<&ExpertTensorFiles>, BindingError> {
@@ -145,39 +165,40 @@ fn slot(
     };
     let experts = usize::try_from(experts).map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
     let (kind, expert_bytes, source) = match given {
-        None => {
-            let expert_bytes = usize::try_from(tensor.byte_length).map_err(|_| BindingError::Geometry("bytes"))?;
-            (tensor.kind, expert_bytes / experts.max(1), Source::Shard(tensor.absolute_start))
-        }
-        Some(given) => {
-            if columns % q8_expert::BLOCK_WEIGHTS as u64 != 0 || given.stages.is_empty() {
-                return Err(BindingError::Geometry("expert_weights_block"));
-            }
-            if (given.rows, given.columns) != (rows, columns) {
-                return Err(refuse(format!(
-                    "{}: the files declare experts of {} x {}, the model has {rows} x {columns}",
-                    tensor.name, given.rows, given.columns
-                )));
-            }
-            let blocks = usize::try_from(rows * (columns / q8_expert::BLOCK_WEIGHTS as u64))
-                .map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
-            let mut stages = Vec::with_capacity(given.stages.len());
-            for stage in &given.stages {
-                stages.push((stage.codec, open_stage(stage, experts, blocks)?));
-            }
-            (SERVED_EXPERT_KIND, q8_expert::served_bytes(blocks), Source::Stages { files: stages, blocks })
-        }
+        None => shard_origin(tensor, experts)?,
+        Some(given) => stage_origin(tensor, given, (rows, columns), experts)?,
     };
-    Ok(Slot {
-        role,
-        name: tensor.name.clone(),
-        kind,
-        dimensions: tensor.dimensions.clone(),
-        experts,
-        expert_bytes,
-        offset,
-        source,
-    })
+    let (name, dimensions) = (tensor.name.clone(), tensor.dimensions.clone());
+    Ok(Slot { role, name, kind, dimensions, experts, expert_bytes, offset, source })
+}
+
+fn shard_origin(tensor: &ResolvedTensor, experts: usize) -> Result<Origin, BindingError> {
+    let bytes = usize::try_from(tensor.byte_length).map_err(|_| BindingError::Geometry("bytes"))?;
+    Ok((tensor.kind, bytes / experts.max(1), Source::Shard(tensor.absolute_start)))
+}
+
+fn stage_origin(
+    tensor: &ResolvedTensor,
+    given: &ExpertTensorFiles,
+    (rows, columns): (u64, u64),
+    experts: usize,
+) -> Result<Origin, BindingError> {
+    if columns % q8_expert::BLOCK_WEIGHTS as u64 != 0 || given.stages.is_empty() {
+        return Err(BindingError::Geometry("expert_weights_block"));
+    }
+    if (given.rows, given.columns) != (rows, columns) {
+        return Err(refuse(format!(
+            "{}: the files declare experts of {} x {}, the model has {rows} x {columns}",
+            tensor.name, given.rows, given.columns
+        )));
+    }
+    let blocks = usize::try_from(rows * (columns / q8_expert::BLOCK_WEIGHTS as u64))
+        .map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
+    let mut files = Vec::with_capacity(given.stages.len());
+    for stage in &given.stages {
+        files.push((stage.codec, open_stage(stage, experts, blocks)?));
+    }
+    Ok((SERVED_EXPERT_KIND, q8_expert::served_bytes(blocks), Source::Stages { files, blocks }))
 }
 
 /// A stage file holds exactly the experts of its tensor.
@@ -209,32 +230,56 @@ fn header(slots: &[Slot]) -> Vec<u8> {
     out
 }
 
+/// What the workers of one fill share.
+struct Fill<'a> {
+    slots: &'a [Slot],
+    shard: &'a File,
+    image: &'a File,
+    data_start: u64,
+    levels: [i8; 256],
+}
+
+impl Fill<'_> {
+    /// Writes expert `expert` of slot `slot` into the image.
+    fn expert(&self, (slot, expert): (usize, usize), residual: &mut Residual) -> io::Result<()> {
+        let slot = &self.slots[slot];
+        let inside = (expert * slot.expert_bytes) as u64;
+        let mut out = vec![0u8; slot.expert_bytes];
+        match &slot.source {
+            Source::Shard(start) => read_at(self.shard, &mut out, start + inside)?,
+            Source::Stages { files, blocks } => {
+                let stages = read_stages(files, *blocks, expert)?;
+                q8_expert::convert(&stages, *blocks, &self.levels, &mut out, residual);
+            }
+        }
+        write_at(self.image, &out, self.data_start + slot.offset + inside)
+    }
+}
+
+/// The bytes of one expert in every stage file.
+fn read_stages(
+    files: &[(ExpertStageCodec, File)],
+    blocks: usize,
+    expert: usize,
+) -> io::Result<Vec<(ExpertStageCodec, Vec<u8>)>> {
+    let read = |(codec, file): &(ExpertStageCodec, File)| {
+        let mut bytes = vec![0u8; codec.expert_bytes(blocks)];
+        let offset = (expert * bytes.len()) as u64;
+        read_at(file, &mut bytes, offset).map(|()| (*codec, bytes))
+    };
+    files.iter().map(read).collect()
+}
+
 /// Writes every expert of every slot, one (slot, expert) unit at a time on every core.
 fn fill(slots: &[Slot], shard: &File, image: &File, data_start: u64) -> io::Result<Residual> {
     let units: Vec<(usize, usize)> =
         slots.iter().enumerate().flat_map(|(s, slot)| (0..slot.experts).map(move |e| (s, e))).collect();
     let next = AtomicUsize::new(0);
-    let levels = trellis_block::gaussian_levels();
+    let shared = Fill { slots, shard, image, data_start, levels: trellis_block::gaussian_levels() };
     let worker = || -> io::Result<Residual> {
         let mut residual = Residual::default();
-        while let Some(&(s, expert)) = units.get(next.fetch_add(1, Ordering::Relaxed)) {
-            let slot = &slots[s];
-            let at = data_start + slot.offset + (expert * slot.expert_bytes) as u64;
-            let mut out = vec![0u8; slot.expert_bytes];
-            match &slot.source {
-                Source::Shard(start) => read_at(shard, &mut out, start + (expert * slot.expert_bytes) as u64)?,
-                Source::Stages { files, blocks } => {
-                    let mut stages = Vec::with_capacity(files.len());
-                    for (codec, file) in files {
-                        let mut bytes = vec![0u8; codec.expert_bytes(*blocks)];
-                        let offset = (expert * bytes.len()) as u64;
-                        read_at(file, &mut bytes, offset)?;
-                        stages.push((*codec, bytes));
-                    }
-                    q8_expert::convert(&stages, *blocks, &levels, &mut out, &mut residual);
-                }
-            }
-            write_at(image, &out, at)?;
+        while let Some(&unit) = units.get(next.fetch_add(1, Ordering::Relaxed)) {
+            shared.expert(unit, &mut residual)?;
         }
         Ok(residual)
     };

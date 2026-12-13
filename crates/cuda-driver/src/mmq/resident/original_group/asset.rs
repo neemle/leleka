@@ -6,6 +6,15 @@ use super::{
     combine, ffi, kind, served, shared,
 };
 
+/// The indices of the projection and fixup modules of a format kind.
+const fn format_modules(kind: u32) -> (usize, usize) {
+    match kind {
+        8 => (6, 6),
+        16 | 17 => (3, 4),
+        _ => (1, 2),
+    }
+}
+
 pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
     let bytes: &[u8] = match kind {
         0 => include_bytes!("../../../mmq_original_group_swiglu.ptx"),
@@ -172,21 +181,28 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         Ok(())
     }
 
-    /// Loads the three modules and the helper kernels; returns the shared-memory limit.
-    fn load_helpers(&mut self) -> Result<u32> {
+    /// The modules of the formats this bank serves.
+    fn load_modules(&mut self) -> Result<()> {
         let context = self.context;
-        let limit = context.driver.api.mmq_original_group_shared_limit()?;
         let loaded = if served(MmqFormat::Iq2XxsGateUp) { 6 } else { 3 };
         for k in 0..loaded {
             self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
         }
+        if served(MmqFormat::Q8GateUp) {
+            self.modules[6] = Some(context.driver.api.load_mmq_original_group(6)?);
+        }
+        Ok(())
+    }
+
+    /// Loads the modules and the helper kernels; returns the shared-memory limit.
+    fn load_helpers(&mut self) -> Result<u32> {
+        let context = self.context;
+        let limit = context.driver.api.mmq_original_group_shared_limit()?;
+        self.load_modules()?;
         let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
         self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
         self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
         self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
-        if served(MmqFormat::Q8GateUp) {
-            self.modules[6] = Some(context.driver.api.load_mmq_original_group(6)?);
-        }
         self.load_iq1m_gate_up()?;
         Ok(limit)
     }
@@ -212,27 +228,18 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         }
         let kind = kind(format);
         crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
-        // The projection and fixup modules of this format.
-        let (project, fix) = match kind {
-            8 => (6, 6),
-            16 | 17 => (3, 4),
-            _ => (1, 2),
-        };
-        let f = context.driver.api.mmq_original_group_function(
-            self.modules[project].ok_or(Error::ContextPoisoned)?,
-            kind,
-            width,
-            false,
-        )?;
+        let (project, fix) = format_modules(kind);
+        let f = self.group_function(project, (kind, width), false)?;
         context.driver.api.mmq_shared(f, shared)?;
         self.functions[i][j] = Some(f);
-        self.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
-            self.modules[fix].ok_or(Error::ContextPoisoned)?,
-            kind,
-            width,
-            true,
-        )?);
+        self.fixups[i][j] = Some(self.group_function(fix, (kind, width), true)?);
         Ok(())
+    }
+
+    /// The entry of a format and tile width in the module at `module`.
+    fn group_function(&self, module: usize, (kind, width): (u32, u32), fixup: bool) -> Result<ffi::FunctionHandle> {
+        let module = self.modules[module].ok_or(Error::ContextPoisoned)?;
+        self.context.driver.api.mmq_original_group_function(module, kind, width, fixup)
     }
     pub(super) fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
         if self.failed || self.context.is_poisoned() {

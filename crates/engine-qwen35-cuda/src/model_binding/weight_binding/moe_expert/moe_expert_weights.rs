@@ -54,17 +54,24 @@ pub(super) fn matrix_kind(raw: u32, routed: bool, down: bool) -> InputResult<Moe
     let kind = if routed { routed_matrix_kind(raw, down) } else { shared_matrix_kind(raw, down) };
     kind.ok_or(E::UnsupportedKind)
 }
+/// The routed formats Gate/Up and Down share; the rest belong to one of them.
 fn routed_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
+    use MoeMatrixKind as K;
+    match raw {
+        // Q8_0 experts: a bank built from expert weight files.
+        8 => Some(K::Q8_0),
+        18 => Some(K::Iq3Xxs),
+        21 => Some(K::Iq3S),
+        22 => Some(K::Iq2S),
+        _ => one_sided_matrix_kind(raw, down),
+    }
+}
+fn one_sided_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
     use MoeMatrixKind as K;
     match (down, raw) {
         (false, 16) => Some(K::Iq2Xxs),
         (false, 17) => Some(K::Iq2Xs),
         (false, 29) => Some(K::Iq1M),
-        // Q8_0 experts: a bank built from expert weight files.
-        (false, 8) | (true, 8) => Some(K::Q8_0),
-        (false, 18) | (true, 18) => Some(K::Iq3Xxs),
-        (false, 21) | (true, 21) => Some(K::Iq3S),
-        (false, 22) | (true, 22) => Some(K::Iq2S),
         (false, 23) => Some(K::RoutedIq4Xs),
         (true, 20) => Some(K::RoutedIq4Nl),
         (true, 42) => Some(K::Q2_0),

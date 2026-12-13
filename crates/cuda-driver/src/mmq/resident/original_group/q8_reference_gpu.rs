@@ -113,21 +113,31 @@ fn read(layer: &OriginalMmqLayer<'_, '_>, index: usize, (start, floats): (usize,
     bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
 }
 
+fn upload<'c>(context: &'c Context<'c>, experts: &[Expert]) -> Vec<[DeviceBuffer<'c>; 3]> {
+    let matrix = |matrix: &Matrix| {
+        let mut buffer = context.allocate(matrix.bytes.len()).expect("weight buffer");
+        buffer.copy_from(&matrix.bytes).expect("weight upload");
+        buffer
+    };
+    experts.iter().map(|expert| expert.matrices.each_ref().map(matrix)).collect()
+}
+
+/// The relative errors of (Gate and Up, Down) of the group the layer has just run.
+fn group_errors(layer: &OriginalMmqLayer<'_, '_>, group: &[Expert], activations: &[f32]) -> (f64, f64) {
+    let start = layer.bounds[layer.next] as usize;
+    let nr = layer.bounds[layer.next + layer.staged] as usize - start;
+    let gate_up = read(layer, GU, (start * 2 * FF, nr * 2 * FF));
+    let out = read(layer, D, (0, nr * HIDDEN));
+    let (cpu_gate_up, cpu_out): (Vec<_>, Vec<_>) = group.iter().map(|e| reference(e, activations)).unzip();
+    (relative_error(&gate_up, &cpu_gate_up.concat()), relative_error(&out, &cpu_out.concat()))
+}
+
 /// Runs the grouped multiply of `experts` and returns the worst relative error of (Gate and Up, Down) over the groups.
-fn worst_errors(context: &Context<'_>, experts: &[Expert], activations: &[f32]) -> (f64, f64) {
+fn worst_errors<'c>(context: &'c Context<'c>, experts: &[Expert], activations: &[f32]) -> (f64, f64) {
     let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace().expect("workspace");
     workspace.enable_original_expert_groups(256).expect("group bank");
     let formats = [MmqFormat::Q8GateUp, MmqFormat::Q8GateUp, MmqFormat::Q8Down];
-    let weights: Vec<[DeviceBuffer<'_>; 3]> = experts
-        .iter()
-        .map(|expert| {
-            expert.matrices.each_ref().map(|matrix| {
-                let mut buffer = context.allocate(matrix.bytes.len()).expect("weight buffer");
-                buffer.copy_from(&matrix.bytes).expect("weight upload");
-                buffer
-            })
-        })
-        .collect();
+    let weights = upload(context, experts);
     let counts: Vec<u32> = experts.iter().map(|e| e.rows.len() as u32).collect();
     let rows: Vec<u32> = experts.iter().flat_map(|e| e.rows.iter().copied()).collect();
     let mut layer = workspace.prepare_original_expert_layer(activations, TOKENS as u32, &counts, &rows).expect("layer");
@@ -137,13 +147,8 @@ fn worst_errors(context: &Context<'_>, experts: &[Expert], activations: &[f32]) 
             layer.stage_expert(formats, [&set[0], &set[1], &set[2]]).expect("stage");
         }
         drop(layer.run_group().expect("group"));
-        let start = layer.bounds[layer.next] as usize;
-        let nr = layer.bounds[layer.next + layer.staged] as usize - start;
-        let gate_up = read(&layer, GU, (start * 2 * FF, nr * 2 * FF));
-        let out = read(&layer, D, (0, nr * HIDDEN));
-        let (cpu_gate_up, cpu_out): (Vec<_>, Vec<_>) = group.iter().map(|e| reference(e, activations)).unzip();
-        worst.0 = worst.0.max(relative_error(&gate_up, &cpu_gate_up.concat()));
-        worst.1 = worst.1.max(relative_error(&out, &cpu_out.concat()));
+        let (gate_up, down) = group_errors(&layer, group, activations);
+        worst = (worst.0.max(gate_up), worst.1.max(down));
         layer.finish_group().expect("finish group");
     }
     layer.finish().expect("finish");

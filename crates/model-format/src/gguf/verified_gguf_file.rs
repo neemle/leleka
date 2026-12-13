@@ -27,7 +27,12 @@ impl VerifiedGgufFile {
         let actual = verify_digest(&file, &metadata, (&expected, policy))?;
         let index = read_index_file(&mut file, size, true)?;
         ensure_size(&file, size, "GGUF source size changed during indexing")?;
-        Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None, writable_views: false })
+        Ok(Self::admitted(file, index, actual))
+    }
+
+    /// A file on disk whose digest and index are checked.
+    pub(super) fn admitted(file: File, index: TensorIndex, artifact_sha256: [u8; 32]) -> Self {
+        Self { file, index, artifact_sha256, resident_source_id: None, writable_views: false }
     }
 
     /// A file this process generated and owns alone (an anonymous memory file): indexed strictly like any other;

@@ -108,34 +108,13 @@ impl ExpertWeightsRequest {
         files: &[ManifestFile],
         trunk_layers: u32,
     ) -> Result<(Vec<ExpertTensorFiles>, Vec<ManifestFile>), String> {
-        let stages = self.arm.stages();
         let mut tensors = Vec::new();
         let mut used = Vec::new();
         for layer in 0..u8::try_from(trunk_layers).map_err(|_| "too many layers".to_owned())? {
-            for (role_name, role) in ROLES {
-                let found: Vec<(&ManifestFile, ExpertStageCodec)> = stages
-                    .iter()
-                    .filter_map(|&(suffix, codec)| {
-                        let name = format!("blk.{layer}.ffn_{role_name}.{suffix}");
-                        files.iter().find(|file| file.name == name).map(|file| (file, codec))
-                    })
-                    .collect();
+            for tensor in ROLES {
+                let found = self.stages_of(files, layer, tensor)?;
                 let Some(&(first, _)) = found.first() else { continue };
-                if found.len() != stages.len()
-                    || found.iter().any(|(f, _)| (f.experts, f.rows, f.cols) != (first.experts, first.rows, first.cols))
-                {
-                    return Err(format!("blk.{layer}.ffn_{role_name}: the arm needs every stage, of one shape"));
-                }
-                tensors.push(ExpertTensorFiles {
-                    layer,
-                    role,
-                    rows: first.rows,
-                    columns: first.cols,
-                    stages: found
-                        .iter()
-                        .map(|&(file, codec)| ExpertStageFile { path: self.directory.join(&file.name), codec })
-                        .collect(),
-                });
+                tensors.push(self.tensor_files(layer, tensor.1, first, &found));
                 used.extend(found.iter().map(|&(file, _)| file.clone()));
             }
         }
@@ -143,5 +122,43 @@ impl ExpertWeightsRequest {
             return Err("the manifest has no expert file of this arm".to_owned());
         }
         Ok((tensors, used))
+    }
+
+    /// The files of this arm for one tensor: every stage of one shape, or none.
+    fn stages_of<'m>(
+        &self,
+        files: &'m [ManifestFile],
+        layer: u8,
+        (role_name, _): (&str, LayerRole),
+    ) -> Result<Vec<(&'m ManifestFile, ExpertStageCodec)>, String> {
+        let stages = self.arm.stages();
+        let found: Vec<(&ManifestFile, ExpertStageCodec)> = stages
+            .iter()
+            .filter_map(|&(suffix, codec)| {
+                let name = format!("blk.{layer}.ffn_{role_name}.{suffix}");
+                files.iter().find(|file| file.name == name).map(|file| (file, codec))
+            })
+            .collect();
+        let Some(&(first, _)) = found.first() else { return Ok(found) };
+        let shape = (first.experts, first.rows, first.cols);
+        if found.len() != stages.len() || found.iter().any(|(f, _)| (f.experts, f.rows, f.cols) != shape) {
+            return Err(format!("blk.{layer}.ffn_{role_name}: the arm needs every stage, of one shape"));
+        }
+        Ok(found)
+    }
+
+    fn tensor_files(
+        &self,
+        layer: u8,
+        role: LayerRole,
+        shape: &ManifestFile,
+        found: &[(&ManifestFile, ExpertStageCodec)],
+    ) -> ExpertTensorFiles {
+        let stage = |&(file, codec): &(&ManifestFile, ExpertStageCodec)| ExpertStageFile {
+            path: self.directory.join(&file.name),
+            codec,
+        };
+        let stages = found.iter().map(stage).collect();
+        ExpertTensorFiles { layer, role, rows: shape.rows, columns: shape.cols, stages }
     }
 }
