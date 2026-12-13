@@ -144,7 +144,9 @@ fn named_value_start(lower: &str, bytes: &[u8], i: usize) -> Option<usize> {
     }
     NAMES.iter().find_map(|name| {
         let after = i + name.len();
-        let skip = if lower[i..].starts_with(name) { separator_len(&bytes[after..]) } else { 0 };
+        // Compared as bytes: `i` visits every byte, also the ones inside a multibyte character, where a `str` cannot
+        // be sliced. The names are ASCII, so a match starts on a character boundary.
+        let skip = if lower.as_bytes()[i..].starts_with(name.as_bytes()) { separator_len(&bytes[after..]) } else { 0 };
         (skip > 0).then_some(after + skip)
     })
 }
