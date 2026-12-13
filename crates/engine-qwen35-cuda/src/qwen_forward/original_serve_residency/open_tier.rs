@@ -66,12 +66,24 @@ fn fill_and_pin<'ctx>(
     (config, profile, pacer): (&ExpertTierConfig, Option<&OriginalRankedExperts>, Option<&mut full_residency::Pacer>),
     memory: &MemoryServices,
 ) -> Result<usize> {
-    let Some(profile) = profile.filter(|p| !p.is_empty()) else { return Ok(0) };
-    let filled = fill_from_profile(binding, moe, bank, cache, (profile, pacer))?;
+    let ranked = profile.filter(|p| !p.is_empty());
+    let filled = match ranked {
+        Some(profile) => fill_from_profile(binding, moe, bank, cache, (profile, pacer))?,
+        None => 0,
+    };
     if config.resident_budget_gib > 0.0 && bank.pageable() {
-        pin_resident_complement(memory, bank, cache, profile, config.resident_budget_gib)?;
+        // A computed placement ranks only the experts it keeps in VRAM, so its list alone has no complement to pin.
+        let every = OriginalRankedExperts::all(binding.routed_shape());
+        let order = pin_order(ranked.map_or(&[], OriginalRankedExperts::pairs), every.pairs());
+        pin_resident_complement(memory, bank, cache, &order, config.resident_budget_gib)?;
     }
     Ok(filled)
+}
+/// The order the resident budget covers experts in: `ranked` (hottest first), then every other expert of `all`,
+/// each expert once.
+fn pin_order(ranked: &[(u16, u16)], all: &[(u16, u16)]) -> Vec<(u16, u16)> {
+    let mut seen = std::collections::HashSet::with_capacity(all.len());
+    ranked.iter().chain(all).copied().filter(|&pair| seen.insert(pair)).collect()
 }
 fn read_profile(config: &ExpertTierConfig, binding: &ModelBinding) -> Result<Option<OriginalRankedExperts>> {
     match &config.profile {
@@ -155,25 +167,25 @@ fn fill_ranked<'ctx>(
 const GIB: f64 = 1_073_741_824.0;
 
 /// generate.cpp `--resident-budget-gib N` over the low-RAM (file-mapped) bank: the experts the VRAM cache does
-/// not hold, in profile order, page-locked in RAM while they fit N GiB, clamped like
+/// not hold, in the order of `experts`, page-locked in RAM while they fit N GiB, clamped like
 /// `FileExpertSource::pin_cache_complement` to `MemAvailable` less the 4 GiB headroom and a 0.25 GiB margin.
-pub(super) fn pin_resident_complement(
+fn pin_resident_complement(
     memory: &MemoryServices,
     bank: &leleka_cuda_driver::MappedExpertBank<'_>,
     cache: &OriginalExpertCache<'_>,
-    profile: &OriginalRankedExperts,
+    experts: &[(u16, u16)],
     budget_gib: f64,
 ) -> Result<()> {
     let available = mem_available_bytes();
     // the governor's soft floor + reserve (4 GiB headroom and a 0.25 GiB margin without one)
     let room = crate::memory_governor::complement_room(memory, available);
     let budget = ((budget_gib * GIB) as u64).min(room);
-    let ranked = ranked_complement(cache, profile);
+    let ranked = ranked_complement(cache, experts);
     let started = leleka_obs::time::Clock::now(&leleka_obs::time::SystemClock);
     match bank.pin_resident(&ranked, budget) {
         Ok((held, bytes)) => eprintln!(
             "leleka-serve: resident RAM budget {:.2} GiB (asked {budget_gib:.2}, {:.2} GiB available): \
-             {held} experts the VRAM cache does not hold page-locked by profile rank ({:.2} GiB) in {:.1} s; \
+             {held} experts the VRAM cache does not hold page-locked by rank ({:.2} GiB) in {:.1} s; \
              the rest read from the file",
             budget as f64 / GIB,
             available as f64 / GIB,
@@ -187,10 +199,9 @@ pub(super) fn pin_resident_complement(
     }
     Ok(())
 }
-/// The profile's experts the VRAM cache does not hold, in profile order.
-fn ranked_complement(cache: &OriginalExpertCache<'_>, profile: &OriginalRankedExperts) -> Vec<(u8, u32)> {
-    profile
-        .pairs()
+/// The experts of the ranked list the VRAM cache does not hold, in the list's order.
+fn ranked_complement(cache: &OriginalExpertCache<'_>, experts: &[(u16, u16)]) -> Vec<(u8, u32)> {
+    experts
         .iter()
         .filter(|&&(layer, expert)| cache.slot_of(usize::from(layer), usize::from(expert)) < 0)
         .map(|&(layer, expert)| (layer as u8, u32::from(expert)))
@@ -331,3 +342,15 @@ pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>
 
 /// Copies per `cuMemcpyBatchAsync_v2` call of the batched refill (about 170 slots of three pieces).
 const REFILL_BATCH_COPIES: usize = 512;
+
+#[cfg(test)]
+mod tests {
+    use super::pin_order;
+
+    #[test]
+    fn the_budget_covers_the_ranked_experts_first_and_then_every_other_one_once() {
+        let all = [(0, 0), (0, 1), (1, 0), (1, 1)];
+        assert_eq!(pin_order(&[(1, 1), (0, 1), (1, 1)], &all), [(1, 1), (0, 1), (0, 0), (1, 0)]);
+        assert_eq!(pin_order(&[], &all), all);
+    }
+}
