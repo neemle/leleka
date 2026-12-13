@@ -49,6 +49,8 @@ pub struct MmqWorkspace<'ctx> {
     native_activation: Option<native_activation::NativeActivation<'ctx>>,
     native_integer: Option<native_integer::NativeInteger<'ctx>>,
     original_group: Option<original_group::OriginalGroupBank<'ctx>>,
+    /// Whether the group bank enabled on this workspace also multiplies Q8_0 routed experts.
+    q8_routed_experts: bool,
 }
 pub struct MmqChunkActivation<'lease, 'ctx> {
     workspace: &'lease mut MmqWorkspace<'ctx>,

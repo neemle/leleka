@@ -2,11 +2,17 @@
 //! uploading routes (host or device), validating expert counts, and quantizing the Mixed rows into indexed Q8.
 
 use super::{
-    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer,
-    QuantizeSlots, ROW_IDS, Result, X, XQ, bytes, combine, ffi,
+    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
+    ROW_IDS, Result, X, XQ, bytes, combine, ffi,
 };
 
 impl<'ctx> MmqWorkspace<'ctx> {
+    /// A group bank enabled after this call also multiplies Q8_0 routed experts (a bank built from expert weight
+    /// files). Without it the bank loads and charges exactly what a GGUF expert bank needs.
+    pub fn serve_q8_routed_experts(&mut self) {
+        self.q8_routed_experts = true;
+    }
+
     /// Explicit eager selected-factory admission; never silently replaces a bank.
     pub fn enable_original_expert_groups(&mut self, capacity: u32) -> Result<()> {
         self.check()?;
@@ -17,7 +23,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         if e.original_functions.is_none() || e.original_fixups.is_none() {
             return Err(Error::UnsupportedProjection);
         }
-        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, false)?;
+        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, false, self.q8_routed_experts)?;
         self.original_group = Some(bank);
         Ok(())
     }
@@ -32,7 +38,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
         if e.original_functions.is_none() || e.original_fixups.is_none() {
             return Err(Error::UnsupportedProjection);
         }
-        self.original_group = Some(OriginalGroupBank::new(self.context, e.sms, capacity, true)?);
+        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, true, self.q8_routed_experts)?;
+        self.original_group = Some(bank);
         Ok(())
     }
     pub fn original_expert_metadata_bytes(&self) -> Result<usize> {

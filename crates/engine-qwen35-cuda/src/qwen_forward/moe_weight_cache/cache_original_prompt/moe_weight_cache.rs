@@ -38,7 +38,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         crate::bringup_trace!("DBG arena: start capacity={capacity}");
         let mapping = Self::retained_bank_mapping(binding)?;
-        let workspace = Self::arena_workspace(context, capacity)?;
+        let workspace = Self::arena_workspace(binding, context, capacity)?;
         let mut cache = Self::assemble_mmq_with_mtp_experts(binding, context, workspace, mtp_pack_experts)
             .inspect_err(|e| {
                 crate::bringup_trace!("DBG arena assemble_mmq err: {e:?}");
@@ -64,11 +64,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 
     /// The original-formats integer MMQ workspace with its expert group arena enabled.
-    fn arena_workspace(context: &'ctx Context<'ctx>, capacity: u32) -> Result<MmqWorkspace<'ctx>> {
+    fn arena_workspace(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        capacity: u32,
+    ) -> Result<MmqWorkspace<'ctx>> {
+        let q8_experts = binding.has_q8_routed_experts().map_err(binding_error)?;
         let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace().map_err(|e| {
             crate::bringup_trace!("DBG arena step 1 driver err: {e:?}");
             driver_error(e)
         })?;
+        if q8_experts {
+            workspace.serve_q8_routed_experts();
+        }
         if let Err(primary) = workspace.enable_original_expert_group_arena(capacity) {
             let _ = workspace.close();
             return Err(driver_error(primary));

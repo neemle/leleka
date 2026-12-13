@@ -43,14 +43,14 @@ const LOWBIT_MODULES: [&str; 3] =
 fn lowbit_image(name: &str) -> Result<&'static [u8]> {
     crate::arch_ptx::added_image(name).ok_or(Error::InvalidDriverValue("Original MMQ low-bit group module"))
 }
-pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
+pub(super) fn sizes(capacity: u32, sms: u32, q8: bool) -> Result<[usize; 12]> {
     if !(1..=8192).contains(&capacity) || !(1..=4096).contains(&sms) {
         return Err(Error::InvalidProjectionShape);
     }
     let t = capacity as usize;
     let w = GroupWidths::active();
     let pairs = t.checked_mul(w.used() as usize).ok_or(Error::BudgetExceeded)?;
-    let (gate_up, down) = (largest_expert_matrix(false)?, largest_expert_matrix(true)?);
+    let (gate_up, down) = (largest_expert_matrix(false, q8)?, largest_expert_matrix(true, q8)?);
     Ok([
         w.hidden_bytes(t),
         pairs * 4,
@@ -67,10 +67,10 @@ pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
     ])
 }
 /// The raw bytes of the largest Gate/Up (or Down) matrix of the formats the active kernel set serves.
-fn largest_expert_matrix(down: bool) -> Result<usize> {
+fn largest_expert_matrix(down: bool, q8: bool) -> Result<usize> {
     let mut largest = 0;
-    let dequantized = (!down && served(MmqFormat::Iq1MGateUp)).then_some(MmqFormat::Iq1MGateUp);
-    for format in FORMATS.into_iter().chain(dequantized).filter(|f| served(*f) && f.is_down() == down) {
+    let dequantized = (!down && served(MmqFormat::Iq1MGateUp, q8)).then_some(MmqFormat::Iq1MGateUp);
+    for format in FORMATS.into_iter().chain(dequantized).filter(|f| served(*f, q8) && f.is_down() == down) {
         largest = largest.max(format.layout(1)?.raw_weight);
     }
     Ok(largest)
@@ -78,21 +78,31 @@ fn largest_expert_matrix(down: bool) -> Result<usize> {
 /// Actual eager group-bank charge; scratch depends on the real SM count, not a
 /// guessed device. This excludes unchanged existing workspace/native owners.
 pub fn original_mmq_group_bank_bytes(capacity: u32, sms: u32) -> Result<usize> {
-    sizes(capacity, sms)?.into_iter().try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
+    total(sizes(capacity, sms, false)?)
+}
+fn total(sizes: [usize; 12]) -> Result<usize> {
+    sizes.into_iter().try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
 }
 impl<'ctx> OriginalGroupBank<'ctx> {
-    pub(super) fn new(context: &'ctx Context<'ctx>, sms: u32, capacity: u32, arena_only: bool) -> Result<Self> {
+    pub(super) fn new(
+        context: &'ctx Context<'ctx>,
+        sms: u32,
+        capacity: u32,
+        arena_only: bool,
+        q8_experts: bool,
+    ) -> Result<Self> {
         for k in 0..3 {
             asset(k)?;
         }
         crate::bringup_trace!("PROBE group bank new: sms={sms} capacity={capacity}");
-        let sizes = sizes(capacity, sms)?;
-        let charge = if arena_only { sizes[TMP] } else { original_mmq_group_bank_bytes(capacity, sms)? };
+        let sizes = sizes(capacity, sms, q8_experts)?;
+        let charge = if arena_only { sizes[TMP] } else { total(sizes)? };
         Self::admit_charge(context, charge)?;
         let mut bank = Self {
             context,
             capacity,
             arena_only,
+            q8_experts,
             buffers: std::array::from_fn(|_| None),
             modules: [None; 7],
             swiglu: None,
@@ -168,7 +178,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
     fn load_functions(&mut self) -> Result<()> {
         let limit = self.load_helpers()?;
         for (i, format) in FORMATS.into_iter().enumerate() {
-            if !served(format) {
+            if !served(format, self.q8_experts) {
                 continue;
             }
             for (j, width) in WIDTHS.into_iter().enumerate() {
@@ -184,11 +194,11 @@ impl<'ctx> OriginalGroupBank<'ctx> {
     /// The modules of the formats this bank serves.
     fn load_modules(&mut self) -> Result<()> {
         let context = self.context;
-        let loaded = if served(MmqFormat::Iq2XxsGateUp) { 6 } else { 3 };
+        let loaded = if served(MmqFormat::Iq2XxsGateUp, self.q8_experts) { 6 } else { 3 };
         for k in 0..loaded {
             self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
         }
-        if served(MmqFormat::Q8GateUp) {
+        if self.q8_experts {
             self.modules[6] = Some(context.driver.api.load_mmq_original_group(6)?);
         }
         Ok(())

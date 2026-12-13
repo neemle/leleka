@@ -74,6 +74,11 @@ impl Qwen4ExpArtifact {
         Ok(report)
     }
 
+    /// Whether the routed experts are served from weight files (as Q8_0) instead of shard 0.
+    pub fn serves_expert_weight_files(&self) -> bool {
+        self.expert_override.is_some()
+    }
+
     /// The roles of the routed expert tensors, layer by layer.
     fn routed_expert_roles(&self) -> Result<Vec<TensorRole>, BindingError> {
         let topology = &self.topology;

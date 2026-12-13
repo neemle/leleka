@@ -65,6 +65,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let workspace = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
+        if binding.has_q8_routed_experts().map_err(binding_error)? {
+            workspace.serve_q8_routed_experts();
+        }
         workspace.enable_original_expert_groups(capacity).map_err(driver_error)?;
         self.room(0)?;
         self.validate(binding, context)

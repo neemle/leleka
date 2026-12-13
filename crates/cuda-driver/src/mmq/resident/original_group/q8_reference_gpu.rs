@@ -135,6 +135,7 @@ fn group_errors(layer: &OriginalMmqLayer<'_, '_>, group: &[Expert], activations:
 /// Runs the grouped multiply of `experts` and returns the worst relative error of (Gate and Up, Down) over the groups.
 fn worst_errors<'c>(context: &'c Context<'c>, experts: &[Expert], activations: &[f32]) -> (f64, f64) {
     let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace().expect("workspace");
+    workspace.serve_q8_routed_experts();
     workspace.enable_original_expert_groups(256).expect("group bank");
     let formats = [MmqFormat::Q8GateUp, MmqFormat::Q8GateUp, MmqFormat::Q8Down];
     let weights = upload(context, experts);
@@ -160,7 +161,6 @@ fn worst_errors<'c>(context: &'c Context<'c>, experts: &[Expert], activations: &
 #[test]
 #[ignore = "GPU; no model"]
 fn q8_grouped_multiply_matches_the_cpu_reference() {
-    super::serve_q8_routed_experts();
     crate::arch_ptx::with_thread_kernel_set(&crate::QWEN4_35B, || {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let experts = experts(&mut rng);

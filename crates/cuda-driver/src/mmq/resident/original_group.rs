@@ -64,6 +64,8 @@ pub(crate) struct OriginalGroupBank<'ctx> {
     context: &'ctx Context<'ctx>,
     capacity: u32,
     arena_only: bool,
+    /// Whether the Q8_0 formats are among those this bank loads and sizes for.
+    q8_experts: bool,
     buffers: [Option<DeviceBuffer<'ctx>>; 12],
     modules: [Option<ffi::ModuleHandle>; 7],
     swiglu: Option<ffi::FunctionHandle>,
@@ -155,7 +157,6 @@ pub(crate) use asset::asset;
 pub use asset::original_mmq_group_bank_bytes;
 mod iq1m_gate_up;
 mod q8_module;
-pub use q8_module::serve_q8_routed_experts;
 mod widths;
 pub(crate) use widths::GroupWidths;
 mod kind;

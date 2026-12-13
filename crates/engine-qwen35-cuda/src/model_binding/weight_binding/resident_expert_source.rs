@@ -76,6 +76,13 @@ impl ModelBinding {
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
+    /// Whether the routed experts are served as Q8_0 (from weight files), a format an MMQ workspace serves only when
+    /// told to.
+    pub(crate) fn has_q8_routed_experts(&self) -> InputResult<bool> {
+        let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
+        Ok(artifact.serves_expert_weight_files())
+    }
+
     pub(crate) fn retained_expert_bank_members(&self) -> InputResult<RetainedExpertBankMembers> {
         let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
         let lease = artifact.resident_expert_bank_lease().map_err(|_| InputBindingError::Read)?;

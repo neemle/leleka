@@ -71,7 +71,6 @@ impl ExpertWeightsRequest {
         let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
         manifest::verify(&self.directory, &used)?;
         let report = artifact.attach_expert_weights(&tensors).map_err(|error| format!("{error:?}"))?;
-        leleka_cuda_driver::serve_q8_routed_experts();
         eprintln!(
             "leleka-serve: routed experts from weight files ({:?}, manifest model `{}`): {} tensors built, {} copied \
              from the GGUF, {:.2} GiB served as Q8_0 in anonymous memory, re-quantisation error {:.5}",

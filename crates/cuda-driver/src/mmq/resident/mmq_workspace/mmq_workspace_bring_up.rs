@@ -1,12 +1,12 @@
 //! Construction and bring-up of the resident MmqWorkspace: charges its device budget up front, allocates the
 //! eleven fixed buffers, loads the helper kernels and integer/native operators, and runs queued launches.
 
+#[cfg(test)]
+use super::commands;
 use super::{
     Context, DeviceBuffer, Error, MmqWorkspace, QueuedCommand, Result, bytes, combine, ffi, native_activation,
     native_integer,
 };
-#[cfg(test)]
-use super::commands;
 
 impl<'ctx> MmqWorkspace<'ctx> {
     pub(in super::super) fn new(
@@ -32,6 +32,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
             native_activation: None,
             native_integer: None,
             original_group: None,
+            q8_routed_experts: false,
         };
         if let Err(e) = owner.bring_up(native_policy, integer_policy, sizes) {
             return combine(Err(e), owner.close());

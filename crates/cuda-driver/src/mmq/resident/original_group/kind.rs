@@ -24,8 +24,8 @@ pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
     128 * f.tile_stride() * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024
 }
 /// Whether the active kernel set has the kernels of `f`: the formats of the Qwen4-35B files exist only in its images.
-pub(super) fn served(f: MmqFormat) -> bool {
-    if matches!(f, MmqFormat::Q8GateUp | MmqFormat::Q8Down) && !super::q8_module::served() {
+pub(super) fn served(f: MmqFormat, q8_experts: bool) -> bool {
+    if matches!(f, MmqFormat::Q8GateUp | MmqFormat::Q8Down) && !q8_experts {
         return false;
     }
     !f.qwen4_only() || crate::arch_ptx::active_kernel_set().id == leleka_model_profile::QWEN4_35B.id
@@ -55,7 +55,7 @@ impl Context<'_> {
         let mut owner = self.native_integer_iq3_mmq_original_formats_workspace()?;
         let result = (|| {
             let sms = owner.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
-            owner.original_group = Some(OriginalGroupBank::new(self, sms, capacity, false)?);
+            owner.original_group = Some(OriginalGroupBank::new(self, sms, capacity, false, false)?);
             Ok(())
         })();
         if let Err(e) = result {
