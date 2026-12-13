@@ -11,8 +11,10 @@ name = "leleka-kar-convert"
 path = "src/main.rs"
 
 [dependencies]
+leleka-gguf = { path = "../gguf" }
 leleka-kar-codec = { path = "../kar-codec" }
 leleka-offline-tools = { path = "../offline-tools" }
+leleka-quant-core = { path = "../quant-core" }
 serde_json = "1"
 sha2 = "0.11"
 

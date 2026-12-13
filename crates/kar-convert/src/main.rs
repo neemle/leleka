@@ -4,7 +4,9 @@
 //!   validate <shard> <blocks>
 //!   convert <shard> <out dir> <arms: ref,tr1,tr2> [<layers: 19,20>]
 //!   manifest <out dir> <model id> <revision> <code version>
+//!   check-gguf <IQ3_S GGUF of the same model> <dir with ref files> <layer>
 
+mod check_gguf;
 mod convert;
 mod errors;
 mod expert_source;
@@ -26,7 +28,8 @@ use crate::gpu::driver::Gpu;
 use crate::gpu::trellis_encoder::TrellisEncoder;
 
 const USAGE: &str = "usage: plan <index> <tree> [<layers>] | validate <shard> <blocks> | \
-                     convert <shard> <out> <arms> [<layers>] | manifest <out> <model> <revision> <code version>";
+                     convert <shard> <out> <arms> [<layers>] | manifest <out> <model> <revision> <code version> | \
+                     check-gguf <gguf> <dir> <layer>";
 
 fn arms(list: &str) -> Result<Vec<Arm>, String> {
     list.split(',').map(|s| Arm::from_suffix(s).ok_or(format!("unknown arm {s}"))).collect()
@@ -73,6 +76,10 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["plan", index, listing] => plan(index, listing, ""),
         ["plan", index, listing, layers] => plan(index, listing, layers),
         ["validate", shard, blocks] => validate_shard(shard, blocks),
+        ["check-gguf", gguf, dir, layer] => {
+            let layer = layer.parse().map_err(|_| "the layer must be a number")?;
+            check_gguf::run(Path::new(gguf), Path::new(dir), layer)
+        }
         ["convert", shard, out, arm_list] => convert_shard(shard, out, arm_list, ""),
         ["convert", shard, out, arm_list, layers] => convert_shard(shard, out, arm_list, layers),
         ["manifest", out, model, revision, code_version] => {
