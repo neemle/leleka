@@ -53,7 +53,7 @@ impl Api {
         words: u32,
         args: &mut MmqOriginalGatherArguments,
     ) -> Result<()> {
-        if words == 0 || words > 172800 {
+        if words == 0 || words > crate::ffi::original_enqueue::GATHER_MAX_WORDS {
             return Err(Error::InvalidProjectionShape);
         }
         // SAFETY: literal Original copy16 block256, complete genuine same
