@@ -174,7 +174,10 @@ impl MmqFormat {
     }
     /// Whether the format is the Down projection of an expert (its matrix is hidden x ff, not ff x hidden).
     pub(crate) fn is_down(self) -> bool {
-        matches!(self, Self::Iq4NlDown | Self::Q2Down | Self::Iq3XxsDown | Self::Iq3SDown | Self::Iq2SDown)
+        matches!(
+            self,
+            Self::Iq4NlDown | Self::Q2Down | Self::Iq3XxsDown | Self::Iq3SDown | Self::Iq2SDown | Self::Q8Down
+        )
     }
     /// The formats whose kernels and layout exist only for the Qwen4-35B kernel set.
     pub(crate) fn qwen4_only(self) -> bool {
@@ -186,6 +189,8 @@ impl MmqFormat {
                 | Self::Iq3SDown
                 | Self::Iq2SDown
                 | Self::Iq1MGateUp
+                | Self::Q8GateUp
+                | Self::Q8Down
         )
     }
     /// Words of shared memory per row of the weight tile: the Q3_K layout of the IQ2_XS / IQ2_S kernels, else Q8_0.
@@ -204,6 +209,7 @@ impl MmqFormat {
             Self::Iq2XxsGateUp => (256, 66, 48384),
             Self::Iq1MGateUp => (256, 56, 48384),
             Self::Iq2XsGateUp => (256, 74, 52480),
+            Self::Q8GateUp | Self::Q8Down => (32, 34, 48384),
         }
     }
     /// (rows, columns, qk, block bytes, shared bytes) of the format's matrix, in the geometry of the active kernel set.

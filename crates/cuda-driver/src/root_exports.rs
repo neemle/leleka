@@ -6,7 +6,7 @@ pub use crate::gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use crate::head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
 pub use crate::mmq::resident::original_group::{
     OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, OriginalStreamAllLayer, PrefetchSource,
-    PrefetchTarget, RingExperts, original_mmq_group_bank_bytes,
+    PrefetchTarget, RingExperts, original_mmq_group_bank_bytes, serve_q8_routed_experts,
 };
 pub use crate::mmq::resident::{FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace};
 pub use crate::mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqRequest, MmqWeights};

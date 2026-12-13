@@ -17,6 +17,7 @@ pub(super) fn kind(f: MmqFormat) -> u32 {
         MmqFormat::Iq4XsGateUp => 23,
         MmqFormat::Iq4NlGateUp | MmqFormat::Iq4NlDown => 20,
         MmqFormat::Q2Down => 42,
+        MmqFormat::Q8GateUp | MmqFormat::Q8Down => 8,
     }
 }
 pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
@@ -24,6 +25,9 @@ pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
 }
 /// Whether the active kernel set has the kernels of `f`: the formats of the Qwen4-35B files exist only in its images.
 pub(super) fn served(f: MmqFormat) -> bool {
+    if matches!(f, MmqFormat::Q8GateUp | MmqFormat::Q8Down) && !super::q8_module::served() {
+        return false;
+    }
     !f.qwen4_only() || crate::arch_ptx::active_kernel_set().id == leleka_model_profile::QWEN4_35B.id
 }
 pub(super) fn format_index(f: MmqFormat) -> Result<usize> {

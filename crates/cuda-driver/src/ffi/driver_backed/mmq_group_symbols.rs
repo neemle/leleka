@@ -5,9 +5,10 @@ use std::ffi::{CStr, CString};
 /// The widths the group modules instantiate (the same for the Flash-Next and the low-bit module).
 const WIDTHS: [u32; 11] = [8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128];
 
-/// The symbol of the low-bit module (IQ2_XXS = kind 16, IQ2_XS = kind 17): the same template as the table below.
+/// The symbol of the Q8_0 module (kind 8) and of the low-bit module (IQ2_XXS = kind 16, IQ2_XS = kind 17): the same
+/// templates as the table below.
 pub(super) fn lowbit_symbol(kind: u32, width: u32, fixup: bool) -> Option<CString> {
-    if !matches!(kind, 16 | 17) || !WIDTHS.contains(&width) {
+    if !matches!(kind, 8 | 16 | 17) || !WIDTHS.contains(&width) {
         return None;
     }
     let name = if fixup {

@@ -39,6 +39,9 @@ pub enum MmqFormat {
     Iq2SDown,
     // IQ1_M gate/up (layer 1 of those files): no ggml MMQ exists for it, a half-rounded dot kernel serves it.
     Iq1MGateUp,
+    // Q8_0 routed experts, the form a bank built from expert weight files is served in (both projections).
+    Q8GateUp,
+    Q8Down,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Layout {

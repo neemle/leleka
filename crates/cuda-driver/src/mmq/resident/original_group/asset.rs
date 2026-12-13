@@ -12,6 +12,7 @@ pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
         1 => include_bytes!("../../../mmq_original_group_mul.ptx"),
         2 => include_bytes!("../../../mmq_original_group_fixup.ptx"),
         3..=5 => return lowbit_image(LOWBIT_MODULES[kind as usize - 3]),
+        6 => return super::q8_module::image(),
         _ => return Err(Error::InvalidProjectionShape),
     };
     let (size, sha) = SEALED[kind as usize].ok_or(Error::InvalidDriverValue("unsealed Original MMQ group"))?;
@@ -84,7 +85,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             capacity,
             arena_only,
             buffers: std::array::from_fn(|_| None),
-            modules: [None; 6],
+            modules: [None; 7],
             swiglu: None,
             iq1m_gate_up: None,
             gather: None,
@@ -183,6 +184,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
         self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
         self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
+        if served(MmqFormat::Q8GateUp) {
+            self.modules[6] = Some(context.driver.api.load_mmq_original_group(6)?);
+        }
         self.load_iq1m_gate_up()?;
         Ok(limit)
     }
@@ -208,9 +212,14 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         }
         let kind = kind(format);
         crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
-        let lowbit = matches!(kind, 16 | 17);
+        // The projection and fixup modules of this format.
+        let (project, fix) = match kind {
+            8 => (6, 6),
+            16 | 17 => (3, 4),
+            _ => (1, 2),
+        };
         let f = context.driver.api.mmq_original_group_function(
-            self.modules[if lowbit { 3 } else { 1 }].ok_or(Error::ContextPoisoned)?,
+            self.modules[project].ok_or(Error::ContextPoisoned)?,
             kind,
             width,
             false,
@@ -218,7 +227,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         context.driver.api.mmq_shared(f, shared)?;
         self.functions[i][j] = Some(f);
         self.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
-            self.modules[if lowbit { 4 } else { 2 }].ok_or(Error::ContextPoisoned)?,
+            self.modules[fix].ok_or(Error::ContextPoisoned)?,
             kind,
             width,
             true,

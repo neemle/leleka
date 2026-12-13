@@ -20,7 +20,7 @@ const D: usize = 10;
 const TMP: usize = 11;
 const WIDTHS: [u32; 11] = [8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128];
 /// Every format of the grouped path; those of `MmqFormat::qwen4_only` are served by the Qwen4-35B kernel set alone.
-const FORMATS: [MmqFormat; 12] = [
+const FORMATS: [MmqFormat; 14] = [
     MmqFormat::Iq3XxsGateUp,
     MmqFormat::Iq2SGateUp,
     MmqFormat::Iq3SGateUp,
@@ -33,6 +33,8 @@ const FORMATS: [MmqFormat; 12] = [
     MmqFormat::Iq3XxsDown,
     MmqFormat::Iq3SDown,
     MmqFormat::Iq2SDown,
+    MmqFormat::Q8GateUp,
+    MmqFormat::Q8Down,
 ];
 // ROOT seals actual compiled bytes; None is an intentional fail-closed source donor.
 const SEALED: [Option<(usize, [u8; 32])>; 3] = [
@@ -63,7 +65,7 @@ pub(crate) struct OriginalGroupBank<'ctx> {
     capacity: u32,
     arena_only: bool,
     buffers: [Option<DeviceBuffer<'ctx>>; 12],
-    modules: [Option<ffi::ModuleHandle>; 6],
+    modules: [Option<ffi::ModuleHandle>; 7],
     swiglu: Option<ffi::FunctionHandle>,
     /// The IQ1_M Gate/Up dot kernel, loaded only for the Qwen4-35B kernel set.
     iq1m_gate_up: Option<ffi::FunctionHandle>,
@@ -149,6 +151,8 @@ mod asset;
 pub(crate) use asset::asset;
 pub use asset::original_mmq_group_bank_bytes;
 mod iq1m_gate_up;
+mod q8_module;
+pub use q8_module::serve_q8_routed_experts;
 mod widths;
 pub(crate) use widths::GroupWidths;
 mod kind;

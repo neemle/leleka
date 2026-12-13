@@ -62,6 +62,7 @@ pub(super) fn apply_priority(priority: u8) {
 /// is refused.
 pub(super) fn block_bytes(kind: u32) -> Option<usize> {
     match kind {
+        8 => Some(34),
         16 => Some(66),
         17 => Some(74),
         29 => Some(56),
