@@ -192,6 +192,7 @@ fn miniature() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
             roles,
             resident_experts: None,
             expert_override: None,
+            expert_form: None,
         },
         [first, second],
     )
@@ -257,6 +258,7 @@ fn rank1_vector_owner(kind: u32, expected: &[u8]) -> (Qwen4ExpArtifact, [TinyOwn
             roles,
             resident_experts: None,
             expert_override: None,
+            expert_form: None,
         },
         [first, second],
     )

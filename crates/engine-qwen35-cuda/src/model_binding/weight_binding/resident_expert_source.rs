@@ -78,12 +78,12 @@ impl ModelBinding {
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
-    /// Tells `workspace`, before its group bank is enabled, when the routed experts are served as Q8_0 (from weight
-    /// files): a format it serves only when told to.
+    /// Tells `workspace`, before its group bank is enabled, the form the routed experts of weight files are served
+    /// in: formats it serves only when told to.
     pub(crate) fn select_routed_expert_formats(&self, workspace: &mut MmqWorkspace<'_>) -> InputResult<()> {
         let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
-        if artifact.serves_expert_weight_files() {
-            workspace.serve_q8_routed_experts();
+        if let Some(form) = artifact.served_expert_form() {
+            workspace.serve_weight_file_experts(form);
         }
         Ok(())
     }

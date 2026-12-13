@@ -201,11 +201,14 @@ pub struct Qwen4ExpArtifact {
     resident_experts: Option<expert_source_bank::ResidentExpertBank>,
     /// The bank built from expert weight files; while present it is what every routed expert is read from.
     expert_override: Option<VerifiedGgufFile>,
+    /// The form that bank serves the routed experts in; `None` while they come from shard 0.
+    expert_form: Option<ServedExpertForm>,
 }
 
 mod expert_weights;
 pub use expert_weights::{
-    ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, ExpertWeightsReport, SERVED_EXPERT_KIND,
+    ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, ExpertWeightsReport, ServedExpertForm, TRELLIS_BLOCK_BYTES,
+    TRELLIS_EXPERT_KIND, decode_trellis_block, trellis_levels, trellis_rows,
 };
 
 struct LogicalShardView<'a> {

@@ -1,6 +1,8 @@
 //! Routed experts from weight files instead of the GGUF expert tensors, when the operator asks for it:
 //! `LELEKA_EXPERT_WEIGHTS_DIR` names a directory with a `manifest.json`, `LELEKA_EXPERT_WEIGHTS_ARM` which of its
 //! files to serve (`ref`, `tr1` or `tr1+tr2`). Unset, nothing here runs and the model serves its GGUF experts.
+//! `LELEKA_EXPERT_WEIGHTS_FORM` picks what the bank holds: `q8` (the default) converts the files to Q8_0, `trellis`
+//! keeps the trellis codes and the kernels decode them as they multiply (`tr1` only).
 //! Layers the manifest does not cover keep their GGUF experts.
 
 mod manifest;
@@ -10,13 +12,15 @@ mod tests;
 
 use crate::settings::{EnvSource, Settings};
 use leleka_model_format::qwen4exp::{
-    ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, LayerRole, Qwen4ExpArtifact,
+    ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, LayerRole, Qwen4ExpArtifact, ServedExpertForm,
+    TRELLIS_BLOCK_BYTES,
 };
 use manifest::{Manifest, ManifestFile};
 use std::path::PathBuf;
 
 const DIRECTORY: &str = "LELEKA_EXPERT_WEIGHTS_DIR";
 const ARM: &str = "LELEKA_EXPERT_WEIGHTS_ARM";
+const FORM: &str = "LELEKA_EXPERT_WEIGHTS_FORM";
 const ROLES: [(&str, LayerRole); 3] =
     [("gate", LayerRole::FfnGateExperts), ("up", LayerRole::FfnUpExperts), ("down", LayerRole::FfnDownExperts)];
 
@@ -25,6 +29,7 @@ const ROLES: [(&str, LayerRole); 3] =
 pub(crate) struct ExpertWeightsRequest {
     directory: PathBuf,
     arm: ExpertArm,
+    form: ServedExpertForm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +66,18 @@ pub(crate) fn request(settings: &Settings) -> Result<Option<ExpertWeightsRequest
     };
     let value = settings.env().get(ARM).unwrap_or_default();
     let arm = ExpertArm::parse(&value).ok_or_else(|| format!("{ARM} is `{value}`: expected ref, tr1 or tr1+tr2"))?;
-    Ok(Some(ExpertWeightsRequest { directory: PathBuf::from(directory), arm }))
+    let form = served_form(&settings.env().get(FORM).unwrap_or_default(), arm)?;
+    Ok(Some(ExpertWeightsRequest { directory: PathBuf::from(directory), arm, form }))
+}
+
+/// The bank's form for the operator's word; the trellis form keeps one stage's codes, so it serves `tr1` alone.
+fn served_form(value: &str, arm: ExpertArm) -> Result<ServedExpertForm, String> {
+    match value {
+        "" | "q8" => Ok(ServedExpertForm::Q8),
+        "trellis" if arm == ExpertArm::Trellis => Ok(ServedExpertForm::Trellis),
+        "trellis" => Err(format!("{FORM}=trellis serves the tr1 arm alone")),
+        _ => Err(format!("{FORM} is `{value}`: expected q8 or trellis")),
+    }
 }
 
 impl ExpertWeightsRequest {
@@ -70,15 +86,16 @@ impl ExpertWeightsRequest {
         let manifest = Manifest::read(&self.directory)?;
         let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
         manifest::verify(&self.directory, &used)?;
-        let report = artifact.attach_expert_weights(&tensors).map_err(|error| format!("{error:?}"))?;
+        let report = artifact.attach_expert_weights(&tensors, self.form).map_err(|error| format!("{error:?}"))?;
         eprintln!(
             "leleka-serve: routed experts from weight files ({:?}, manifest model `{}`): {} tensors built, {} copied \
-             from the GGUF, {:.2} GiB served as Q8_0 in anonymous memory, re-quantisation error {:.5}",
+             from the GGUF, {:.2} GiB served as {:?} in anonymous memory, re-quantisation error {:.5}",
             self.arm,
             manifest.model,
             report.replaced,
             report.copied,
             report.bytes as f64 / f64::from(1u32 << 30),
+            self.form,
             report.requantisation_error,
         );
         Ok(())
@@ -89,12 +106,16 @@ impl ExpertWeightsRequest {
     pub(crate) fn bank_bytes(&self, gguf_bank: u64, trunk_layers: u32) -> Result<u64, String> {
         let manifest = Manifest::read(&self.directory)?;
         let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
-        // A block of 256 weights is served as 8 Q8_0 blocks of 34 bytes.
+        // A block of 256 weights is served as 8 Q8_0 blocks of 34 bytes, or as its own codes and scale.
+        let block_bytes = match self.form {
+            ServedExpertForm::Q8 => 8 * 34,
+            ServedExpertForm::Trellis => TRELLIS_BLOCK_BYTES as u64,
+        };
         let built: u64 = used
             .iter()
             .take(tensors.len() * self.arm.stages().len())
             .step_by(self.arm.stages().len())
-            .map(|file| file.experts * file.rows * (file.cols / 256) * 8 * 34)
+            .map(|file| file.experts * file.rows * (file.cols / 256) * block_bytes)
             .sum();
         let slots = u64::from(trunk_layers) * 3;
         let copied = gguf_bank / slots.max(1) * slots.saturating_sub(tensors.len() as u64);

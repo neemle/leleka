@@ -64,6 +64,7 @@ fn tiny_tiles() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
             roles,
             resident_experts: None,
             expert_override: None,
+            expert_form: None,
         },
         [first, second],
     )

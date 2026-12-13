@@ -6,6 +6,7 @@ use super::{
     MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor, RoutedShape, descriptor,
     encoded_finite, index,
 };
+use leleka_model_format::qwen4exp::TRELLIS_EXPERT_KIND;
 
 /// The model metadata states the shape the model was bound under.
 pub(super) fn check_moe_metadata(
@@ -30,7 +31,7 @@ pub(super) fn validate_rows_finite(
     (row_bytes, raw_kind, columns): (usize, u32, usize),
     encoded_proven: bool,
 ) -> InputResult<()> {
-    if encoded_proven && matches!(raw_kind, 8 | 16 | 17 | 18 | 21 | 22 | 23 | 20 | 42 | 29) {
+    if encoded_proven && matches!(raw_kind, 8 | 16 | 17 | 18 | 21 | 22 | 23 | 20 | 42 | 29 | TRELLIS_EXPERT_KIND) {
         // the scale scan of the whole matrix at once (the prompt path admits every routed expert through here)
         return encoded_finite::validate_rows(raw_kind, bytes, (row_bytes, columns));
     }

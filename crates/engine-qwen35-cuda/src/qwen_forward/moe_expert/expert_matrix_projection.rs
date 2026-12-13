@@ -221,10 +221,17 @@ fn qwen4_dual_format_kind(format: leleka_cuda_driver::MmqFormat) -> (MoeMatrixKi
         F::Iq3SDown => (MoeMatrixKind::Iq3S, QWEN4.n, QWEN4.ff),
         F::Iq2SDown => (MoeMatrixKind::Iq2S, QWEN4.n, QWEN4.ff),
         F::Iq1MGateUp => (MoeMatrixKind::Iq1M, QWEN4.ff, QWEN4.n),
-        F::Q8GateUp => (MoeMatrixKind::Q8_0, QWEN4.ff, QWEN4.n),
-        F::Q8Down => (MoeMatrixKind::Q8_0, QWEN4.n, QWEN4.ff),
+        F::Q8GateUp | F::Q8Down | F::TrellisGateUp | F::TrellisDown => weight_file_format_kind(format),
         _ => unreachable!("a Flash-Next format is the arm of `dual_format_kind`"),
     }
+}
+/// `qwen4_dual_format_kind` of a format of expert weight files.
+fn weight_file_format_kind(format: leleka_cuda_driver::MmqFormat) -> (MoeMatrixKind, usize, usize) {
+    use leleka_cuda_driver::MmqFormat as F;
+    let q8 = matches!(format, F::Q8GateUp | F::Q8Down);
+    let kind = if q8 { MoeMatrixKind::Q8_0 } else { MoeMatrixKind::TrellisRows };
+    let down = matches!(format, F::Q8Down | F::TrellisDown);
+    if down { (kind, QWEN4.n, QWEN4.ff) } else { (kind, QWEN4.ff, QWEN4.n) }
 }
 /// The native routed format of a dual owner; `None` for a format with no native (non-grouped) kernel.
 pub(super) fn dual_routed_format(format: leleka_cuda_driver::MmqFormat) -> Option<RoutedFormat> {
@@ -237,6 +244,7 @@ pub(super) fn dual_routed_format(format: leleka_cuda_driver::MmqFormat) -> Optio
         F::Iq4NlGateUp | F::Iq4NlDown => RoutedFormat::IQ4_NL,
         F::Q2Down => RoutedFormat::Q2_0,
         F::Iq2XxsGateUp | F::Iq2XsGateUp | F::Iq1MGateUp | F::Q8GateUp | F::Q8Down => return None,
+        F::TrellisGateUp | F::TrellisDown => return None,
     })
 }
 /// The dimensions of the Qwen4-35B kernel set.

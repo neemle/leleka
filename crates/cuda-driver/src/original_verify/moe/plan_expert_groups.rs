@@ -3,10 +3,9 @@
 
 use super::super::down;
 use super::{
-    A, ArenaMap, COMBINE, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES, EXPERTS, Error,
-    ExpertBlob, ExpertTier, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs, OriginalVerifyExpertFormats,
-    OriginalVerifyGeometry, PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows, expert_scratch, f32s, lowbit_down,
-    plan_word, proj,
+    A, ArenaMap, COMBINE, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES, Error, ExpertBlob,
+    ExpertTier, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs, OriginalVerifyExpertFormats, OriginalVerifyGeometry,
+    PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows, expert_scratch, f32s, plan_word, proj, trellis_experts,
 };
 
 /// The row arena the planners read, as a trait object (one place names the dyn).
@@ -51,9 +50,9 @@ pub(crate) fn plan_expert_groups(
 /// The kernels of a layer's formats: the literal ones, or D1's sub-warp down projection (and, in the PCIe pass, the
 /// few block rows that the kernels striding over the groups take).
 fn group_kernels(knobs: &MoeKnobs, blob: &ExpertBlob, site: ExpertGroupSite) -> Result<GroupKernels> {
-    let gate_up = GU_ENTRIES.iter().find(|e| e.0 == blob.gu_type).ok_or(Error::UnsupportedQwenOperation)?.1;
+    let gate_up = trellis_experts::gate_up_entry(blob.gu_type).ok_or(Error::UnsupportedQwenOperation)?;
     let set = crate::arch_ptx::active_kernel_set();
-    let down_entry = lowbit_down::down_entry(set, blob.d_type).ok_or(Error::UnsupportedQwenOperation)?;
+    let down_entry = trellis_experts::down_entry(set, blob.d_type).ok_or(Error::UnsupportedQwenOperation)?;
     let sub16 = site.down_sub16.then(|| down::kernel_for(blob.d_type, blob.n_ff)).flatten();
     let strided_rows = (site.down_sub16 && site.tier == ExpertTier::Pcie).then_some(down::PCIE_GROUP_ROWS);
     Ok(GroupKernels {
@@ -203,7 +202,7 @@ impl GroupPlan {
             A::P(self.up),
         ];
         let grid = [(2 * self.n_ff).div_ceil(8) as u32, self.cap as u32, 1];
-        Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
+        Launch::new(trellis_experts::module_of(entry), entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
     }
 
     /// The down launch: the literal window kernel, or D1's group-strided sub-warp kernel over upstream's layout.
@@ -211,7 +210,7 @@ impl GroupPlan {
         match kernel {
             DownKernel::Literal(entry) => {
                 let grid = [self.n_embd.div_ceil(8) as u32, self.cap as u32, 1];
-                let module = lowbit_down::module_of(entry);
+                let module = trellis_experts::module_of(entry);
                 Launch::new(module, entry, LaunchExtent::new(grid, [256, 1, 1], 0), self.down_args(words))
             }
             DownKernel::Sub16(sub16) => {

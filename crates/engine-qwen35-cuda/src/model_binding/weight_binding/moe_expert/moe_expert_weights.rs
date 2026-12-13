@@ -5,6 +5,7 @@ use super::{
     BindingIdentity, E, InputResult, Matrix, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind,
     MoeMatrixRole, RoutedShape, TILE,
 };
+use leleka_model_format::qwen4exp::TRELLIS_EXPERT_KIND;
 
 impl MoeExpertWeights {
     pub(crate) fn matches(&self, binding: &BindingIdentity, layer: u32) -> bool {
@@ -58,8 +59,9 @@ pub(super) fn matrix_kind(raw: u32, routed: bool, down: bool) -> InputResult<Moe
 fn routed_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
     use MoeMatrixKind as K;
     match raw {
-        // Q8_0 experts: a bank built from expert weight files.
+        // Q8_0 and trellis experts: a bank built from expert weight files.
         8 => Some(K::Q8_0),
+        TRELLIS_EXPERT_KIND => Some(K::TrellisRows),
         18 => Some(K::Iq3Xxs),
         21 => Some(K::Iq3S),
         22 => Some(K::Iq2S),

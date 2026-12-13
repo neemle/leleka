@@ -18,6 +18,26 @@ fn scales_finite_matches_the_one_fp16_field_rule() {
     assert!(!scales_finite(0, &[0u8; 34]), "a kind no routed expert has");
 }
 
+#[test]
+fn trellis_rows_are_checked_at_the_scales_that_end_each_row() {
+    let kind = staged_check_kind(200, 2);
+    assert_eq!(staged_check_kind(21, 2), 21);
+    let row = 2 * 98;
+    let mut bytes = vec![0x11u8; row * 3];
+    assert!(scales_finite(kind, &bytes));
+    // code bytes may hold any pattern
+    bytes[row..row + 96].fill(0xff);
+    assert!(scales_finite(kind, &bytes));
+    for scale in [2 * 96, row + 2 * 96 + 2, 3 * row - 2] {
+        let saved = [bytes[scale], bytes[scale + 1]];
+        bytes[scale..scale + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
+        assert!(!scales_finite(kind, &bytes), "scale at {scale}");
+        bytes[scale..scale + 2].copy_from_slice(&saved);
+    }
+    assert!(!scales_finite(kind, &bytes[..row + 1]), "partial row");
+    assert!(!scales_finite(200, &bytes), "no row length");
+}
+
 /// `ring` zeroed page-aligned heap buffers: the allocations to free later and their addresses.
 fn zeroed_ring(ring: usize, buffer_bytes: usize) -> (Vec<(*mut u8, std::alloc::Layout)>, Vec<usize>) {
     let layout = std::alloc::Layout::from_size_align(buffer_bytes.next_multiple_of(4096), 4096).unwrap();

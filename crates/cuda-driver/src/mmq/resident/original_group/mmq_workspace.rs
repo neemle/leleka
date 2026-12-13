@@ -5,12 +5,13 @@ use super::{
     BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
     ROW_IDS, Result, X, XQ, bytes, combine, ffi,
 };
+use leleka_model_format::qwen4exp::ServedExpertForm;
 
 impl<'ctx> MmqWorkspace<'ctx> {
-    /// A group bank enabled after this call also multiplies Q8_0 routed experts (a bank built from expert weight
-    /// files). Without it the bank loads and charges exactly what a GGUF expert bank needs.
-    pub fn serve_q8_routed_experts(&mut self) {
-        self.q8_routed_experts = true;
+    /// A group bank enabled after this call also multiplies the routed experts of weight files, served in `form`.
+    /// Without it the bank loads and charges exactly what a GGUF expert bank needs.
+    pub fn serve_weight_file_experts(&mut self, form: ServedExpertForm) {
+        self.weight_file_experts = Some(form);
     }
 
     /// Explicit eager selected-factory admission; never silently replaces a bank.
@@ -23,7 +24,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         if e.original_functions.is_none() || e.original_fixups.is_none() {
             return Err(Error::UnsupportedProjection);
         }
-        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, false, self.q8_routed_experts)?;
+        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, false, self.weight_file_experts)?;
         self.original_group = Some(bank);
         Ok(())
     }
@@ -38,7 +39,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         if e.original_functions.is_none() || e.original_fixups.is_none() {
             return Err(Error::UnsupportedProjection);
         }
-        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, true, self.q8_routed_experts)?;
+        let bank = OriginalGroupBank::new(self.context, e.sms, capacity, true, self.weight_file_experts)?;
         self.original_group = Some(bank);
         Ok(())
     }

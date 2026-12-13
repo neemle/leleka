@@ -108,8 +108,17 @@ fn qwen4_format(down: bool, raw_kind: u32) -> Option<(MmqFormat, usize, usize)> 
         (true, 18) => Some((F::Iq3XxsDown, 256, 98)),
         (true, 21) => Some((F::Iq3SDown, 256, 110)),
         (true, 22) => Some((F::Iq2SDown, 256, 82)),
+        _ => weight_file_format(down, raw_kind),
+    }
+}
+/// The grouped prompt formats of expert weight files: Q8_0 (8) and the trellis rows (200).
+fn weight_file_format(down: bool, raw_kind: u32) -> Option<(MmqFormat, usize, usize)> {
+    use MmqFormat as F;
+    match (down, raw_kind) {
         (false, 8) => Some((F::Q8GateUp, 32, 34)),
         (true, 8) => Some((F::Q8Down, 32, 34)),
+        (false, 200) => Some((F::TrellisGateUp, 256, 98)),
+        (true, 200) => Some((F::TrellisDown, 256, 98)),
         _ => None,
     }
 }

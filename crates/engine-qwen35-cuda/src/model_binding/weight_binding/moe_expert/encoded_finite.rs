@@ -2,6 +2,7 @@
 //! Pinned scalar decoders live in quant-core for six of them; IQ2_XXS, IQ2_XS and IQ1_M have none, so their values
 //! are not decoded here, only the scale that every decoded value of a block is a bounded multiple of.
 use super::{E, InputResult};
+use leleka_model_format::qwen4exp::{TRELLIS_BLOCK_BYTES, TRELLIS_EXPERT_KIND};
 
 /// Bytes of one block of the formats whose rows are admitted by their scale.
 const BLOCK_BYTES: [(u32, usize); 10] =
@@ -22,6 +23,9 @@ pub(super) fn validate_rows(kind: u32, bytes: &[u8], (row_bytes, values): (usize
     if rows == 0 {
         return Ok(());
     }
+    if kind == TRELLIS_EXPERT_KIND {
+        return check_trellis_rows(bytes, (row_bytes, values));
+    }
     let block_bytes = checked_row_bytes(kind, row_bytes, values)?;
     if !row_bytes.is_multiple_of(block_bytes) {
         // blocks do not tile the rows: each row's tail is skipped, as the per-row scan does
@@ -29,6 +33,20 @@ pub(super) fn validate_rows(kind: u32, bytes: &[u8], (row_bytes, values): (usize
     }
     // whole rows of whole blocks: the blocks of all rows in order are the blocks of the rows in order
     check_half_scales(kind, &bytes[..rows * row_bytes], block_bytes)
+}
+
+/// A trellis row ends with the FP16 scales of its blocks; the code bytes before them may hold any pattern.
+fn check_trellis_rows(bytes: &[u8], (row_bytes, values): (usize, usize)) -> InputResult<()> {
+    if row_bytes != super::super::decode::row_bytes(TRELLIS_EXPERT_KIND, values)? {
+        return Err(E::Geometry);
+    }
+    let scale_bytes = 2 * (row_bytes / TRELLIS_BLOCK_BYTES);
+    let scales = bytes.chunks_exact(row_bytes).map(|row| &row[row_bytes - scale_bytes..]);
+    let mut scales = scales.flat_map(|row| row.as_chunks::<2>().0);
+    if scales.any(|scale| u16::from_le_bytes(*scale) & 0x7c00 == 0x7c00) {
+        return Err(E::NonFinite);
+    }
+    Ok(())
 }
 
 /// The block bytes of `kind`, once its rows of `values` values are `row_bytes` long.
@@ -245,6 +263,22 @@ mod tests {
             }
         }
         assert_eq!(validate_rows(99, &[0; 64], (32, 256)), per_row(99, &[0; 64], (32, 256)));
+    }
+
+    #[test]
+    fn trellis_rows_are_admitted_by_the_scales_that_end_each_row() {
+        // the Down rows of Qwen4: 512 values, two blocks
+        let shape = (2 * 98, 512);
+        let mut matrix = vec![0x11u8; 3 * shape.0];
+        assert_eq!(validate_rows(200, &matrix, shape), Ok(()));
+        matrix[shape.0..shape.0 + 192].fill(0xff);
+        assert_eq!(validate_rows(200, &matrix, shape), Ok(()), "code bytes may hold any pattern");
+        for scale in [192, shape.0 + 194, 3 * shape.0 - 2] {
+            let mut bad = matrix.clone();
+            bad[scale..scale + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
+            assert_eq!(validate_rows(200, &bad, shape), Err(E::NonFinite), "scale at {scale}");
+        }
+        assert_eq!(validate_rows(200, &matrix, (195, 512)), Err(E::Geometry));
     }
 
     #[test]

@@ -2,19 +2,25 @@
 //!
 //! One file holds one expert tensor of one layer: the experts in index order, each as a code plane followed by a scale
 //! plane, the weights in blocks of 256 along a row (row-major block order), one f16 scale per block. The stages of a
-//! tensor are summed (a base and an optional correction), and the result is stored as GGML Q8_0 (one f16 scale and 32
-//! int8 per block of 32), which carries int8 with a scale per 256 without loss. All expert tensors of the trunk end up
-//! in one anonymous memory file that takes the place of shard 0 for every expert read.
+//! tensor are summed (a base and an optional correction), and the result is stored in the form asked for
+//! (`ServedExpertForm`): GGML Q8_0 (one f16 scale and 32 int8 per block of 32), which carries int8 with a scale per 256
+//! without loss, or the trellis codes themselves, row by row (`trellis_rows`), which the kernels decode as they
+//! multiply. All expert tensors of the trunk end up in one anonymous memory file that takes the place of shard 0 for
+//! every expert read.
 
 mod expert_image;
 mod q8_expert;
 mod trellis_block;
+mod trellis_rows;
 
 #[cfg(test)]
 mod tests;
 
 use super::{BindingError, LayerRole, Qwen4ExpArtifact, TensorRole, VerifiedGgufFile, compiled_shapes};
 use std::path::PathBuf;
+
+pub use trellis_block::{decode as decode_trellis_block, gaussian_levels as trellis_levels};
+pub use trellis_rows::{TRELLIS_BLOCK_BYTES, trellis_rows};
 
 /// How the weights of one stage file are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,27 +62,52 @@ pub struct ExpertWeightsReport {
     pub requantisation_error: f64,
 }
 
-/// Re-exported GGUF tensor type of the served form.
-pub const SERVED_EXPERT_KIND: u32 = 8;
+/// Tensor type, private to this engine, of an expert matrix in trellis rows (`trellis_rows`): 256 weights a block,
+/// `TRELLIS_BLOCK_BYTES` bytes. No GGUF type has this number.
+pub const TRELLIS_EXPERT_KIND: u32 = 200;
+
+/// The form the routed experts of weight files are served in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServedExpertForm {
+    /// GGML Q8_0, from any stage files, summed.
+    Q8,
+    /// The trellis codes themselves; every tensor has exactly one trellis stage.
+    Trellis,
+}
+
+impl ServedExpertForm {
+    /// The tensor type of an expert matrix in this form.
+    pub const fn kind(self) -> u32 {
+        match self {
+            Self::Q8 => 8,
+            Self::Trellis => TRELLIS_EXPERT_KIND,
+        }
+    }
+}
 
 impl Qwen4ExpArtifact {
-    /// Builds the expert bank from `files` and serves every routed expert from it from now on. Must run before the
-    /// expert bank is loaded or any expert descriptor is handed out.
-    pub fn attach_expert_weights(&mut self, files: &[ExpertTensorFiles]) -> Result<ExpertWeightsReport, BindingError> {
+    /// Builds the expert bank from `files` in `form` and serves every routed expert from it from now on. Must run
+    /// before the expert bank is loaded or any expert descriptor is handed out.
+    pub fn attach_expert_weights(
+        &mut self,
+        files: &[ExpertTensorFiles],
+        form: ServedExpertForm,
+    ) -> Result<ExpertWeightsReport, BindingError> {
         if self.expert_override.is_some() || self.resident_experts.is_some() {
             return Err(BindingError::Role("expert_weights_already_bound"));
         }
-        let (image, report, entries) = expert_image::build(self, files)?;
+        let (image, report, entries) = expert_image::build(self, files, form)?;
         for (role, tensor) in entries {
             self.roles.insert(role, tensor);
         }
         self.expert_override = Some(image);
+        self.expert_form = Some(form);
         Ok(report)
     }
 
-    /// Whether the routed experts are served from weight files (as Q8_0) instead of shard 0.
-    pub fn serves_expert_weight_files(&self) -> bool {
-        self.expert_override.is_some()
+    /// The form the routed experts are served in when they come from weight files instead of shard 0.
+    pub fn served_expert_form(&self) -> Option<ServedExpertForm> {
+        self.expert_form
     }
 
     /// The roles of the routed expert tensors, layer by layer.

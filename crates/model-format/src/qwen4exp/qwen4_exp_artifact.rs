@@ -36,6 +36,7 @@ impl Qwen4ExpArtifact {
             roles: validated.roles,
             resident_experts: None,
             expert_override: None,
+            expert_form: None,
         })
     }
 

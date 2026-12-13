@@ -2,6 +2,7 @@
 //! entry symbols per format and tile, format geometry, and the (adaptive) Layout of a projection for a token count.
 
 use super::{CStr, Error, Layout, MmqFormat, MmqProfile, Result, Tile};
+use leleka_model_format::qwen4exp::{ServedExpertForm, TRELLIS_BLOCK_BYTES};
 
 /// Original `mul_mat_q` entry symbols by `MmqFormat::index()` row and `Tile::index()` column.
 const MMQ_ENTRIES: [[&CStr; 7]; 6] = [
@@ -176,8 +177,22 @@ impl MmqFormat {
     pub(crate) fn is_down(self) -> bool {
         matches!(
             self,
-            Self::Iq4NlDown | Self::Q2Down | Self::Iq3XxsDown | Self::Iq3SDown | Self::Iq2SDown | Self::Q8Down
+            Self::Iq4NlDown
+                | Self::Q2Down
+                | Self::Iq3XxsDown
+                | Self::Iq3SDown
+                | Self::Iq2SDown
+                | Self::Q8Down
+                | Self::TrellisDown
         )
+    }
+    /// The form of weight-file experts this format multiplies; `None` for a format of the GGUF files.
+    pub(crate) fn weight_file_form(self) -> Option<ServedExpertForm> {
+        match self {
+            Self::Q8GateUp | Self::Q8Down => Some(ServedExpertForm::Q8),
+            Self::TrellisGateUp | Self::TrellisDown => Some(ServedExpertForm::Trellis),
+            _ => None,
+        }
     }
     /// The formats whose kernels and layout exist only for the Qwen4-35B kernel set.
     pub(crate) fn qwen4_only(self) -> bool {
@@ -191,6 +206,8 @@ impl MmqFormat {
                 | Self::Iq1MGateUp
                 | Self::Q8GateUp
                 | Self::Q8Down
+                | Self::TrellisGateUp
+                | Self::TrellisDown
         )
     }
     /// Words of shared memory per row of the weight tile: the Q3_K layout of the IQ2_XS / IQ2_S kernels, else Q8_0.
@@ -209,8 +226,13 @@ impl MmqFormat {
             Self::Iq2XxsGateUp => (256, 66, 48384),
             Self::Iq1MGateUp => (256, 56, 48384),
             Self::Iq2XsGateUp => (256, 74, 52480),
-            Self::Q8GateUp | Self::Q8Down => (32, 34, 48384),
+            Self::Q8GateUp | Self::Q8Down | Self::TrellisGateUp | Self::TrellisDown => self.weight_file_block(),
         }
+    }
+    /// `block` of a format of expert weight files. The trellis rows use the IQ3_S tile (their kernels are its
+    /// templates with the tile load replaced).
+    fn weight_file_block(self) -> (u32, usize, u32) {
+        if matches!(self, Self::Q8GateUp | Self::Q8Down) { (32, 34, 48384) } else { (256, TRELLIS_BLOCK_BYTES, 48384) }
     }
     /// (rows, columns, qk, block bytes, shared bytes) of the format's matrix, in the geometry of the active kernel set.
     fn geometry(self) -> (u32, u32, u32, usize, u32) {

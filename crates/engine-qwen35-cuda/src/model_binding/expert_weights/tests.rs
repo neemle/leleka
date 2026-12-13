@@ -1,10 +1,20 @@
 //! Which files an arm takes from a manifest, and how large the bank they make is.
 
-use super::{ExpertArm, ExpertWeightsRequest, ManifestFile};
+use super::{ExpertArm, ExpertWeightsRequest, ManifestFile, served_form};
+use leleka_model_format::qwen4exp::ServedExpertForm;
 use std::path::PathBuf;
 
 fn request(arm: ExpertArm) -> ExpertWeightsRequest {
-    ExpertWeightsRequest { directory: PathBuf::from("weights"), arm }
+    ExpertWeightsRequest { directory: PathBuf::from("weights"), arm, form: ServedExpertForm::Q8 }
+}
+
+#[test]
+fn the_trellis_form_is_asked_for_by_name_and_serves_tr1_alone() {
+    assert_eq!(served_form("", ExpertArm::CorrectedTrellis), Ok(ServedExpertForm::Q8));
+    assert_eq!(served_form("trellis", ExpertArm::Trellis), Ok(ServedExpertForm::Trellis));
+    assert!(served_form("trellis", ExpertArm::CorrectedTrellis).is_err());
+    assert!(served_form("trellis", ExpertArm::Reference).is_err());
+    assert!(served_form("codes", ExpertArm::Trellis).is_err());
 }
 
 fn file(name: &str, rows: u64, cols: u64) -> ManifestFile {

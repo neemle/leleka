@@ -9,7 +9,7 @@ const STATE_MASK: u32 = 0xfff;
 const GOLDEN: u32 = 0x9e37_79b1;
 
 /// 256 int8 values at the mid-quantiles of a Gaussian, ascending; the outermost is 127.
-pub(super) fn gaussian_levels() -> [i8; 256] {
+pub fn gaussian_levels() -> [i8; 256] {
     const STEP: f64 = 1e-5;
     let density = |x: f64| (-0.5 * x * x).exp() / (2.0 * std::f64::consts::PI).sqrt();
     let (mut x, mut mass) = (0.0f64, 0.0f64);
@@ -32,7 +32,7 @@ pub(super) fn gaussian_levels() -> [i8; 256] {
 }
 
 /// The int8 values of one block of `CODE_BYTES` code bytes.
-pub(super) fn decode(code: &[u8], levels: &[i8; 256], out: &mut [i8; BLOCK_WEIGHTS]) {
+pub fn decode(code: &[u8], levels: &[i8; 256], out: &mut [i8; BLOCK_WEIGHTS]) {
     let code: &[u8; CODE_BYTES] = code.try_into().expect("a block of code bytes");
     for (t, value) in out.iter_mut().enumerate() {
         let first = t * SYMBOL_BITS;

@@ -2,7 +2,7 @@
 //! from the weight files (and, where none are given, copied from shard 0) by all cores, one expert at a time.
 
 use super::q8_expert::{self, Residual};
-use super::{ExpertStageCodec, ExpertTensorFiles, ExpertWeightsReport, SERVED_EXPERT_KIND, trellis_block};
+use super::{ExpertStageCodec, ExpertTensorFiles, ExpertWeightsReport, ServedExpertForm, trellis_block, trellis_rows};
 use crate::qwen4exp::{BindingError, Qwen4ExpArtifact, ResolvedTensor, TensorRole, VerifiedGgufFile};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -28,8 +28,10 @@ struct Slot {
 enum Source {
     /// The bytes of shard 0 from this absolute offset.
     Shard(u64),
-    /// The stage files, summed; `blocks` blocks of 256 weights per expert.
+    /// The stage files, summed to Q8_0; `blocks` blocks of 256 weights per expert.
     Stages { files: Vec<(ExpertStageCodec, File)>, blocks: usize },
+    /// One trellis stage file, served as its own codes in rows of `blocks_per_row` blocks.
+    Rows { file: File, blocks: usize, blocks_per_row: usize },
 }
 
 /// Kind, bytes of one expert as served and source of one tensor.
@@ -50,8 +52,9 @@ fn refuse(what: impl Into<String>) -> BindingError {
 pub(super) fn build(
     artifact: &Qwen4ExpArtifact,
     files: &[ExpertTensorFiles],
+    form: ServedExpertForm,
 ) -> Result<(VerifiedGgufFile, ExpertWeightsReport, Entries), BindingError> {
-    let slots = plan(artifact, files)?;
+    let slots = plan(artifact, files, form)?;
     let header = header(&slots);
     let data_start = header.len() as u64;
     let total = slots.last().map_or(data_start, |last| data_start + align(last.offset + last.bytes()));
@@ -81,7 +84,7 @@ fn entries(slots: &[Slot], data_start: u64, file_size: u64) -> Entries {
 }
 
 fn report(slots: &[Slot], residual: Residual) -> ExpertWeightsReport {
-    let replaced = slots.iter().filter(|slot| matches!(slot.source, Source::Stages { .. })).count();
+    let replaced = slots.iter().filter(|slot| !matches!(slot.source, Source::Shard(_))).count();
     ExpertWeightsReport {
         replaced,
         copied: slots.len() - replaced,
@@ -112,12 +115,16 @@ fn resolved(slot: &Slot, number: usize, data_start: u64, file_size: u64) -> Reso
 }
 
 /// Every routed-expert tensor of the trunk, with its source.
-fn plan(artifact: &Qwen4ExpArtifact, files: &[ExpertTensorFiles]) -> Result<Vec<Slot>, BindingError> {
+fn plan(
+    artifact: &Qwen4ExpArtifact,
+    files: &[ExpertTensorFiles],
+    form: ServedExpertForm,
+) -> Result<Vec<Slot>, BindingError> {
     let roles = artifact.routed_expert_roles()?;
     let mut used = 0usize;
     let mut slots = Vec::with_capacity(roles.len());
     for layer_roles in roles.as_chunks::<3>().0 {
-        used += plan_layer(artifact, files, layer_roles, &mut slots)?;
+        used += plan_layer(artifact, (files, form), layer_roles, &mut slots)?;
     }
     if used != files.len() || used == 0 {
         return Err(refuse("expert weight files name a tensor the model has no routed bank for, or none at all"));
@@ -128,7 +135,7 @@ fn plan(artifact: &Qwen4ExpArtifact, files: &[ExpertTensorFiles]) -> Result<Vec<
 /// Appends the tensors of one layer and returns how many come from weight files: all of them or none.
 fn plan_layer(
     artifact: &Qwen4ExpArtifact,
-    files: &[ExpertTensorFiles],
+    (files, form): (&[ExpertTensorFiles], ServedExpertForm),
     roles: &[TensorRole],
     slots: &mut Vec<Slot>,
 ) -> Result<usize, BindingError> {
@@ -137,7 +144,7 @@ fn plan_layer(
         let given = find(files, role)?;
         replaced += usize::from(given.is_some());
         let offset = slots.last().map_or(0, |last| align(last.offset + last.bytes()));
-        slots.push(slot(artifact.tensor(role)?, role, given, offset)?);
+        slots.push(slot(artifact.tensor(role)?, (role, offset), given.map(|files| (files, form)))?);
     }
     if replaced != 0 && replaced != roles.len() {
         return Err(refuse("expert weight files must cover gate, up and down of a layer together"));
@@ -156,9 +163,8 @@ fn find(files: &[ExpertTensorFiles], role: TensorRole) -> Result<Option<&ExpertT
 
 fn slot(
     tensor: &ResolvedTensor,
-    role: TensorRole,
-    given: Option<&ExpertTensorFiles>,
-    offset: u64,
+    (role, offset): (TensorRole, u64),
+    given: Option<(&ExpertTensorFiles, ServedExpertForm)>,
 ) -> Result<Slot, BindingError> {
     let &[columns, rows, experts] = tensor.dimensions.as_slice() else {
         return Err(BindingError::Geometry("expert_weights_dimensions"));
@@ -166,7 +172,7 @@ fn slot(
     let experts = usize::try_from(experts).map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
     let (kind, expert_bytes, source) = match given {
         None => shard_origin(tensor, experts)?,
-        Some(given) => stage_origin(tensor, given, (rows, columns), experts)?,
+        Some((given, form)) => stage_origin(tensor, given, (rows, columns), (experts, form))?,
     };
     let (name, dimensions) = (tensor.name.clone(), tensor.dimensions.clone());
     Ok(Slot { role, name, kind, dimensions, experts, expert_bytes, offset, source })
@@ -181,7 +187,7 @@ fn stage_origin(
     tensor: &ResolvedTensor,
     given: &ExpertTensorFiles,
     (rows, columns): (u64, u64),
-    experts: usize,
+    (experts, form): (usize, ServedExpertForm),
 ) -> Result<Origin, BindingError> {
     if columns % q8_expert::BLOCK_WEIGHTS as u64 != 0 || given.stages.is_empty() {
         return Err(BindingError::Geometry("expert_weights_block"));
@@ -192,13 +198,39 @@ fn stage_origin(
             tensor.name, given.rows, given.columns
         )));
     }
-    let blocks = usize::try_from(rows * (columns / q8_expert::BLOCK_WEIGHTS as u64))
-        .map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
+    let blocks_per_row = columns / q8_expert::BLOCK_WEIGHTS as u64;
+    let blocks =
+        usize::try_from(rows * blocks_per_row).map_err(|_| BindingError::Geometry("expert_weights_dimensions"))?;
+    let (expert_bytes, source) = match form {
+        ServedExpertForm::Q8 => summed_origin(given, experts, blocks)?,
+        ServedExpertForm::Trellis => rows_origin(given, experts, (blocks, blocks_per_row as usize))?,
+    };
+    Ok((form.kind(), expert_bytes, source))
+}
+
+fn summed_origin(given: &ExpertTensorFiles, experts: usize, blocks: usize) -> Result<(usize, Source), BindingError> {
     let mut files = Vec::with_capacity(given.stages.len());
     for stage in &given.stages {
         files.push((stage.codec, open_stage(stage, experts, blocks)?));
     }
-    Ok((SERVED_EXPERT_KIND, q8_expert::served_bytes(blocks), Source::Stages { files, blocks }))
+    Ok((q8_expert::served_bytes(blocks), Source::Stages { files, blocks }))
+}
+
+/// Trellis rows keep the codes as they are, so there is no sum: one trellis stage, and rows of an even number of
+/// blocks, which keeps every row a multiple of four bytes for the kernels.
+fn rows_origin(
+    given: &ExpertTensorFiles,
+    experts: usize,
+    (blocks, blocks_per_row): (usize, usize),
+) -> Result<(usize, Source), BindingError> {
+    let [stage] = given.stages.as_slice() else {
+        return Err(refuse("the trellis form serves one stage a tensor"));
+    };
+    if stage.codec != ExpertStageCodec::Trellis || !blocks_per_row.is_multiple_of(2) {
+        return Err(refuse("the trellis form needs a trellis stage and an even number of blocks a row"));
+    }
+    let file = open_stage(stage, experts, blocks)?;
+    Ok((blocks * super::TRELLIS_BLOCK_BYTES, Source::Rows { file, blocks, blocks_per_row }))
 }
 
 /// A stage file holds exactly the experts of its tensor.
@@ -250,6 +282,11 @@ impl Fill<'_> {
             Source::Stages { files, blocks } => {
                 let stages = read_stages(files, *blocks, expert)?;
                 q8_expert::convert(&stages, *blocks, &self.levels, &mut out, residual);
+            }
+            Source::Rows { file, blocks, blocks_per_row } => {
+                let mut stage = vec![0u8; ExpertStageCodec::Trellis.expert_bytes(*blocks)];
+                read_at(file, &mut stage, (expert * out.len()) as u64)?;
+                trellis_rows(&stage, *blocks_per_row, &mut out);
             }
         }
         write_at(self.image, &out, self.data_start + slot.offset + inside)
