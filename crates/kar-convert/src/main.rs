@@ -5,6 +5,7 @@
 //!   convert <shard> <out dir> <arms: ref,tr1,tr2> [<layers: 19,20>]
 //!   manifest <out dir> <model id> <revision> <code version>
 //!   check-gguf <IQ3_S GGUF of the same model> <dir with ref files> <layer>
+//!   lossless <ref file> <rows> <cols>
 
 mod check_gguf;
 mod convert;
@@ -29,7 +30,7 @@ use crate::gpu::trellis_encoder::TrellisEncoder;
 
 const USAGE: &str = "usage: plan <index> <tree> [<layers>] | validate <shard> <blocks> | \
                      convert <shard> <out> <arms> [<layers>] | manifest <out> <model> <revision> <code version> | \
-                     check-gguf <gguf> <dir> <layer>";
+                     check-gguf <gguf> <dir> <layer> | lossless <ref file> <rows> <cols>";
 
 fn arms(list: &str) -> Result<Vec<Arm>, String> {
     list.split(',').map(|s| Arm::from_suffix(s).ok_or(format!("unknown arm {s}"))).collect()
@@ -76,22 +77,30 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["plan", index, listing] => plan(index, listing, ""),
         ["plan", index, listing, layers] => plan(index, listing, layers),
         ["validate", shard, blocks] => validate_shard(shard, blocks),
-        ["check-gguf", gguf, dir, layer] => {
-            let layer = layer.parse().map_err(|_| "the layer must be a number")?;
-            check_gguf::run(Path::new(gguf), Path::new(dir), layer)
-        }
+        ["check-gguf", gguf, dir, layer] => check_order(gguf, dir, layer),
+        ["lossless", file, rows, cols] => check_lossless(file, rows, cols),
         ["convert", shard, out, arm_list] => convert_shard(shard, out, arm_list, ""),
         ["convert", shard, out, arm_list, layers] => convert_shard(shard, out, arm_list, layers),
-        ["manifest", out, model, revision, code_version] => {
-            let origin = manifest::Origin {
-                model: (*model).to_string(),
-                revision: (*revision).to_string(),
-                code_version: (*code_version).to_string(),
-            };
-            manifest::write(&output::OutDir::open(Path::new(out))?, &origin)
-        }
+        ["manifest", out, model, revision, code_version] => write_manifest(out, [model, revision, code_version]),
         _ => Err(USAGE.into()),
     }
+}
+
+fn check_order(gguf: &str, dir: &str, layer: &str) -> Result<(), String> {
+    let layer = layer.parse().map_err(|_| "the layer must be a number")?;
+    check_gguf::run(Path::new(gguf), Path::new(dir), layer)
+}
+
+fn check_lossless(file: &str, rows: &str, cols: &str) -> Result<(), String> {
+    let number = |s: &str| s.parse::<usize>().map_err(|_| format!("{s} is not a number"));
+    println!("{}", lossless::check(Path::new(file), number(rows)?, number(cols)?)?);
+    Ok(())
+}
+
+fn write_manifest(out: &str, origin: [&str; 3]) -> Result<(), String> {
+    let [model, revision, code_version] = origin.map(str::to_string);
+    let origin = manifest::Origin { model, revision, code_version };
+    manifest::write(&output::OutDir::open(Path::new(out))?, &origin)
 }
 
 fn main() -> ExitCode {

@@ -13,22 +13,36 @@ use leleka_quant_core::iq3_s;
 
 use crate::errors::{squared_distance, squared_norm};
 
-fn gguf_weights(path: &Path, name: &str) -> Result<(ExpertShape, Vec<f32>), String> {
-    let io = |error: std::io::Error| format!("{}: {error}", path.display());
-    let mut file = File::open(path).map_err(io)?;
-    let size = file.metadata().map_err(io)?.len();
-    let header = Gguf::read(BufReader::new(&file), size).map_err(|error| format!("{}: {error:?}", path.display()))?;
+/// An expert tensor of a GGUF: where its IQ3_S blocks lie and how they divide into experts.
+struct Stored {
+    offset: u64,
+    bytes: usize,
+    experts: usize,
+    shape: ExpertShape,
+}
+
+fn locate(file: &File, name: &str) -> Result<Stored, String> {
+    let size = file.metadata().map_err(|error| error.to_string())?.len();
+    let header = Gguf::read(BufReader::new(file), size).map_err(|error| format!("GGUF header: {error:?}"))?;
     let info = header.tensor(name).ok_or_else(|| format!("no tensor {name}"))?;
     if info.tensor_type != TensorType::Iq3S || info.dims.len() != 3 {
         return Err(format!("{name} is not a 3-D IQ3_S tensor"));
     }
     let shape = ExpertShape::new(info.dims[1] as usize, info.dims[0] as usize)?;
-    let mut blocks = vec![0u8; info.bytes as usize];
-    file.seek(SeekFrom::Start(header.absolute_offset(info))).map_err(io)?;
+    let offset = header.absolute_offset(info);
+    Ok(Stored { offset, bytes: info.bytes as usize, experts: info.dims[2] as usize, shape })
+}
+
+fn gguf_weights(path: &Path, name: &str) -> Result<(ExpertShape, Vec<f32>), String> {
+    let io = |error: std::io::Error| format!("{}: {error}", path.display());
+    let mut file = File::open(path).map_err(io)?;
+    let stored = locate(&file, name)?;
+    let mut blocks = vec![0u8; stored.bytes];
+    file.seek(SeekFrom::Start(stored.offset)).map_err(io)?;
     file.read_exact(&mut blocks).map_err(io)?;
-    let mut weights = vec![0.0f32; shape.weights() * info.dims[2] as usize];
+    let mut weights = vec![0.0f32; stored.shape.weights() * stored.experts];
     iq3_s::decode_into(&blocks, &mut weights)?;
-    Ok((shape, weights))
+    Ok((stored.shape, weights))
 }
 
 /// The weights of a reference file of experts of `shape`.

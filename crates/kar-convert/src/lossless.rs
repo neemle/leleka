@@ -1,9 +1,11 @@
 //! The lossless arm, measured: every expert's reference code plane coded on its own (static rANS), decoded again, and
 //! the file rebuilt from the decoded planes compared with the reference file by SHA-256. The scales stay as they are.
 
-use std::time::Instant;
+use std::path::Path;
 
+use leleka_kar_codec::expert_file::{Arm, ExpertShape};
 use leleka_kar_codec::rans;
+use leleka_obs::time::{Clock as _, SystemClock};
 use serde_json::{Value, json};
 
 use crate::output::sha256_hex;
@@ -27,20 +29,36 @@ struct Timed {
 }
 
 fn code_and_decode(planes: &[&[u8]]) -> Result<(Timed, Vec<Vec<u8>>), String> {
-    let start = Instant::now();
+    let start = SystemClock.now();
     let packed = parallel::map(planes.len(), |e| rans::compress(planes[e]));
     let encode_seconds = start.elapsed().as_secs_f64();
-    let start = Instant::now();
+    let start = SystemClock.now();
     let decoded = parallel::map(planes.len(), |e| rans::decompress(&packed[e]));
     let decode_seconds = start.elapsed().as_secs_f64();
     let decoded: Vec<Vec<u8>> = decoded.into_iter().collect::<Result<_, _>>()?;
-    let start = Instant::now();
+    let start = SystemClock.now();
     let mut bytes = 0usize;
     for packed in packed.iter().take(SINGLE_CORE_EXPERTS) {
         bytes += rans::decompress(packed)?.len();
     }
     let one_core_bytes_per_second = bytes as f64 / start.elapsed().as_secs_f64();
     Ok((Timed { packed, encode_seconds, decode_seconds, one_core_bytes_per_second }, decoded))
+}
+
+/// The same proof for a reference file on disk, of experts of `rows` x `cols`: codes it, decodes it and reports the
+/// bytes and the SHA-256 of the file and of the decoded bytes.
+pub fn check(path: &Path, rows: usize, cols: usize) -> Result<Value, String> {
+    let shape = ExpertShape::new(rows, cols)?;
+    let file = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let layout =
+        Layout { expert_bytes: shape.stored_bytes(Arm::Reference), code_plane: shape.code_plane_bytes(Arm::Reference) };
+    if file.is_empty() || file.len() % layout.expert_bytes != 0 {
+        return Err(format!("{}: not whole experts of {rows} x {cols}", path.display()));
+    }
+    let sha256 = sha256_hex(&file);
+    let mut result = measure(&file, &sha256, layout)?;
+    result["file_sha256"] = json!(sha256);
+    Ok(result)
 }
 
 /// Codes `file` (a whole reference file, with SHA-256 `sha256`) and proves that decoding gives it back.

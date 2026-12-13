@@ -1589,6 +1589,7 @@ version = "0.1.0"
 dependencies = [
  "leleka-gguf",
  "leleka-kar-codec",
+ "leleka-obs",
  "leleka-offline-tools",
  "leleka-quant-core",
  "serde_json",

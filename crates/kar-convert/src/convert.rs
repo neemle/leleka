@@ -1,10 +1,9 @@
 //! One matrix family of one layer into its arm files: the reference, the trellis code of the weights, and the trellis
 //! code of what the reference minus the first trellis stage leaves.
 
-use std::time::Instant;
-
 use leleka_kar_codec::expert_file::{Arm, file_name};
 use leleka_kar_codec::trellis::value_table::state_values;
+use leleka_obs::time::{Clock as _, SystemClock};
 use serde_json::{Value, json};
 
 use crate::errors::{squared_distance, squared_norm};
@@ -58,7 +57,7 @@ impl Converter<'_> {
 
     fn matrices(&self, m: &Matrices) -> Result<(), String> {
         let table = state_values();
-        let start = Instant::now();
+        let start = SystemClock.now();
         let planes = Planes::reference(&m.weights);
         let reference = planes.values(&table);
         let encoded = Encoded { planes: &planes, values: &reference, seconds: start.elapsed().as_secs_f64() };
@@ -81,7 +80,7 @@ impl Converter<'_> {
     }
 
     fn stage(&self, table: &[i8], arm: Arm, weights: &[f32]) -> Result<Stage, String> {
-        let start = Instant::now();
+        let start = SystemClock.now();
         let planes = Planes::trellis(&self.encoder, arm, weights)?;
         let seconds = start.elapsed().as_secs_f64();
         let values = planes.values(table);

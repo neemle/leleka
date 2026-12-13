@@ -1,10 +1,9 @@
 //! The GPU encoder against the CPU encoder on blocks spread over a shard's first routed tensor: the two must write
 //! the same bytes, for the weights and for the residual the correction encodes.
 
-use std::time::Instant;
-
 use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS};
 use leleka_kar_codec::trellis::{BLOCK_CODE_BYTES, encoder::BlockEncoder, value_table::state_values};
+use leleka_obs::time::{Clock as _, SystemClock};
 
 use crate::errors::{squared_distance, squared_norm};
 use crate::expert_source::{Matrices, Shard};
@@ -36,10 +35,10 @@ fn gpu_records(encoder: &TrellisEncoder<'_>, weights: &[f32]) -> Result<Vec<u8>,
 
 /// Returns the number of blocks whose bytes differ.
 fn compare(encoder: &TrellisEncoder<'_>, what: &str, weights: &[f32]) -> Result<usize, String> {
-    let start = Instant::now();
+    let start = SystemClock.now();
     let gpu = gpu_records(encoder, weights)?;
     let gpu_seconds = start.elapsed().as_secs_f64();
-    let start = Instant::now();
+    let start = SystemClock.now();
     let cpu = cpu_records(weights);
     let cpu_seconds = start.elapsed().as_secs_f64();
     let differing = gpu.as_chunks::<RECORD>().0.iter().zip(cpu.as_chunks::<RECORD>().0).filter(|(a, b)| a != b).count();
