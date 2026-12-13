@@ -157,8 +157,12 @@ impl InputStage {
         // The 16 rows depend only on the token and its predecessors: start the
         // SSD reads now so they overlap the embedding read.
         let pending = binding.ple_issue(&rows).map_err(InputError::Binding)?;
+        let embedding_span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputEmbedding, None);
         let embedding = binding.embedding_row(token.get()).map_err(InputError::Binding)?;
+        drop(embedding_span);
+        let ple_span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputPle, None);
         let ple = gather_ple(binding, &rows, pending)?;
+        drop(ple_span);
         let streams = ResidualStreams::broadcast(&embedding, binding.dims().n).map_err(InputError::Validation)?;
         Ok(InputReady {
             binding: binding.identity(),
