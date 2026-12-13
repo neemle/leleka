@@ -23,7 +23,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         resume: usize,
         cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        let seeding = self.begin_prefill()?;
+        let seeding = self.begin_prefill(cold_start(request.prompt.len(), resume))?;
         let p = profile::span("prefill.read");
         let read = self.prefill_actions(request, resume, cancel);
         drop(p);
@@ -52,8 +52,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             && self.expert_cache.is_some()
     }
     /// The start of a request's prompt phase: swaps in flight land first, and the MoE stage starts counting routes
-    /// when the prompt seeds the placement. Returns whether it does.
-    fn begin_prefill(&mut self) -> std::result::Result<bool, SpecError> {
+    /// when the prompt seeds the placement (only at a `cold_start`). Returns whether it does.
+    fn begin_prefill(&mut self, cold: bool) -> std::result::Result<bool, SpecError> {
         self.tier.residency.begin_request();
         self.state.seed_report = None;
         if let Some(cache) = self.expert_cache.as_mut() {
@@ -63,7 +63,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 .map_err(|e| SpecError::Forward(super::super::super::original_serve_verifier::driver_error(&e)))?;
         }
         // LELEKA_ORIGINAL_SERVE_SEED: the MoE stage adds its host-known route counts per (layer, expert)
-        let seeding = self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
+        let seeding = cold && self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
         if seeding {
             let entries = self.binding.routed_shape().table_len();
             self.moe.capture_prompt_routing(Some(entries), self.config.expert_tier.seed_decay);
@@ -285,6 +285,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 }
 
+/// Whether the request starts cold: its prompt phase reads at least as many tokens as it reuses. Only such a prompt's
+/// routing seeds the placement. After a short append the routing of the few new tokens says less about the session than
+/// the placement the adaptation has learned, and moving experts for it costs the request time.
+fn cold_start(prompt_tokens: usize, resume: usize) -> bool {
+    prompt_tokens.saturating_sub(resume) >= resume
+}
+
 fn trace_action(action: &crate::backend::original_prompt::PromptAction) {
     crate::bringup_trace!(
         "DBG[{:.0}s] prompt action path={:?} first={} count={}",
@@ -337,4 +344,23 @@ fn coverage_by_layer(
         by_initial += held.map(|e| f64::from(usage[range.start + e])).sum::<f64>();
     }
     (by_prompt, oracle, by_initial)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cold_start;
+
+    #[test]
+    fn the_seed_is_for_a_prompt_that_reads_at_least_what_it_reuses() {
+        // nothing reused: a fresh process, a compacted conversation
+        assert!(cold_start(231_953, 0));
+        // only the shared system prompt reused
+        assert!(cold_start(11_000, 2048));
+        assert!(cold_start(4096, 2048));
+        // a tool result appended to a long conversation
+        assert!(!cold_start(11_446, 10_987));
+        assert!(!cold_start(4096, 2049));
+        // a repeated request reads nothing
+        assert!(!cold_start(13_242, 13_238));
+    }
 }

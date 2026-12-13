@@ -1,6 +1,7 @@
 //! ON by default when the configuration is read from the environment (`LELEKA_ORIGINAL_SERVE_SEED=off` disables;
 //! formerly experimental): residency seeded from the prompt's own routing.
 //!
+//! The seed is made only at a cold start (the prompt phase reads at least as many tokens as the request reuses).
 //! The Original's adaptive tier learns which experts to keep in VRAM from the verified windows, a few rounds at a time
 //! (`ADAPT_EVERY` rounds, at most `ADAPT_SWAPS` swaps), so a first request decodes on the starting profile's placement
 //! while the adaptation catches up. The prompt's prefill already knows, per layer, how many of its rows each expert
