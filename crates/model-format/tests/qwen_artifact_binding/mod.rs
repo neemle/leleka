@@ -191,6 +191,7 @@ fn miniature() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
             tokenizer: metadata.into_iter().next().unwrap().tokenizer.unwrap(),
             roles,
             resident_experts: None,
+            expert_override: None,
         },
         [first, second],
     )
@@ -255,6 +256,7 @@ fn rank1_vector_owner(kind: u32, expected: &[u8]) -> (Qwen4ExpArtifact, [TinyOwn
             tokenizer: metadata.into_iter().next().unwrap().tokenizer.unwrap(),
             roles,
             resident_experts: None,
+            expert_override: None,
         },
         [first, second],
     )
