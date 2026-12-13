@@ -142,14 +142,23 @@ fn favour_large(importance: &mut [f32], weights: &[f32], large: f32) {
     }
 }
 
-/// The first trellis stage of `weights` under `guide`.
+/// What a weight's error counts beyond its expert's guide.
+#[derive(Clone, Copy)]
+pub struct Counts<'a> {
+    pub guide: &'a Guide,
+    pub large: f32,
+    /// A multiplier for every weight.
+    pub active: Option<&'a [f32]>,
+}
+
+/// The first trellis stage of `weights` under `counts`.
 pub fn encode(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    (guide, large): (&Guide, f32),
+    counts: Counts<'_>,
 ) -> Result<Planes, String> {
-    match guide {
+    match counts.guide {
         Guide::Columns(importance) => {
             let mut all = Vec::with_capacity(weights.len());
             for expert in importance {
@@ -157,7 +166,7 @@ pub fn encode(
             }
             Planes::weighted(encoder, Arm::TrellisFirst, weights, &all)
         }
-        Guide::Factors(factors, shaping) => carried(encoder, family, weights, (factors, *shaping, large)),
+        Guide::Factors(factors, shaping) => carried(encoder, family, weights, (factors, *shaping), counts),
     }
 }
 
@@ -181,7 +190,8 @@ fn carried(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    (factors, shaping, large): (&[Vec<f32>], Option<Shaped>, f32),
+    (factors, shaping): (&[Vec<f32>], Option<Shaped>),
+    Counts { large, active, .. }: Counts<'_>,
 ) -> Result<Planes, String> {
     let (cols, width) = (family.cols, BLOCK_WEIGHTS);
     let (rows, per_row) = (family.experts * family.rows, cols / width);
@@ -219,7 +229,13 @@ fn carried(
             encoder.encode_shaped((&targets, &importance), &shaping, &mut block_codes, &mut block_scales)?;
         } else {
             (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
-            zip_chunks((weights, cols), (&mut importance, width), |_, own, counts| {
+            zip_chunks((weights, cols), (&mut importance, width), |row, own, counts| {
+                if let Some(active) = active {
+                    let multipliers = &active[row * cols + first..row * cols + first + width];
+                    counts.iter_mut().zip(multipliers).for_each(|(d, &m)| *d *= m);
+                    let mean = counts.iter().sum::<f32>() / width as f32;
+                    counts.iter_mut().for_each(|d| *d = (*d / mean).max(1e-3));
+                }
                 favour_large(counts, &own[first..first + width], large);
             });
             encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;

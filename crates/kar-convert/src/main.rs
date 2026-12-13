@@ -10,6 +10,7 @@
 //!   proxy <shard> <calibration dir> <validation dir> <gguf part 1> <gguf part 2> <recipes> <layers>
 //!   gain <from dir> <to dir> <arm suffix> <tensor> <factor>
 
+mod activity;
 mod calibration;
 mod check_gguf;
 mod convert;
