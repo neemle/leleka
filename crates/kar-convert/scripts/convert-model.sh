@@ -4,11 +4,15 @@
 # Rerunning continues where it stopped. It writes only under <work dir> and removes only shards it downloaded there.
 #
 #   convert-model.sh <converter> <work dir> <repo> <revision> <arms: ref,tr1,tr2> <gpu lock file> [<layers: 19,20>]
+#
+# KAR_KEEP_FREE_BYTES: the room left for others (default 8 GB). KAR_QUOTA_PERCENT: the share of the file system this
+# user may fill (default 100). df does not see a user quota; systemd gives /dev/shm one of 80 percent.
 set -euo pipefail
 
 converter=$1 work=$2 repo=$3 revision=$4 arms=$5 lock=$6 layers=${7:-}
 agent=leleka-fetch
-keep_free=$((8 * 1000 * 1000 * 1000))
+keep_free=${KAR_KEEP_FREE_BYTES:-8000000000}
+quota_percent=${KAR_QUOTA_PERCENT:-100}
 meta=$work/meta shards=$work/shards out=$work/out
 mkdir -p "$meta" "$shards" "$out"
 
@@ -28,11 +32,18 @@ while read -r size sum name; do
 done <<<"$plan"
 done_mark=$meta/done-$arms${layers:+-$layers}
 
+# The bytes this user may still write.
+free_bytes() {
+    local size used
+    read -r size used < <(df -B1 --output=size,used "$work" | tail -n 1)
+    echo $((size / 100 * quota_percent - used))
+}
+
 # Waits until <bytes> fit beside the space others keep; gives up after an hour.
 wait_for_room() { # <bytes> <for what>
     local minutes free
     for ((minutes = 0; minutes <= 60; minutes++)); do
-        free=$(df -B1 --output=avail "$work" | tail -n 1)
+        free=$(free_bytes)
         if ((free - $1 >= keep_free)); then
             return 0
         fi
