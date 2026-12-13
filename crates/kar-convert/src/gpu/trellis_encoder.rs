@@ -75,7 +75,7 @@ impl<'gpu> TrellisEncoder<'gpu> {
         Ok(())
     }
 
-    fn download
+    fn download(&self, codes: &mut [u8], scales: &mut [u16]) -> Result<(), String> {
         self.batch.codes.download(codes)?;
         let mut bytes = vec![0u8; scales.len() * 2];
         self.batch.scales.download(&mut bytes)?;
