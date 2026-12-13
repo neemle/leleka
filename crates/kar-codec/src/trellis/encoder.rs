@@ -2,7 +2,7 @@
 //! same order gives the same bytes.
 
 use super::value_table::state_values;
-use super::viterbi::{search_tail_biting, Workspace};
+use super::viterbi::{Workspace, search_tail_biting};
 use super::{BRANCHES, SYMBOL_BITS};
 use crate::expert_file::BLOCK_WEIGHTS;
 use crate::{f16_bits_to_f32, f32_to_f16_bits};

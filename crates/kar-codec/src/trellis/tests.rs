@@ -1,7 +1,7 @@
 use super::decoder::{decode_block, state_of};
 use super::encoder::BlockEncoder;
 use super::value_table::{gaussian_levels, state_values};
-use super::viterbi::{search, Ends, Workspace};
+use super::viterbi::{Ends, Workspace, search};
 use super::{BLOCK_CODE_BYTES, BRANCHES, NODES, STATES};
 use crate::expert_file::BLOCK_WEIGHTS;
 use crate::f16_bits_to_f32;
@@ -21,7 +21,7 @@ fn gaussian(count: usize, seed: u64) -> Vec<f32> {
         let angle = 2.0 * std::f64::consts::PI * uniform();
         [(radius * angle.cos()) as f32, (radius * angle.sin()) as f32]
     };
-    (0..count.div_ceil(2)).map(pair).flatten().take(count).collect()
+    (0..count.div_ceil(2)).flat_map(pair).take(count).collect()
 }
 
 #[test]

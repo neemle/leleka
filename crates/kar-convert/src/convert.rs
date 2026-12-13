@@ -3,15 +3,15 @@
 
 use std::time::Instant;
 
-use leleka_kar_codec::expert_file::{file_name, Arm};
+use leleka_kar_codec::expert_file::{Arm, file_name};
 use leleka_kar_codec::trellis::value_table::state_values;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::errors::{squared_distance, squared_norm};
 use crate::expert_source::{Matrices, Routed, Shard};
 use crate::gpu::trellis_encoder::TrellisEncoder;
 use crate::lossless::{self, Layout};
-use crate::output::{sha256_hex, OutDir};
+use crate::output::{OutDir, sha256_hex};
 use crate::planes::Planes;
 
 pub struct Converter<'gpu> {

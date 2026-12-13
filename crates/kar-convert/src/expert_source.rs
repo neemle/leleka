@@ -92,8 +92,8 @@ impl Shard {
         file.seek(SeekFrom::Start(self.data_start + start)).map_err(io)?;
         let mut bytes = vec![0u8; length as usize];
         file.read_exact(&mut bytes).map_err(io)?;
-        let widen = |pair: &[u8]| f32::from_bits(u32::from(u16::from_le_bytes([pair[0], pair[1]])) << 16);
-        Ok(bytes.chunks_exact(2).map(widen).collect())
+        let widen = |pair: &[u8; 2]| f32::from_bits(u32::from(u16::from_le_bytes(*pair)) << 16);
+        Ok(bytes.as_chunks::<2>().0.iter().map(widen).collect())
     }
 }
 

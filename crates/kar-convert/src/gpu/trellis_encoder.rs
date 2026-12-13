@@ -1,7 +1,7 @@
 //! The CUDA trellis encoder: blocks go up in batches, their 96 code bytes and f16 scale come back.
 
 use leleka_kar_codec::expert_file::BLOCK_WEIGHTS;
-use leleka_kar_codec::trellis::{encoder::BlockEncoder, value_table::state_values, BLOCK_CODE_BYTES};
+use leleka_kar_codec::trellis::{BLOCK_CODE_BYTES, encoder::BlockEncoder, value_table::state_values};
 
 use super::driver::{Arg, Buffer, Gpu, Handle};
 
@@ -44,7 +44,10 @@ impl<'gpu> TrellisEncoder<'gpu> {
     /// Encodes whole blocks of finite weights into `codes` (96 bytes per block) and `scales`.
     pub fn encode(&self, weights: &[f32], codes: &mut [u8], scales: &mut [u16]) -> Result<(), String> {
         let blocks = weights.len() / BLOCK_WEIGHTS;
-        if weights.len() % BLOCK_WEIGHTS != 0 || codes.len() != blocks * BLOCK_CODE_BYTES || scales.len() != blocks {
+        if !weights.len().is_multiple_of(BLOCK_WEIGHTS)
+            || codes.len() != blocks * BLOCK_CODE_BYTES
+            || scales.len() != blocks
+        {
             return Err("trellis encode: the buffers do not hold the same number of whole blocks".into());
         }
         let parts = weights.chunks(BATCH_BLOCKS * BLOCK_WEIGHTS).zip(codes.chunks_mut(BATCH_BLOCKS * BLOCK_CODE_BYTES));
@@ -67,7 +70,7 @@ impl<'gpu> TrellisEncoder<'gpu> {
         self.batch.codes.download(codes)?;
         let mut bytes = vec![0u8; scales.len() * 2];
         self.batch.scales.download(&mut bytes)?;
-        for (scale, pair) in scales.iter_mut().zip(bytes.chunks_exact(2)) {
+        for (scale, pair) in scales.iter_mut().zip(bytes.as_chunks::<2>().0) {
             *scale = u16::from_le_bytes([pair[0], pair[1]]);
         }
         Ok(())

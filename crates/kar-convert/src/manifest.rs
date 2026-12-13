@@ -2,7 +2,7 @@
 
 use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS};
 use leleka_kar_codec::trellis::CODE_NAME;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::output::OutDir;
 

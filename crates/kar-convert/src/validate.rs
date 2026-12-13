@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS};
-use leleka_kar_codec::trellis::{encoder::BlockEncoder, value_table::state_values, BLOCK_CODE_BYTES};
+use leleka_kar_codec::trellis::{BLOCK_CODE_BYTES, encoder::BlockEncoder, value_table::state_values};
 
 use crate::errors::{squared_distance, squared_norm};
 use crate::expert_source::{Matrices, Shard};
@@ -28,8 +28,10 @@ fn gpu_records(encoder: &TrellisEncoder<'_>, weights: &[f32]) -> Result<Vec<u8>,
     let blocks = weights.len() / BLOCK_WEIGHTS;
     let (mut codes, mut scales) = (vec![0u8; blocks * BLOCK_CODE_BYTES], vec![0u16; blocks]);
     encoder.encode(weights, &mut codes, &mut scales)?;
-    let join = |(code, scale): (&[u8], &u16)| code.iter().copied().chain(scale.to_le_bytes()).collect::<Vec<u8>>();
-    Ok(codes.chunks_exact(BLOCK_CODE_BYTES).zip(&scales).flat_map(join).collect())
+    let join = |(code, scale): (&[u8; BLOCK_CODE_BYTES], &u16)| {
+        code.iter().copied().chain(scale.to_le_bytes()).collect::<Vec<u8>>()
+    };
+    Ok(codes.as_chunks::<BLOCK_CODE_BYTES>().0.iter().zip(&scales).flat_map(join).collect())
 }
 
 /// Returns the number of blocks whose bytes differ.
@@ -40,7 +42,7 @@ fn compare(encoder: &TrellisEncoder<'_>, what: &str, weights: &[f32]) -> Result<
     let start = Instant::now();
     let cpu = cpu_records(weights);
     let cpu_seconds = start.elapsed().as_secs_f64();
-    let differing = gpu.chunks_exact(RECORD).zip(cpu.chunks_exact(RECORD)).filter(|(a, b)| a != b).count();
+    let differing = gpu.as_chunks::<RECORD>().0.iter().zip(cpu.as_chunks::<RECORD>().0).filter(|(a, b)| a != b).count();
     println!(
         "{what}: {} blocks, {differing} differ; GPU {gpu_seconds:.2} s, CPU {cpu_seconds:.2} s",
         weights.len() / BLOCK_WEIGHTS

@@ -7,7 +7,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use leleka_gguf::{Gguf, TensorType};
-use leleka_kar_codec::expert_file::{file_name, Arm, ExpertShape, BLOCK_WEIGHTS};
+use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS, ExpertShape, file_name};
 use leleka_kar_codec::int8_reference;
 use leleka_quant_core::iq3_s;
 
@@ -41,7 +41,7 @@ fn reference_weights(path: &Path, shape: ExpertShape) -> Result<Vec<f32>, String
     let mut weights = vec![0.0f32; file.len() / expert_bytes * shape.weights()];
     for (expert, out) in file.chunks_exact(expert_bytes).zip(weights.chunks_mut(shape.weights())) {
         let (codes, scales) = expert.split_at(shape.code_plane_bytes(Arm::Reference));
-        let blocks = codes.chunks_exact(BLOCK_WEIGHTS).zip(scales.chunks_exact(2));
+        let blocks = codes.as_chunks::<BLOCK_WEIGHTS>().0.iter().zip(scales.as_chunks::<2>().0);
         for ((codes, scale), out) in blocks.zip(out.chunks_mut(BLOCK_WEIGHTS)) {
             int8_reference::decode_block(codes, u16::from_le_bytes([scale[0], scale[1]]), out);
         }

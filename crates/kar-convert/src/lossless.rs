@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use leleka_kar_codec::rans;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::output::sha256_hex;
 use crate::parallel;

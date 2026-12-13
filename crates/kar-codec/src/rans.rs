@@ -32,9 +32,8 @@ fn frequencies(data: &[u8]) -> [u32; 256] {
     let mut counts = [0u64; 256];
     data.iter().for_each(|&byte| counts[usize::from(byte)] += 1);
     let length = data.len().max(1) as u64;
-    let mut out: [u32; 256] = std::array::from_fn(|i| {
-        if counts[i] == 0 { 0 } else { (counts[i] * u64::from(TOTAL) / length).max(1) as u32 }
-    });
+    let mut out: [u32; 256] =
+        std::array::from_fn(|i| if counts[i] == 0 { 0 } else { (counts[i] * u64::from(TOTAL) / length).max(1) as u32 });
     if data.is_empty() {
         out[0] = TOTAL;
     }

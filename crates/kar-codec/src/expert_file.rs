@@ -89,7 +89,7 @@ pub fn file_name(layer: usize, tensor: &str, arm: Arm) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_name, Arm, ExpertShape};
+    use super::{Arm, ExpertShape, file_name};
 
     #[test]
     fn sizes_and_names_follow_the_shape_and_the_arm() {

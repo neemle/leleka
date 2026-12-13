@@ -54,7 +54,7 @@ pub(super) fn search(values: &[f32], targets: &[f32], ends: Ends, ws: &mut Works
 /// One symbol: the best predecessor of every node, then the cost of each of its successors.
 fn advance(values: &[f32], target: f32, step: usize, ws: &mut Workspace) {
     let back = &mut ws.back[step * NODES..(step + 1) * NODES];
-    let successors = ws.next.chunks_exact_mut(BRANCHES).zip(values.chunks_exact(BRANCHES));
+    let successors = ws.next.as_chunks_mut::<BRANCHES>().0.iter_mut().zip(values.as_chunks::<BRANCHES>().0);
     for (node, ((next, values), back)) in successors.zip(back).enumerate() {
         let (mut best, mut oldest) = (ws.cost[node], 0u8);
         for symbol in 1..BRANCHES {
@@ -73,10 +73,8 @@ fn advance(values: &[f32], target: f32, step: usize, ws: &mut Workspace) {
 }
 
 fn trace_back(ends: Ends, steps: usize, ws: &Workspace, path: &mut [u16]) {
-    let mut state = (0..STATES)
-        .filter(|&s| ends.allows(s))
-        .min_by(|&a, &b| ws.cost[a].total_cmp(&ws.cost[b]))
-        .unwrap_or(0);
+    let mut state =
+        (0..STATES).filter(|&s| ends.allows(s)).min_by(|&a, &b| ws.cost[a].total_cmp(&ws.cost[b])).unwrap_or(0);
     for step in (0..steps).rev() {
         path[step] = state as u16;
         let node = state >> SYMBOL_BITS;

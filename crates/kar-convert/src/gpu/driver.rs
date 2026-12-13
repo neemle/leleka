@@ -1,7 +1,7 @@
 //! The few CUDA driver calls the encoder needs, loaded from the driver library at run time (no toolkit needed). The
 //! only unsafe code of this crate.
 
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{CString, c_char, c_void};
 
 #[cfg(windows)]
 mod library {
@@ -206,7 +206,10 @@ impl Gpu {
         // SAFETY: the argument list matches the kernel's parameters, checked by the one caller's layout.
         unsafe {
             let launch = self.api.cuLaunchKernel;
-            check(launch(function, grid, 1, 1, block[0], block[1], 1, 0, none, params, std::ptr::null_mut()), "launch")?;
+            check(
+                launch(function, grid, 1, 1, block[0], block[1], 1, 0, none, params, std::ptr::null_mut()),
+                "launch",
+            )?;
             check((self.api.cuCtxSynchronize)(), "kernel")
         }
     }
