@@ -79,11 +79,11 @@ pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Gui
         (Weighting::Diagonal { alpha, damp, tau }, Input::Own(experts)) => {
             Guide::Columns(columns(experts, cols, (alpha, damp, tau), false))
         }
-        (Weighting::Carried { damp, own: None, shaping }, Input::Shared { all, row_weights, .. }) => {
+        (Weighting::Carried { damp, own: None, shaping, .. }, Input::Shared { all, row_weights, .. }) => {
             let h = second_moment_matrix(all, row_weights, cols, true);
             Guide::Factors(vec![trailing_factor(&h, cols, damp)?], shaping)
         }
-        (Weighting::Carried { damp, own: Some(prior), shaping }, Input::Shared { experts, all, row_weights }) => {
+        (Weighting::Carried { damp, own: Some(prior), shaping, .. }, Input::Shared { experts, all, row_weights }) => {
             let layer = second_moment_matrix(all, row_weights, cols, true);
             let factor = |e: usize| {
                 let mut h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
@@ -95,7 +95,8 @@ pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Gui
             let factors = parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?;
             Guide::Factors(factors, shaping)
         }
-        (Weighting::Carried { damp, shaping, .. }, Input::Own(experts)) => {
+        (Weighting::Carried { damp, down, shaping, .. }, Input::Own(experts)) => {
+            let damp = down.unwrap_or(damp);
             let factor = |e: usize| {
                 let h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
                 trailing_factor(&h, cols, damp)
