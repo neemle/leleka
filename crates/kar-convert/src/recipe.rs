@@ -31,6 +31,8 @@ pub struct Recipe {
     pub name: String,
     pub weighting: Weighting,
     pub power: f32,
+    /// `carry` and `shape`: a weight also counts `1 + large * (its size over its block's root mean square)^2`.
+    pub large: f32,
 }
 
 impl Recipe {
@@ -38,11 +40,12 @@ impl Recipe {
         let number = |s: &str| s.parse::<f32>().map_err(|_| format!("{text}: {s} is not a number"));
         // Trailing `key=value` options belong to `carry` and `shape`.
         let mut parts: Vec<&str> = text.split(':').collect();
-        let (mut own, mut down) = (None, None);
+        let (mut own, mut down, mut large) = (None, None, 0.0);
         while let Some((key, value)) = parts.last().and_then(|part| part.split_once('=')) {
             match key {
                 "own" => own = Some(f64::from(number(value)?)),
                 "down" => down = Some(f64::from(number(value)?)),
+                "large" => large = number(value)?,
                 _ => return Err(format!("{text}: unknown option {key}")),
             }
             parts.pop();
@@ -69,7 +72,7 @@ impl Recipe {
                 ));
             }
         };
-        Ok(Self { name: name.to_string(), weighting, power })
+        Ok(Self { name: name.to_string(), weighting, power, large })
     }
 }
 

@@ -77,7 +77,7 @@ impl WeightedConverter<'_> {
             let guide = guide(recipe.weighting, &input, cols)?;
             for (m, reference) in matrices.iter().zip(&references) {
                 let start = SystemClock.now();
-                let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
+                let planes = encode(&self.encoder, family(m), &m.weights, (&guide, recipe.large))?;
                 self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), reference)?;
             }
         }
@@ -104,7 +104,7 @@ impl WeightedConverter<'_> {
             let gated: Vec<ExpertRows> = gated_inputs(&gate, &up, &per_expert, width);
             let guide = guide(recipe.weighting, &Input::Own(&gated), hidden)?;
             let start = SystemClock.now();
-            let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
+            let planes = encode(&self.encoder, family(m), &m.weights, (&guide, recipe.large))?;
             self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), &reference)?;
         }
         Ok(())

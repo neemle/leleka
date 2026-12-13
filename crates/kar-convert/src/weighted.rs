@@ -134,12 +134,20 @@ pub struct Family {
     pub cols: usize,
 }
 
+/// Counts every weight of a block `1 + large * (w / rms)^2` times what `importance` says.
+fn favour_large(importance: &mut [f32], weights: &[f32], large: f32) {
+    let mean = weights.iter().map(|w| w * w).sum::<f32>() / weights.len() as f32;
+    if large > 0.0 && mean > 0.0 {
+        importance.iter_mut().zip(weights).for_each(|(d, w)| *d *= 1.0 + large * (w * w / mean));
+    }
+}
+
 /// The first trellis stage of `weights` under `guide`.
 pub fn encode(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    guide: &Guide,
+    (guide, large): (&Guide, f32),
 ) -> Result<Planes, String> {
     match guide {
         Guide::Columns(importance) => {
@@ -149,7 +157,7 @@ pub fn encode(
             }
             Planes::weighted(encoder, Arm::TrellisFirst, weights, &all)
         }
-        Guide::Factors(factors, shaping) => carried(encoder, family, weights, (factors, *shaping)),
+        Guide::Factors(factors, shaping) => carried(encoder, family, weights, (factors, *shaping, large)),
     }
 }
 
@@ -173,7 +181,7 @@ fn carried(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    (factors, shaping): (&[Vec<f32>], Option<Shaped>),
+    (factors, shaping, large): (&[Vec<f32>], Option<Shaped>, f32),
 ) -> Result<Planes, String> {
     let (cols, width) = (family.cols, BLOCK_WEIGHTS);
     let (rows, per_row) = (family.experts * family.rows, cols / width);
@@ -211,6 +219,9 @@ fn carried(
             encoder.encode_shaped((&targets, &importance), &shaping, &mut block_codes, &mut block_scales)?;
         } else {
             (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
+            zip_chunks((weights, cols), (&mut importance, width), |_, own, counts| {
+                favour_large(counts, &own[first..first + width], large);
+            });
             encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
         }
         for (row, (code, &scale)) in block_codes.chunks_exact(BLOCK_CODE_BYTES).zip(&block_scales).enumerate() {

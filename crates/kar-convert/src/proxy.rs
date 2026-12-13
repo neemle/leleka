@@ -128,7 +128,8 @@ impl Proxy<'_, '_> {
         let input = Input::Shared { experts: &per_expert, all: &rows.input, row_weights: &row_weights };
         let shared = guide(recipe.weighting, &input, width)?;
         let planes = |n: usize, guide| -> Result<Vec<f32>, String> {
-            let made: Planes = encode(&self.encoder, layer.family(n), &layer.matrices[n].weights, guide)?;
+            let made: Planes =
+                encode(&self.encoder, layer.family(n), &layer.matrices[n].weights, (guide, recipe.large))?;
             Ok(made.values(&table))
         };
         let (gate, up) = (planes(0, &shared)?, planes(1, &shared)?);
