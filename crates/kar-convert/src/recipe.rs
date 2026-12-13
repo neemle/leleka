@@ -5,13 +5,22 @@
 //! `carry`: with `h` the second-moment matrix of the input, each block of 256 columns is aimed at its weights plus what
 //! the errors of the blocks before it leave to repair, and counts by the diagonal of its own part of `h`'s factor;
 //! `damp` is added to the diagonal of `h` in units of its mean.
+//! `name:shape:damp:power:rank:iterations` is `carry` whose block also shapes its error by the `rank` leading
+//! directions of its own part of the factor, over `iterations` searches.
 //! `power`: a calibration row counts its router weight to this power.
 
 /// The column weighting of an arm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Weighting {
     Diagonal { alpha: f32, damp: f32, tau: f32 },
-    Carried { damp: f64 },
+    Carried { damp: f64, shaping: Option<Shaped> },
+}
+
+/// How a block shapes its own error.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shaped {
+    pub rank: usize,
+    pub iterations: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,9 +41,19 @@ impl Recipe {
                 (name, weighting, number(power)?)
             }
             [name, "carry", damp, power] => {
-                (name, Weighting::Carried { damp: f64::from(number(damp)?) }, number(power)?)
+                (name, Weighting::Carried { damp: f64::from(number(damp)?), shaping: None }, number(power)?)
             }
-            _ => return Err(format!("{text}: expected name:diag:alpha:damp:tau:power or name:carry:damp:power")),
+            [name, "shape", damp, power, rank, iterations] => {
+                let count = |s: &str| s.parse::<u32>().map_err(|_| format!("{text}: {s} is not a count"));
+                let shaping = Some(Shaped { rank: count(rank)? as usize, iterations: count(iterations)? });
+                (name, Weighting::Carried { damp: f64::from(number(damp)?), shaping }, number(power)?)
+            }
+            _ => {
+                return Err(format!(
+                    "{text}: expected name:diag:alpha:damp:tau:power, name:carry:damp:power or \
+                     name:shape:damp:power:rank:iterations"
+                ));
+            }
         };
         Ok(Self { name: name.to_string(), weighting, power })
     }
@@ -42,13 +61,16 @@ impl Recipe {
 
 #[cfg(test)]
 mod tests {
-    use super::{Recipe, Weighting};
+    use super::{Recipe, Shaped, Weighting};
 
     #[test]
     fn a_recipe_is_read_from_its_text() {
         let diag = Recipe::parse("tr1w:diag:1:0.5:32:2").unwrap();
         assert_eq!(diag.weighting, Weighting::Diagonal { alpha: 1.0, damp: 0.5, tau: 32.0 });
-        assert_eq!(Recipe::parse("tr1q:carry:0.5:2").unwrap().weighting, Weighting::Carried { damp: 0.5 });
+        let carried = Recipe::parse("tr1q:carry:0.5:2").unwrap().weighting;
+        assert_eq!(carried, Weighting::Carried { damp: 0.5, shaping: None });
+        let shaped = Recipe::parse("tr1q:shape:0.5:2:4:8").unwrap().weighting;
+        assert_eq!(shaped, Weighting::Carried { damp: 0.5, shaping: Some(Shaped { rank: 4, iterations: 8 }) });
         assert!(Recipe::parse("tr1w:diag:1").is_err());
     }
 }

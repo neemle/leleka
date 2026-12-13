@@ -69,6 +69,49 @@ pub fn second_moment_matrix(x: &[f32], weights: &[f32], cols: usize, split_over_
     out
 }
 
+/// Orthonormalises the rows in place.
+fn orthonormalise(vectors: &mut [f32], cols: usize) {
+    for n in 0..vectors.len() / cols {
+        let (before, rest) = vectors.split_at_mut(n * cols);
+        let row = &mut rest[..cols];
+        for other in before.chunks_exact(cols) {
+            let along = dot(row, other);
+            row.iter_mut().zip(other).for_each(|(v, &o)| *v -= along * o);
+        }
+        let length = dot(row, row).sqrt().max(f32::MIN_POSITIVE);
+        row.iter_mut().for_each(|v| *v /= length);
+    }
+}
+
+/// The `rank` leading eigenvectors (rows) and eigenvalues of a symmetric positive-semidefinite `n x n` matrix, by
+/// orthogonal iteration.
+pub fn leading_directions(h: &[f32], n: usize, rank: usize, sweeps: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut vectors: Vec<f32> = (0..rank * n).map(|i| ((i * 7919 + 13) % 101) as f32 / 101.0 - 0.5).collect();
+    for _ in 0..sweeps {
+        orthonormalise(&mut vectors, n);
+        vectors = times_transposed(&vectors, h, n);
+    }
+    orthonormalise(&mut vectors, n);
+    let images = times_transposed(&vectors, h, n);
+    let values = vectors.chunks_exact(n).zip(images.chunks_exact(n)).map(|(v, hv)| dot(v, hv)).collect();
+    (vectors, values)
+}
+
+/// The directions `v_r` (rank x n) with which `|e|^2 + sum_r (v_r . e)^2` is about proportional to `|L e|^2`: the
+/// leading directions of `L^T L` beyond the mean of the rest of its spectrum.
+pub fn shaping_directions(l: &[f32], n: usize, rank: usize) -> Vec<f32> {
+    let columns: Vec<f32> = (0..n).flat_map(|i| (0..n).map(move |k| l[k * n + i])).collect();
+    let s = times_transposed(&columns, &columns, n);
+    let trace: f32 = (0..n).map(|i| s[i * n + i]).sum();
+    let (mut vectors, values) = leading_directions(&s, n, rank, 40);
+    let floor = ((trace - values.iter().sum::<f32>()) / (n - rank) as f32).max(trace * 1e-6 / n as f32);
+    for (vector, value) in vectors.chunks_exact_mut(n).zip(values) {
+        let gain = ((value - floor).max(0.0) / floor).sqrt();
+        vector.iter_mut().for_each(|v| *v *= gain);
+    }
+    vectors
+}
+
 /// The lower-triangular `L` with `L L^T = h` of a symmetric positive-definite `n x n` matrix.
 fn cholesky(h: &[f64], n: usize) -> Result<Vec<f64>, String> {
     let mut l = vec![0.0f64; n * n];

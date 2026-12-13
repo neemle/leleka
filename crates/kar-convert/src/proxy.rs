@@ -107,7 +107,8 @@ impl Proxy<'_, '_> {
         let mut values = Vec::new();
         for m in &layer.matrices {
             let name = format!("blk.{number}.ffn_{}_exps.weight", m.tensor);
-            let found = gguf_weights(self.ggufs[0], &name).or_else(|_| gguf_weights(self.ggufs[1], &name))?;
+            let found = gguf_weights(self.ggufs[0], &name)
+                .or_else(|first| gguf_weights(self.ggufs[1], &name).map_err(|second| format!("{first}; {second}")))?;
             values.push(found.1);
         }
         values.try_into().map_err(|_| "three tensors".to_string())
@@ -139,7 +140,10 @@ impl Proxy<'_, '_> {
             let layer = self.layer(shard, number)?;
             let int8 = [0, 1, 2].map(|n| Planes::reference(&layer.matrices[n].weights).values(&table));
             layer.report("int8", &int8);
-            layer.report("gguf", &self.gguf(&layer)?);
+            match self.gguf(&layer) {
+                Ok(values) => layer.report("gguf", &values),
+                Err(why) => println!("layer {number} gguf: not compared: {why}"),
+            }
             for recipe in &self.recipes {
                 layer.report(&recipe.name, &self.recipe(&layer, recipe)?);
             }

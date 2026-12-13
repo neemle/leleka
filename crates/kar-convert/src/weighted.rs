@@ -4,18 +4,18 @@ use leleka_kar_codec::expert_file::{Arm, BLOCK_WEIGHTS};
 use leleka_kar_codec::trellis::BLOCK_CODE_BYTES;
 
 use crate::calibration::ExpertRows;
-use crate::gpu::trellis_encoder::TrellisEncoder;
-use crate::linalg::{dot, second_moment_matrix, times_transposed, trailing_factor};
+use crate::gpu::trellis_encoder::{Shaping, TrellisEncoder};
+use crate::linalg::{dot, second_moment_matrix, shaping_directions, times_transposed, trailing_factor};
 use crate::parallel::{self, zip_chunks};
 use crate::planes::Planes;
-use crate::recipe::Weighting;
+use crate::recipe::{Shaped, Weighting};
 
 /// What the matrices of one family are weighted by.
 pub enum Guide {
     /// Every expert's column importance.
     Columns(Vec<Vec<f32>>),
     /// Trailing factors of the input's second-moment matrix: one for all experts, or one each.
-    Factors(Vec<Vec<f32>>),
+    Factors(Vec<Vec<f32>>, Option<Shaped>),
 }
 
 /// The input of one family, as far as its guide needs it.
@@ -79,16 +79,17 @@ pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Gui
         (Weighting::Diagonal { alpha, damp, tau }, Input::Own(experts)) => {
             Guide::Columns(columns(experts, cols, (alpha, damp, tau), false))
         }
-        (Weighting::Carried { damp }, Input::Shared { all, row_weights, .. }) => {
+        (Weighting::Carried { damp, shaping }, Input::Shared { all, row_weights, .. }) => {
             let h = second_moment_matrix(all, row_weights, cols, true);
-            Guide::Factors(vec![trailing_factor(&h, cols, damp)?])
+            Guide::Factors(vec![trailing_factor(&h, cols, damp)?], shaping)
         }
-        (Weighting::Carried { damp }, Input::Own(experts)) => {
+        (Weighting::Carried { damp, shaping }, Input::Own(experts)) => {
             let factor = |e: usize| {
                 let h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
                 trailing_factor(&h, cols, damp)
             };
-            Guide::Factors(parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?)
+            let factors = parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?;
+            Guide::Factors(factors, shaping)
         }
     })
 }
@@ -135,7 +136,7 @@ pub fn encode(
             }
             Planes::weighted(encoder, Arm::TrellisFirst, weights, &all)
         }
-        Guide::Factors(factors) => carried(encoder, family, weights, factors),
+        Guide::Factors(factors, shaping) => carried(encoder, family, weights, (factors, *shaping)),
     }
 }
 
@@ -159,7 +160,7 @@ fn carried(
     encoder: &TrellisEncoder<'_>,
     family: Family,
     weights: &[f32],
-    factors: &[Vec<f32>],
+    (factors, shaping): (&[Vec<f32>], Option<Shaped>),
 ) -> Result<Planes, String> {
     let (cols, width) = (family.cols, BLOCK_WEIGHTS);
     let (rows, per_row) = (family.experts * family.rows, cols / width);
@@ -185,11 +186,19 @@ fn carried(
             let own = &weights[row * cols + first..row * cols + first + width];
             target.iter_mut().zip(own).zip(&carry).for_each(|((t, &w), &c)| *t = w + c);
         });
-        let mut importance = Vec::with_capacity(rows * width);
-        (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
         let mut block_codes = vec![0u8; rows * BLOCK_CODE_BYTES];
         let mut block_scales = vec![0u16; rows];
-        encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
+        if let Some(Shaped { rank, iterations }) = shaping {
+            let directions: Vec<f32> =
+                parallel::map(parts.len(), |f| shaping_directions(&parts[f].0, width, rank)).concat();
+            let which: Vec<u32> = (0..rows).map(|row| factor_of(row / family.rows) as u32).collect();
+            let shaping = Shaping { directions: &directions, rank, which: &which, iterations };
+            encoder.encode_shaped(&targets, &shaping, &mut block_codes, &mut block_scales)?;
+        } else {
+            let mut importance = Vec::with_capacity(rows * width);
+            (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
+            encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
+        }
         for (row, (code, &scale)) in block_codes.chunks_exact(BLOCK_CODE_BYTES).zip(&block_scales).enumerate() {
             let at = row * per_row + block;
             codes[at * BLOCK_CODE_BYTES..(at + 1) * BLOCK_CODE_BYTES].copy_from_slice(code);

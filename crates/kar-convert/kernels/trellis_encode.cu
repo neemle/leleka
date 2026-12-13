@@ -280,6 +280,160 @@ static __device__ __forceinline__ void pack(const block_memory & shared, const u
     codes[t] = word;
 }
 
+// Noise shaping (STRA-412): the error e = w - s q counts |e|^2 + sum_r (v_r . e)^2, for `rank` directions v_r of 256
+// values. A target shifted by sum_r a_r v_r makes the plain search minimise |e|^2 + 2 sum_r a_r (v_r . e); a_r is
+// stepped towards v_r . e over `iterations` searches and the path of the smallest true cost is kept.
+#define MAX_RANK 16
+
+struct shaping {
+    double  dot_weights[MAX_RANK]; // v_r . w
+    double  dot_path[MAX_RANK];    // v_r . (the path's values)
+    double  norm[MAX_RANK];        // |v_r|^2
+    float   alpha[MAX_RANK];
+    double  cross, power, energy;  // w . values, |values|^2, |w|^2
+};
+
+// Keeps the current path at `scale` (as stored in f16) if its shaped cost is the smallest so far; thread 0 decides.
+static __device__ __forceinline__ void offer_shaped(
+        block_memory & shared, const shaping & shape, const uint32_t t, const int rank, const float scale,
+        best_found & best) {
+    __syncthreads();
+    if (t == 0) {
+        const __half stored = __float2half(scale);
+        const double s = (double) __half2float(stored);
+        double cost = shape.energy;
+        cost = cost - 2.0 * s * shape.cross;
+        cost = cost + s * s * shape.power;
+        for (int r = 0; r < rank; ++r) {
+            const double along = shape.dot_weights[r] - s * shape.dot_path[r];
+            cost = cost + along * along;
+        }
+        shared.flag = cost < best.error ? 1u : 0u;
+        if (shared.flag != 0) {
+            best.error = cost;
+            best.scale = __half_as_ushort(stored);
+        }
+    }
+    __syncthreads();
+    if (t < WEIGHTS && shared.flag != 0) {
+        shared.chosen[t] = shared.path[t];
+    }
+    __syncthreads();
+}
+
+// The sums of the current path that its cost and the next shift need.
+static __device__ __forceinline__ void project_path(
+        block_memory & shared, shaping & shape, const uint32_t t, const int rank, const float * __restrict__ vectors) {
+    double value = 0.0, weight = 0.0;
+    if (t < WEIGHTS) {
+        value  = (double) shared.table[shared.path[t]];
+        weight = (double) shared.weight[WEIGHTS - 1 - t];
+    }
+    const double cross = sum_terms(shared, t, weight * value);
+    __syncthreads();
+    const double power = sum_terms(shared, t, value * value);
+    __syncthreads();
+    if (t == 0) {
+        shape.cross = cross;
+        shape.power = power;
+    }
+    for (int r = 0; r < rank; ++r) {
+        const double along = t < WEIGHTS ? (double) vectors[r * WEIGHTS + (WEIGHTS - 1 - t)] : 0.0;
+        __syncthreads();
+        const double total = sum_terms(shared, t, along * value);
+        if (t == 0) {
+            shape.dot_path[r] = total;
+        }
+    }
+    __syncthreads();
+}
+
+static __device__ __forceinline__ void prepare_shaping(
+        block_memory & shared, shaping & shape, const uint32_t t, const int rank, const float * __restrict__ vectors) {
+    const double weight = t < WEIGHTS ? (double) shared.weight[t] : 0.0;
+    const double energy = sum_terms(shared, t, weight * weight);
+    if (t == 0) {
+        shape.energy = energy;
+    }
+    for (int r = 0; r < rank; ++r) {
+        const double along = t < WEIGHTS ? (double) vectors[r * WEIGHTS + t] : 0.0;
+        __syncthreads();
+        const double dot = sum_terms(shared, t, along * weight);
+        __syncthreads();
+        const double norm = sum_terms(shared, t, along * along);
+        if (t == 0) {
+            shape.dot_weights[r] = dot;
+            shape.norm[r] = norm;
+            shape.alpha[r] = 0.0f;
+        }
+    }
+    __syncthreads();
+}
+
+// Grid: one thread block of 32 x 16 per block of weights; `which[block]` picks the block's `rank` directions.
+extern "C" __global__ void __launch_bounds__(THREADS) kar_trellis_encode_shaped(
+        const float * __restrict__ weights, const int8_t * __restrict__ values, uint32_t * __restrict__ codes,
+        uint16_t * __restrict__ scales, const float code_rms, const float * __restrict__ importance,
+        const float * __restrict__ directions, const uint32_t * __restrict__ which, const uint32_t rank_given,
+        const uint32_t iterations) {
+    __shared__ block_memory shared;
+    __shared__ shaping shape;
+    node_thread node;
+    node.t = threadIdx.x + 32 * threadIdx.y;
+    const uint32_t t = node.t;
+    const size_t first = (size_t) blockIdx.x * WEIGHTS;
+    const int rank = rank_given < MAX_RANK ? (int) rank_given : MAX_RANK;
+    const float * vectors = directions + (size_t) which[blockIdx.x] * rank * WEIGHTS;
+    set_up(shared, node, weights + first, importance + first, values);
+    prepare_shaping(shared, shape, t, rank, vectors);
+    best_found best = { __hiloint2double(0x7ff00000, 0), 0 };
+    float scale = publish_scale(shared, t, t == 0 ? stored_form(natural_scale(shared, code_rms)) : 0.0f);
+    for (uint32_t round = 0; round < iterations && scale > 0.0f; ++round) {
+        if (t < WEIGHTS) {
+            const int column = WEIGHTS - 1 - t;
+            float goal = shared.weight[column];
+            for (int r = 0; r < rank; ++r) {
+                goal = __fadd_rn(goal, __fmul_rn(shape.alpha[r], vectors[r * WEIGHTS + column]));
+            }
+            shared.target[t] = __fdiv_rn(goal, scale);
+        }
+        __syncthreads();
+        search_tail_biting(shared, node);
+        project_path(shared, shape, t, rank, vectors);
+        offer_shaped(shared, shape, t, rank, scale, best);
+        float fitted = 0.0f;
+        if (t == 0) {
+            double cross = shape.cross, power = shape.power;
+            for (int r = 0; r < rank; ++r) {
+                cross = cross + shape.dot_weights[r] * shape.dot_path[r];
+                power = power + shape.dot_path[r] * shape.dot_path[r];
+                const double along = shape.dot_weights[r] - (double) scale * shape.dot_path[r];
+                const double alpha = (double) shape.alpha[r];
+                shape.alpha[r] = (float) (alpha + (along - alpha) / (1.0 + shape.norm[r]));
+            }
+            if (power > 0.0) {
+                const double ratio = cross / power;
+                fitted = (float) (ratio > 0.0 ? ratio : 0.0);
+            }
+        }
+        fitted = publish_scale(shared, t, fitted);
+        offer_shaped(shared, shape, t, rank, fitted, best);
+        // The scale is refitted once; later searches differ by their shift only.
+        if (round == 0 && stored_form(fitted) > 0.0f) {
+            scale = stored_form(fitted);
+        }
+    }
+    const bool nothing = publish_scale(shared, t, __isinf(best.error) ? 1.0f : 0.0f) != 0.0f;
+    if (nothing && t < WEIGHTS) {
+        shared.chosen[t] = 0;
+    }
+    __syncthreads();
+    pack(shared, t, codes + (size_t) blockIdx.x * CODE_WORDS);
+    if (t == 0) {
+        scales[blockIdx.x] = best.scale;
+    }
+}
+
 // Grid: one thread block of 32 x 16 per block of weights.
 extern "C" __global__ void __launch_bounds__(THREADS) kar_trellis_encode(
         const float * __restrict__ weights, const int8_t * __restrict__ values, uint32_t * __restrict__ codes,

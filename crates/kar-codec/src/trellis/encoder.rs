@@ -20,9 +20,9 @@ struct Best {
 /// One thread's encoder.
 pub struct BlockEncoder {
     /// The int8 value of every state, as f32.
-    values: Vec<f32>,
-    root_mean_square: f32,
-    workspace: Workspace,
+    pub(super) values: Vec<f32>,
+    pub(super) root_mean_square: f32,
+    pub(super) workspace: Workspace,
 }
 
 impl Default for BlockEncoder {
@@ -125,16 +125,16 @@ impl BlockEncoder {
 }
 
 /// A scale as the file holds it.
-fn stored_form(scale: f32) -> f32 {
+pub(super) fn stored_form(scale: f32) -> f32 {
     f16_bits_to_f32(f32_to_f16_bits(scale))
 }
 
-fn root_mean_square(values: &[f32]) -> f32 {
+pub(super) fn root_mean_square(values: &[f32]) -> f32 {
     (values.iter().map(|v| v * v).sum::<f32>() / values.len() as f32).sqrt()
 }
 
 /// The symbols of the path, weight 0 first, as a little-endian bit stream.
-fn pack(path: &[u16; BLOCK_WEIGHTS], codes: &mut [u8]) {
+pub(super) fn pack(path: &[u16; BLOCK_WEIGHTS], codes: &mut [u8]) {
     codes.fill(0);
     let width = SYMBOL_BITS as usize;
     for t in 0..BLOCK_WEIGHTS {
