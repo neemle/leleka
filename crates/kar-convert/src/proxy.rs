@@ -13,7 +13,7 @@ use crate::linalg::times_transposed;
 use crate::parallel;
 use crate::planes::Planes;
 use crate::recipe::Recipe;
-use crate::weighted::{Family, Input, encode, gated_inputs, guide};
+use crate::weighted::{Family, Input, compensated, encode, gated_inputs, guide};
 
 pub struct Proxy<'a, 'gpu> {
     pub encoder: TrellisEncoder<'gpu>,
@@ -127,14 +127,22 @@ impl Proxy<'_, '_> {
         let row_weights = rows.row_weights(recipe.power);
         let input = Input::Shared { experts: &per_expert, all: &rows.input, row_weights: &row_weights };
         let shared = guide(recipe.weighting, &input, width)?;
-        let planes = |n: usize, guide| -> Result<Vec<f32>, String> {
-            let made: Planes = encode(&self.encoder, layer.family(n), &layer.matrices[n].weights, guide)?;
+        let planes = |n: usize, weights: &[f32], guide| -> Result<Vec<f32>, String> {
+            let made: Planes = encode(&self.encoder, layer.family(n), weights, guide)?;
             Ok(made.values(&table))
         };
-        let (gate, up) = (planes(0, &shared)?, planes(1, &shared)?);
+        let [first, second, third] = layer.weights();
+        let (gate, up) = (planes(0, &first, &shared)?, planes(1, &second, &shared)?);
         let gated = gated_inputs(&gate, &up, &per_expert, width);
         let own = guide(recipe.weighting, &Input::Own(&gated), hidden)?;
-        let down = planes(2, &own)?;
+        let target = match recipe.fix {
+            Some(lambda) => {
+                let exact = gated_inputs(&first, &second, &per_expert, width);
+                compensated(&third, (&exact, &gated), hidden, lambda)?
+            }
+            None => third,
+        };
+        let down = planes(2, &target, &own)?;
         Ok([gate, up, down])
     }
 

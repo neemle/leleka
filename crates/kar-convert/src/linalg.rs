@@ -118,6 +118,41 @@ fn cholesky(h: &[f64], n: usize) -> Result<Vec<f64>, String> {
     Ok(l)
 }
 
+/// The `x` with `l l^T x = b`, for the lower-triangular `l` of an `n x n` matrix.
+fn solve(l: &[f64], n: usize, b: &[f64]) -> Vec<f64> {
+    let mut x = b.to_vec();
+    for i in 0..n {
+        x[i] = (x[i] - dot_f64(&l[i * n..i * n + i], &x[..i])) / l[i * n + i];
+    }
+    for i in (0..n).rev() {
+        x[i] /= l[i * n + i];
+        let value = x[i];
+        x[..i].iter_mut().zip(&l[i * n..i * n + i]).for_each(|(x, &l)| *x -= l * value);
+    }
+    x
+}
+
+/// The `n x n` matrix `M` with which `M z` predicts `missing` from `z` with the smallest weighted squared error, held
+/// back by a ridge of `lambda` mean diagonals. `z` and `missing` are rows x `n`.
+pub fn ridge(z: &[f32], missing: &[f32], weights: &[f32], n: usize, lambda: f64) -> Result<Vec<f32>, String> {
+    let total: f64 = weights.iter().map(|&w| f64::from(w)).sum();
+    if total <= 0.0 {
+        return Ok(vec![0.0; n * n]);
+    }
+    let mut a = second_moment_matrix(z, weights, n, false);
+    let mean = (0..n).map(|i| a[i * n + i]).sum::<f64>() / n as f64;
+    (0..n).for_each(|i| a[i * n + i] += (lambda * mean).max(f64::MIN_POSITIVE));
+    let l = cholesky(&a, n)?;
+    let mut cross = vec![0.0f64; n * n];
+    for ((z, missing), &weight) in z.chunks_exact(n).zip(missing.chunks_exact(n)).zip(weights) {
+        for (row, &e) in cross.chunks_exact_mut(n).zip(missing) {
+            let scaled = f64::from(weight) * f64::from(e) / total;
+            row.iter_mut().zip(z).for_each(|(c, &z)| *c += scaled * f64::from(z));
+        }
+    }
+    Ok(cross.chunks_exact(n).flat_map(|row| solve(&l, n, row)).map(|v| v as f32).collect())
+}
+
 /// The lower-triangular `L` with `L^T L = h + damp * mean(diag h) * I`, so that `e^T h e` is about `|L e|^2` and row
 /// `i` of `L e` needs only the errors up to `i`.
 pub fn trailing_factor(h: &[f64], n: usize, damp: f64) -> Result<Vec<f32>, String> {

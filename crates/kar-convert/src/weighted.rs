@@ -5,7 +5,7 @@ use leleka_kar_codec::trellis::BLOCK_CODE_BYTES;
 
 use crate::calibration::ExpertRows;
 use crate::gpu::trellis_encoder::TrellisEncoder;
-use crate::linalg::{dot, second_moment_matrix, times_transposed, trailing_factor};
+use crate::linalg::{dot, ridge, second_moment_matrix, times_transposed, trailing_factor};
 use crate::parallel::{self, zip_chunks};
 use crate::planes::Planes;
 use crate::recipe::Weighting;
@@ -123,6 +123,27 @@ pub fn gated_inputs(gate: &[f32], up: &[f32], experts: &[ExpertRows], cols: usiz
         }
     };
     parallel::map(experts.len(), one)
+}
+
+/// What `down` should multiply by so that the input it gets gives what its own weights give on the maker's input:
+/// every expert's `down (I + M)`, `M` the ridge prediction of the input's error from the input it gets.
+pub fn compensated(
+    down: &[f32],
+    (exact, got): (&[ExpertRows], &[ExpertRows]),
+    cols: usize,
+    lambda: f64,
+) -> Result<Vec<f32>, String> {
+    let each = down.len() / got.len();
+    let one = |e: usize| -> Result<Vec<f32>, String> {
+        let missing: Vec<f32> = exact[e].input.iter().zip(&got[e].input).map(|(&a, &b)| a - b).collect();
+        let m = ridge(&got[e].input, &missing, &got[e].weights, cols, lambda)?;
+        let transposed: Vec<f32> = (0..cols).flat_map(|k| (0..cols).map(move |i| (i, k))).map(|(i, k)| m[i * cols + k]).collect();
+        let own = &down[e * each..(e + 1) * each];
+        let added = times_transposed(own, &transposed, cols);
+        Ok(own.iter().zip(&added).map(|(&d, &a)| d + a).collect())
+    };
+    let parts: Vec<Vec<f32>> = parallel::map(got.len(), one).into_iter().collect::<Result<_, _>>()?;
+    Ok(parts.concat())
 }
 
 /// The sizes of a family: experts of `rows x cols`.
