@@ -1,8 +1,10 @@
 //! The device, its buffers and pipelines, and construction of both.
 
+use std::sync::LazyLock;
+
 use super::{Buf, DeviceExt, GpuError, WeightKind, shaders};
 
-/// A device and queue plus the compiled kernels.
+/// Handles to the process device and queue plus this value's compiled kernels.
 pub struct Gpu {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
@@ -59,28 +61,37 @@ fn no_bias_buffer(device: &wgpu::Device) -> wgpu::Buffer {
     })
 }
 
+type Opened = (wgpu::Device, wgpu::Queue, wgpu::AdapterInfo);
+
+/// The one device of the process, opened on first use and never destroyed: the NVIDIA driver crashes or
+/// deadlocks when several threads create and destroy instances or devices. A failed open stays failed, and a
+/// lost device stays lost, for the life of the process.
+static DEVICE: LazyLock<Result<Opened, String>> = LazyLock::new(request_device);
+
 /// The high-performance adapter (never a software one) and a device with its limits.
-fn open_device() -> Result<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo), GpuError> {
+fn request_device() -> Result<Opened, String> {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
     }))
-    .map_err(|e| GpuError::Unavailable(e.to_string()))?;
+    .map_err(|e| e.to_string())?;
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu {
-        return Err(GpuError::Unavailable(format!(
-            "only a software adapter is present ({})",
-            info.name
-        )));
+        return Err(format!("only a software adapter is present ({})", info.name));
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("leleka-igpu"),
         required_limits: adapter.limits(),
         ..Default::default()
     }))
-    .map_err(|e| GpuError::Unavailable(e.to_string()))?;
+    .map_err(|e| e.to_string())?;
     Ok((device, queue, info))
+}
+
+/// The process device, as handles of its own for one [`Gpu`].
+fn open_device() -> Result<Opened, GpuError> {
+    DEVICE.clone().map_err(GpuError::Unavailable)
 }
 
 /// A compute pipeline for the WGSL `source`, entry point `main`.
