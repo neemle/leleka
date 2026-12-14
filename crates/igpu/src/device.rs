@@ -28,6 +28,20 @@ pub struct Gpu {
     pub(super) moe_tile: (u32, u32),
 }
 
+/// The process device outlives this value, so what it wrote and never submitted would stay allocated: submit
+/// it and wait, which frees the staging copies and the buffers already dropped.
+impl Drop for Gpu {
+    fn drop(&mut self) {
+        // wgpu panics on some device failures, and a second panic while unwinding aborts the process.
+        if std::thread::panicking() {
+            return;
+        }
+        self.queue.submit([]);
+        // A failed wait leaves nothing to do here: the next submission or poll of the device frees them.
+        let _ = self.device.poll(wgpu::PollType::Wait);
+    }
+}
+
 /// Workgroup counts for `threads` threads in workgroups of `wg`, split over two dimensions when the count
 /// exceeds the 65535 limit of one (shaders recover the flat group index as `y * num_workgroups.x + x`).
 pub(super) fn groups_1d(threads: usize, wg: usize) -> (u32, u32, u32) {
@@ -78,7 +92,10 @@ fn request_device() -> Result<Opened, String> {
     .map_err(|e| e.to_string())?;
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu {
-        return Err(format!("only a software adapter is present ({})", info.name));
+        return Err(format!(
+            "only a software adapter is present ({})",
+            info.name
+        ));
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("leleka-igpu"),

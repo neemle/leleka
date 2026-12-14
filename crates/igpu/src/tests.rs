@@ -99,3 +99,33 @@ fn empty_inputs_repack_to_nothing() {
     assert!(repack_q8_0(&[]).0.is_empty());
     assert!(repack_mxfp4(&[0u8; 16]).0.is_empty());
 }
+
+/// The buffer memory of the process device, in bytes.
+fn buffer_bytes(gpu: &Gpu) -> isize {
+    gpu.device.get_internal_counters().hal.buffer_memory.read()
+}
+
+/// The process device outlives every `Gpu`, so dropping one must free what was written but never submitted.
+#[test]
+fn dropping_a_gpu_frees_an_upload_that_was_never_submitted() {
+    const WORDS: usize = 16 << 20;
+    let upload = (WORDS * 4) as isize;
+    let observer = match Gpu::new() {
+        Ok(gpu) => gpu,
+        Err(e) => return eprintln!("skipped: {e}"),
+    };
+    // The backends this crate runs on; the others do not count buffer memory.
+    let backend = observer.info.backend;
+    if !matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12) {
+        return eprintln!("skipped: no buffer memory counter on {backend:?}");
+    }
+    let before = buffer_bytes(&observer);
+    let gpu = Gpu::new().expect("the process device is open");
+    let written = gpu.buf_u32(&vec![0; WORDS]);
+    let seen = buffer_bytes(&gpu) - before;
+    assert!(seen >= upload, "the counter does not see the upload");
+    drop(written);
+    drop(gpu);
+    let kept = buffer_bytes(&observer) - before;
+    assert!(kept < upload / 2, "{kept} bytes are still allocated");
+}

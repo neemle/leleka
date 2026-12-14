@@ -3,7 +3,9 @@
 //!
 //! On a machine without a GPU adapter every open reports why instead, which must be as safe.
 
-use std::sync::mpsc;
+use std::io::{self, Write};
+use std::process;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
@@ -25,14 +27,37 @@ fn devices_open_and_close_from_several_threads_at_once() {
         });
     }
     drop(done);
-    let opened: Vec<usize> = (0..THREADS)
-        .map(|_| finished.recv_timeout(LIMIT).expect("a thread that opens and closes devices is stuck or has failed"))
-        .collect();
+    let opened: Vec<usize> = (0..THREADS).map(|_| next_result(&finished)).collect();
     let all = |rounds| opened.iter().all(|n| *n == rounds);
-    assert!(all(ROUNDS) || all(0), "only some opens succeeded: {opened:?}");
+    assert!(
+        all(ROUNDS) || all(0),
+        "only some opens succeeded: {opened:?}"
+    );
+}
+
+/// The next thread's count. On a stuck thread the process aborts: a panic would leave it running, because
+/// the exit handlers of the driver wait for the same deadlock.
+fn next_result(finished: &mpsc::Receiver<usize>) -> usize {
+    match finished.recv_timeout(LIMIT) {
+        Ok(opened) => opened,
+        Err(RecvTimeoutError::Disconnected) => {
+            panic!("a thread that opens and closes devices has failed")
+        }
+        Err(RecvTimeoutError::Timeout) => {
+            // Written past the test harness's capture, which the abort would discard.
+            let _ = writeln!(
+                io::stderr(),
+                "a thread that opens and closes devices is stuck after {LIMIT:?}"
+            );
+            process::abort()
+        }
+    }
 }
 
 /// Whether a device opened; it is closed again before returning.
 fn open_and_close() -> bool {
-    Gpu::new().map(drop).inspect_err(|e| eprintln!("skipped: {e}")).is_ok()
+    Gpu::new()
+        .map(drop)
+        .inspect_err(|e| eprintln!("skipped: {e}"))
+        .is_ok()
 }
