@@ -75,6 +75,8 @@ pub(crate) struct OriginalGroupBank<'ctx> {
     /// The IQ1_M Gate/Up dot kernel, loaded only for the Qwen4-35B kernel set.
     iq1m_gate_up: Option<ffi::FunctionHandle>,
     gather: Option<ffi::FunctionHandle>,
+    /// The gather of trellis experts, loaded only for a bank that serves them.
+    trellis_gather: Option<ffi::FunctionHandle>,
     gu_finite: Option<ffi::FunctionHandle>,
     functions: [[Option<ffi::FunctionHandle>; 11]; FORMATS.len()],
     fixups: [[Option<ffi::FunctionHandle>; 11]; FORMATS.len()],

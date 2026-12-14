@@ -69,6 +69,10 @@ impl FileExpertSourceLease {
 }
 impl Qwen4ExpArtifact {
     pub fn file_expert_source_lease(&self) -> Result<FileExpertSourceLease, BindingError> {
+        // One descriptor and offsets into it: experts that are files of their own have no such form.
+        if self.expert_file().has_external_tensors() {
+            return Err(BindingError::Role("file_expert_weight_files"));
+        }
         let members = self.file_expert_extents()?;
         let file = self.expert_file().expert_file_owner().map_err(BindingError::Io)?;
         let metadata_bytes = members

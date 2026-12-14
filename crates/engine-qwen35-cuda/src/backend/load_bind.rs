@@ -51,8 +51,8 @@ fn bind_providers(
 }
 
 /// The operator's expert weight files replace the GGUF experts before any descriptor of the artifact is handed out.
-/// They are served from anonymous memory, so the bank must be mapped (a RAM copy would hold the experts twice), and the
-/// optimized owners, whose compiled owners know the GGUF formats only, are refused.
+/// The bank must be mapped (a RAM copy would hold the experts twice), and the optimized owners, whose compiled owners
+/// know the GGUF formats only, are refused.
 fn attach_expert_weights(env: &LoadEnv<'_>, artifact: &mut Qwen4ExpArtifact) -> Result<(), BackendError> {
     let refused = |why: String| {
         eprintln!("leleka-serve: expert weight files refused: {why}");

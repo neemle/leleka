@@ -134,6 +134,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             swiglu: None,
             iq1m_gate_up: None,
             gather: None,
+            trellis_gather: None,
             gu_finite: None,
             functions: [[None; 11]; FORMATS.len()],
             fixups: [[None; 11]; FORMATS.len()],
@@ -236,7 +237,23 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
         self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
         self.load_iq1m_gate_up()?;
+        self.load_trellis_gather()?;
         Ok(limit)
+    }
+
+    /// Trellis experts reach the bank in the planes of their weight files and the tile loader reads block pairs, so
+    /// their module brings its own gather.
+    fn load_trellis_gather(&mut self) -> Result<()> {
+        if let Some(form @ ServedExpertForm::Trellis) = self.weight_files {
+            self.trellis_gather = Some(self.group_function(weight_file_module(form), (7, 0), false)?);
+        }
+        Ok(())
+    }
+
+    /// The kernel that copies an expert of `format` into the bank.
+    pub(super) fn gather_kernel(&self, format: MmqFormat) -> Result<ffi::FunctionHandle> {
+        let trellis = format.weight_file_form() == Some(ServedExpertForm::Trellis);
+        if trellis { self.trellis_gather } else { self.gather }.ok_or(Error::ContextPoisoned)
     }
 
     /// The IQ1_M Gate/Up entry, present only where the module is (the Qwen4-35B kernel set).

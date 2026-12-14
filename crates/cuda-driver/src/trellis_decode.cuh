@@ -1,10 +1,12 @@
-// Trellis experts in rows, decoded on the device (the engine's served form of weight-file trellis experts).
+// The decoder of trellis expert weights on the device.
 //
-// A matrix row holds the code blocks of the row (96 bytes per 256 weights, 3 bits each, a little-endian tail-biting
-// stream) and then their f16 scales, so a row of nb blocks is nb * 98 bytes. Weight t of a block is
-// levels[(state(t) * golden) >> 24] * scale, state(t) the 12 bits from bit 3t (wrapping at the end of the block) and
-// levels the 256 Gaussian mid-quantiles (the outermost 127). The CPU decoder of the same rule is trellis_block.rs of
-// model-format; a test compares the table below with it.
+// A block is 256 weights of a matrix row: 96 code bytes (3 bits a weight, a little-endian tail-biting stream) and one
+// f16 scale. Weight t of a block is levels[(state(t) * golden) >> 24] * scale, state(t) the 12 bits from bit 3t
+// (wrapping at the end of the block) and levels the 256 Gaussian mid-quantiles (the outermost 127). The CPU decoder of
+// the same rule is trellis_block.rs of model-format; a test compares the table below with it.
+//
+// A matrix is held as its weight file holds it, in VRAM, RAM and on disk: the code blocks of the whole matrix
+// (row-major block order) and then the scales of the same blocks, 98 bytes a block in all.
 #pragma once
 
 #include <cstdint>

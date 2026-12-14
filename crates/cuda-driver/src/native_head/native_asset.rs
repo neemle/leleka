@@ -62,7 +62,8 @@ const ROW_FORMATS: [(u32, usize, usize); 18] = [
     (23, 256, 136),
     (29, 256, 56),
     (42, 64, 18),
-    // trellis experts in rows: a row is its code blocks and then their scales, 98 bytes a block
+    // trellis experts: 96 code bytes and a scale a block; a matrix is all its code blocks, then all its scales, so
+    // only its whole size (never a row range) follows from these numbers
     (200, 256, 98),
 ];
 fn row_format(kind: u32) -> Option<(usize, usize)> {

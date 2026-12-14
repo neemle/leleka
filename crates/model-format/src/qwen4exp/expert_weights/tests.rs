@@ -1,7 +1,7 @@
 //! CPU reference of the conversion: the served Q8_0 bytes against the weights of the stage planes.
 
 use super::q8_expert::{self, BLOCK_WEIGHTS, Q8_BYTES, Residual};
-use super::{ExpertStageCodec, trellis_block, trellis_rows};
+use super::{ExpertStageCodec, trellis_block};
 use leleka_quant_core::f16_bits_to_f32;
 
 const BLOCKS: usize = 6;
@@ -104,18 +104,4 @@ fn a_trellis_value_depends_on_twelve_bits_and_wraps() {
     assert_eq!(out[0], value(0xff));
     // weight 255 starts three bits before the end and reads the first byte again
     assert_eq!(out[255], value((0xff << 3) & 0xfff));
-}
-
-#[test]
-fn trellis_rows_hold_the_codes_and_scales_of_each_row_unchanged() {
-    const PER_ROW: usize = 2;
-    let (_, bytes) = stage(ExpertStageCodec::Trellis, 17, 0x3400);
-    let mut rows = vec![0u8; BLOCKS * trellis_rows::TRELLIS_BLOCK_BYTES];
-    trellis_rows::trellis_rows(&bytes, PER_ROW, &mut rows);
-    let width = trellis_block::CODE_BYTES;
-    for (row, served) in rows.chunks_exact(PER_ROW * trellis_rows::TRELLIS_BLOCK_BYTES).enumerate() {
-        assert_eq!(&served[..PER_ROW * width], &bytes[row * PER_ROW * width..][..PER_ROW * width], "codes {row}");
-        let scales = BLOCKS * width + row * PER_ROW * 2;
-        assert_eq!(&served[PER_ROW * width..], &bytes[scales..scales + PER_ROW * 2], "scales {row}");
-    }
 }

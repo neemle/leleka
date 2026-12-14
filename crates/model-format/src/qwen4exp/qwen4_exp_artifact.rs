@@ -4,8 +4,9 @@
 use super::expert_weights::file_of_mut;
 use super::{
     BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PinnedModel, Qwen4ExpArtifact, Qwen4ExpTopology,
-    ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, io, plan_row,
-    plan_stream_rows, topology, validate_logical_views, validate_owner_index_split, validate_owner_metadata_split,
+    ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, check_row_range, io,
+    plan_row, plan_stream_rows, topology, validate_logical_views, validate_owner_index_split,
+    validate_owner_metadata_split,
 };
 
 impl Qwen4ExpArtifact {
@@ -114,6 +115,7 @@ impl Qwen4ExpArtifact {
         mut consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
+        check_row_range(tensor, row, 1)?;
         let range = plan_row(tensor, row, Some(expert))?;
         file_of_mut(&mut self.shards, &mut self.expert_override, role, tensor.shard)
             .stream_tensor(tensor.tensor_number, range.0, range.1, |chunk| consume(chunk))

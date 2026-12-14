@@ -5,9 +5,7 @@
 //!
 //! Run: `cargo test -p leleka-cuda-driver --features cuda-driver --lib -- --ignored --nocapture grouped_multiply`
 use super::*;
-use leleka_model_format::qwen4exp::{
-    ServedExpertForm, TRELLIS_BLOCK_BYTES, decode_trellis_block, trellis_levels, trellis_rows,
-};
+use leleka_model_format::qwen4exp::{ServedExpertForm, TRELLIS_BLOCK_BYTES, decode_trellis_block, trellis_levels};
 
 const HIDDEN: usize = 2048;
 const FF: usize = 512;
@@ -69,23 +67,21 @@ impl Matrix {
         Self { bytes, values, columns }
     }
 
-    /// Random codes and scales in the order of a stage file (all code blocks, then all scales), served in rows.
+    /// Random codes and scales as a stage file holds them (all code blocks, then all scales), which is how served.
     fn trellis(rng: &mut Rng, rows: usize, columns: usize) -> Self {
         let blocks = rows * columns / TRELLIS_BLOCK;
-        let mut stage: Vec<u8> = (0..blocks * TRELLIS_CODES).map(|_| (rng.next() >> 56) as u8).collect();
+        let mut bytes: Vec<u8> = (0..blocks * TRELLIS_CODES).map(|_| (rng.next() >> 56) as u8).collect();
         let levels = trellis_levels();
         let mut values = Vec::with_capacity(rows * columns);
         let mut scales = Vec::with_capacity(blocks * 2);
-        for codes in stage.chunks_exact(TRELLIS_CODES) {
+        for codes in bytes.chunks_exact(TRELLIS_CODES) {
             let (bits, scale) = rng.scale();
             let mut decoded = [0i8; TRELLIS_BLOCK];
             decode_trellis_block(codes, &levels, &mut decoded);
             values.extend(decoded.iter().map(|value| f32::from(*value) * scale));
             scales.extend_from_slice(&bits.to_le_bytes());
         }
-        stage.extend(scales);
-        let mut bytes = vec![0u8; stage.len()];
-        trellis_rows(&stage, columns / TRELLIS_BLOCK, &mut bytes);
+        bytes.extend(scales);
         Self { bytes, values, columns }
     }
 

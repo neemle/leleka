@@ -29,6 +29,16 @@ fn global_matrix(g: &Geometry, role: GlobalRole) -> Option<WholeMatrix> {
     }
 }
 
+/// A trellis expert matrix keeps its codes and its scales in two planes, so no row of it is a piece of its own: it is
+/// read as the whole matrix or not at all.
+pub(super) fn check_row_range(tensor: &ResolvedTensor, first: u64, count: u64) -> Result<(), BindingError> {
+    let whole = first == 0 && tensor.dimensions.get(1) == Some(&count);
+    if tensor.kind == super::TRELLIS_EXPERT_KIND && !whole {
+        return Err(BindingError::Range("row_count"));
+    }
+    Ok(())
+}
+
 /// Larger spans are restricted to one complete, source-defined matrix.
 /// Other roles and partial ranges retain the existing 64-row admission.
 pub(super) fn plan_stream_rows(
@@ -38,6 +48,7 @@ pub(super) fn plan_stream_rows(
     count: u64,
     expert: Option<u64>,
 ) -> Result<(u64, u64), BindingError> {
+    check_row_range(tensor, first, count)?;
     if count <= 64 {
         return plan_rows(tensor, first, count, expert);
     }

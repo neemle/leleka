@@ -2,16 +2,19 @@
 //!
 //! One file holds one expert tensor of one layer: the experts in index order, each as a code plane followed by a scale
 //! plane, the weights in blocks of 256 along a row (row-major block order), one f16 scale per block. The stages of a
-//! tensor are summed (a base and an optional correction), and the result is stored in the form asked for
-//! (`ServedExpertForm`): GGML Q8_0 (one f16 scale and 32 int8 per block of 32), which carries int8 with a scale per 256
-//! without loss, or the trellis codes themselves, row by row (`trellis_rows`), which the kernels decode as they
-//! multiply. All expert tensors of the trunk end up in one anonymous memory file that takes the place of shard 0 for
-//! every expert read.
+//! tensor are summed (a base and an optional correction). The bank is served in one of two forms
+//! (`ServedExpertForm`), and either takes the place of shard 0 for every expert read:
+//!
+//! - GGML Q8_0 (one f16 scale and 32 int8 per block of 32), which carries int8 with a scale per 256 without loss,
+//!   converted at load into one anonymous memory file (`expert_image`) - a second copy of the experts;
+//! - the trellis codes themselves, which the kernels decode as they multiply: every tensor is its own weight file, as
+//!   it is (`mapped_bank`), so nothing is converted or copied.
 
 mod expert_image;
+mod mapped_bank;
 mod q8_expert;
+mod stage_files;
 mod trellis_block;
-mod trellis_rows;
 
 #[cfg(test)]
 mod tests;
@@ -19,8 +22,12 @@ mod tests;
 use super::{BindingError, LayerRole, Qwen4ExpArtifact, TensorRole, VerifiedGgufFile, compiled_shapes};
 use std::path::PathBuf;
 
-pub use trellis_block::{decode as decode_trellis_block, gaussian_levels as trellis_levels};
-pub use trellis_rows::{TRELLIS_BLOCK_BYTES, trellis_rows};
+pub use trellis_block::gaussian_levels as trellis_levels;
+pub use trellis_block::{BLOCK_BYTES as TRELLIS_BLOCK_BYTES, decode as decode_trellis_block};
+
+fn refuse(what: impl Into<String>) -> BindingError {
+    BindingError::Io(what.into().into())
+}
 
 /// How the weights of one stage file are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,16 +61,19 @@ pub struct ExpertTensorFiles {
 pub struct ExpertWeightsReport {
     /// Expert tensors built from weight files.
     pub replaced: usize,
-    /// Expert tensors copied unchanged from shard 0 (no files were given for them).
+    /// Expert tensors served unchanged from shard 0 (no files were given for them).
     pub copied: usize,
     /// Bytes of the whole bank as served.
     pub bytes: u64,
+    /// Bytes of it built in anonymous memory beside the files they come from; 0 when the files themselves serve.
+    pub anonymous_bytes: u64,
     /// Relative L2 error added by re-quantising a sum of stages to Q8_0; 0 when nothing was summed.
     pub requantisation_error: f64,
 }
 
-/// Tensor type, private to this engine, of an expert matrix in trellis rows (`trellis_rows`): 256 weights a block,
-/// `TRELLIS_BLOCK_BYTES` bytes. No GGUF type has this number.
+/// Tensor type, private to this engine, of an expert matrix as a stage file holds it: the code blocks of the whole
+/// matrix (96 bytes per 256 weights, row-major block order) and then the f16 scales of the same blocks, so
+/// `TRELLIS_BLOCK_BYTES` bytes a block, and no row of it is one piece. No GGUF type has this number.
 pub const TRELLIS_EXPERT_KIND: u32 = 200;
 
 /// The form the routed experts of weight files are served in.
@@ -86,8 +96,8 @@ impl ServedExpertForm {
 }
 
 impl Qwen4ExpArtifact {
-    /// Builds the expert bank from `files` in `form` and serves every routed expert from it from now on. Must run
-    /// before the expert bank is loaded or any expert descriptor is handed out.
+    /// Binds the expert bank of `files` in `form` and serves every routed expert from it from now on. Must run before
+    /// the expert bank is loaded or any expert descriptor is handed out.
     pub fn attach_expert_weights(
         &mut self,
         files: &[ExpertTensorFiles],
@@ -96,11 +106,14 @@ impl Qwen4ExpArtifact {
         if self.expert_override.is_some() || self.resident_experts.is_some() {
             return Err(BindingError::Role("expert_weights_already_bound"));
         }
-        let (image, report, entries) = expert_image::build(self, files, form)?;
+        let (bank, report, entries) = match form {
+            ServedExpertForm::Q8 => expert_image::build(self, files)?,
+            ServedExpertForm::Trellis => mapped_bank::bind(self, files)?,
+        };
         for (role, tensor) in entries {
             self.roles.insert(role, tensor);
         }
-        self.expert_override = Some(image);
+        self.expert_override = Some(bank);
         self.expert_form = Some(form);
         Ok(report)
     }

@@ -84,25 +84,20 @@ fn scale_bits(kind: u32, block: &[u8]) -> u16 {
     let sub = |i: usize| u16::from_le_bytes([block[48 + 2 * i], block[49 + 2 * i]]);
     (sub(0) >> 12) | ((sub(1) >> 8) & 0x00f0) | ((sub(2) >> 4) & 0x0f00) | (sub(3) & 0xf000)
 }
-/// The kind a staged piece is checked as: a matrix in trellis rows keeps its scales at the end of every row, so its
-/// check also needs the blocks a row, carried above the kind.
-pub(in super::super) fn staged_check_kind(kind: u32, blocks_per_row: u32) -> u32 {
-    if kind == TRELLIS_EXPERT_KIND { kind | (blocks_per_row << 16) } else { kind }
-}
-/// Every block's FP16 scale finite (exponent field not all ones), whole blocks (trellis rows: whole rows) only.
+/// Every block's FP16 scale finite (exponent field not all ones), whole blocks only.
 pub(in super::super) fn scales_finite(kind: u32, bytes: &[u8]) -> bool {
-    if kind & 0xffff == TRELLIS_EXPERT_KIND {
-        return trellis_scales_finite((kind >> 16) as usize, bytes);
+    if kind == TRELLIS_EXPERT_KIND {
+        return trellis_scales_finite(bytes);
     }
     let Some(block) = block_bytes(kind) else { return false };
     bytes.len().is_multiple_of(block) && bytes.chunks_exact(block).all(|b| scale_bits(kind, b) & 0x7c00 != 0x7c00)
 }
-fn trellis_scales_finite(blocks_per_row: usize, bytes: &[u8]) -> bool {
-    let row = blocks_per_row * TRELLIS_BLOCK_BYTES;
+/// A whole trellis matrix ends with the scales of all its blocks, after all their code bytes.
+fn trellis_scales_finite(bytes: &[u8]) -> bool {
+    let blocks = bytes.len() / TRELLIS_BLOCK_BYTES;
     let finite = |scales: &[u8; 2]| u16::from_le_bytes(*scales) & 0x7c00 != 0x7c00;
-    row != 0
-        && bytes.len().is_multiple_of(row)
-        && bytes.chunks_exact(row).all(|r| r[row - 2 * blocks_per_row..].as_chunks::<2>().0.iter().all(finite))
+    bytes.len().is_multiple_of(TRELLIS_BLOCK_BYTES)
+        && bytes[blocks * (TRELLIS_BLOCK_BYTES - 2)..].as_chunks::<2>().0.iter().all(finite)
 }
 
 impl Shared {

@@ -40,6 +40,8 @@ impl Api {
             Some((_, _, _, name)) => *name,
             // kind 5: the entry of the IQ1_M Gate/Up module, a plain C symbol
             None if (kind, width, fixup) == (5, 0, false) => c"leleka_iq1m_group_gate_up",
+            // kind 7: the gather of the trellis module, which reorders an expert's planes as it copies them
+            None if (kind, width, fixup) == (7, 0, false) => c"leleka_trellis_mmq_gather",
             None => lowbit.as_deref().ok_or(Error::InvalidProjectionShape)?,
         };
         let mut f = std::ptr::null_mut();

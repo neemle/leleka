@@ -19,23 +19,20 @@ fn scales_finite_matches_the_one_fp16_field_rule() {
 }
 
 #[test]
-fn trellis_rows_are_checked_at_the_scales_that_end_each_row() {
-    let kind = staged_check_kind(200, 2);
-    assert_eq!(staged_check_kind(21, 2), 21);
-    let row = 2 * 98;
-    let mut bytes = vec![0x11u8; row * 3];
-    assert!(scales_finite(kind, &bytes));
+fn a_trellis_matrix_is_checked_at_the_scales_that_end_it() {
+    let blocks = 6;
+    let mut bytes = vec![0x11u8; blocks * 98];
+    assert!(scales_finite(200, &bytes));
     // code bytes may hold any pattern
-    bytes[row..row + 96].fill(0xff);
-    assert!(scales_finite(kind, &bytes));
-    for scale in [2 * 96, row + 2 * 96 + 2, 3 * row - 2] {
+    bytes[96..192].fill(0xff);
+    assert!(scales_finite(200, &bytes));
+    for scale in [blocks * 96, blocks * 96 + 6, blocks * 98 - 2] {
         let saved = [bytes[scale], bytes[scale + 1]];
         bytes[scale..scale + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
-        assert!(!scales_finite(kind, &bytes), "scale at {scale}");
+        assert!(!scales_finite(200, &bytes), "scale at {scale}");
         bytes[scale..scale + 2].copy_from_slice(&saved);
     }
-    assert!(!scales_finite(kind, &bytes[..row + 1]), "partial row");
-    assert!(!scales_finite(200, &bytes), "no row length");
+    assert!(!scales_finite(200, &bytes[..99]), "partial block");
 }
 
 /// `ring` zeroed page-aligned heap buffers: the allocations to free later and their addresses.

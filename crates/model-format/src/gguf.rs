@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Summary {
     pub tensors: u64,
     pub metadata: u64,
@@ -25,7 +25,7 @@ pub struct Summary {
     pub types: BTreeMap<u32, u64>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TensorInfo {
     pub name: String,
     /// GGUF order: dimension zero varies fastest.
@@ -35,7 +35,7 @@ pub struct TensorInfo {
     pub bytes: u64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TensorIndex {
     pub summary: Summary,
     pub tensors: Vec<TensorInfo>,
@@ -92,6 +92,8 @@ pub struct VerifiedGgufFile {
     /// Views of this file are mapped writable: a driver that cannot page-lock a read-only mapping can then lock
     /// them. Only for a file this process generated and owns; nothing writes through a view.
     writable_views: bool,
+    /// Tensors read from files of their own, by tensor number (`external_tensors`).
+    external: BTreeMap<usize, File>,
 }
 
 const STREAM_BUFFER_BYTES: usize = 16 * 1024 * 1024;
@@ -178,6 +180,9 @@ pub(crate) use digest_capture::open_incremental_expert_capture;
 
 mod expert_file_source;
 pub use expert_file_source::ExpertFileOwner;
+
+mod external_tensors;
+pub(crate) use external_tensors::ExternalTensor;
 
 mod native_head_model;
 pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};

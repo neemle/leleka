@@ -208,7 +208,7 @@ pub struct Qwen4ExpArtifact {
 mod expert_weights;
 pub use expert_weights::{
     ExpertStageCodec, ExpertStageFile, ExpertTensorFiles, ExpertWeightsReport, ServedExpertForm, TRELLIS_BLOCK_BYTES,
-    TRELLIS_EXPERT_KIND, decode_trellis_block, trellis_levels, trellis_rows,
+    TRELLIS_EXPERT_KIND, decode_trellis_block, trellis_levels,
 };
 
 struct LogicalShardView<'a> {

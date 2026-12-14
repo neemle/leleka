@@ -4,6 +4,8 @@
 
 pub(super) const BLOCK_WEIGHTS: usize = 256;
 pub(super) const CODE_BYTES: usize = 96;
+/// Bytes of one block of 256 weights in a stage file: the codes and the f16 scale.
+pub const BLOCK_BYTES: usize = CODE_BYTES + 2;
 const SYMBOL_BITS: usize = 3;
 const STATE_MASK: u32 = 0xfff;
 const GOLDEN: u32 = 0x9e37_79b1;

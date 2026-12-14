@@ -229,7 +229,7 @@ impl MmqFormat {
             Self::Q8GateUp | Self::Q8Down | Self::TrellisGateUp | Self::TrellisDown => self.weight_file_block(),
         }
     }
-    /// `block` of a format of expert weight files. The trellis rows use the IQ3_S tile (their kernels are its
+    /// `block` of a format of expert weight files. The trellis formats use the IQ3_S tile (their kernels are its
     /// templates with the tile load replaced).
     fn weight_file_block(self) -> (u32, usize, u32) {
         if matches!(self, Self::Q8GateUp | Self::Q8Down) { (32, 34, 48384) } else { (256, TRELLIS_BLOCK_BYTES, 48384) }

@@ -7,6 +7,7 @@ use super::{
     read_metadata_snapshot, read_split_metadata_snapshot, sha256_pipelined, stream_file_span,
 };
 use crate::verify_stamp::VerifyPolicy;
+use std::collections::BTreeMap;
 
 /// `VerifiedGgufFile` as a `WeightSource` (private fields: the impl must live below `gguf`).
 mod port;
@@ -32,7 +33,8 @@ impl VerifiedGgufFile {
 
     /// A file on disk whose digest and index are checked.
     pub(super) fn admitted(file: File, index: TensorIndex, artifact_sha256: [u8; 32]) -> Self {
-        Self { file, index, artifact_sha256, resident_source_id: None, writable_views: false }
+        let external = BTreeMap::new();
+        Self { file, index, artifact_sha256, resident_source_id: None, writable_views: false, external }
     }
 
     /// A file this process generated and owns alone (an anonymous memory file): indexed strictly like any other;
@@ -41,7 +43,8 @@ impl VerifiedGgufFile {
         let size = file.metadata()?.len();
         let index = read_index_file(&mut file, size, true)?;
         ensure_size(&file, size, "generated GGUF size changed during indexing")?;
-        Ok(Self { file, index, artifact_sha256: identity, resident_source_id: None, writable_views: true })
+        let (resident_source_id, external) = (None, BTreeMap::new());
+        Ok(Self { file, index, artifact_sha256: identity, resident_source_id, writable_views: true, external })
     }
 
     pub fn index(&self) -> &TensorIndex {
@@ -115,7 +118,7 @@ impl VerifiedGgufFile {
         // Cached descriptor validation admits an empty span. Preserve both
         // same-FD size checks without moving the retained reader's cursor.
         if bytes != 0 {
-            stream_file_span(&mut self.file, absolute, bytes, consume)?;
+            stream_file_span(self.holder_mut(tensor_number), absolute, bytes, consume)?;
         }
         self.check_size()
     }
@@ -140,7 +143,7 @@ impl VerifiedGgufFile {
         self.check_size()?;
         // Original empty stream does not seek or invoke a consumer.
         if length != 0 {
-            read_file_span_into(&mut self.file, absolute, bytes)?;
+            read_file_span_into(self.holder_mut(tensor_number), absolute, bytes)?;
         }
         self.check_size()?;
         Ok(())
@@ -163,18 +166,12 @@ impl VerifiedGgufFile {
 
     /// The absolute file offset of `length` bytes at `offset` within an indexed tensor, after the bounds checks.
     fn absolute_span(&self, tensor_number: usize, offset: u64, length: u64) -> Result<u64> {
-        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
-        if tensor.bytes == 0 || offset.checked_add(length).is_none_or(|end| end > tensor.bytes) {
+        let place = self.place(tensor_number)?;
+        if place.bytes == 0 || offset.checked_add(length).is_none_or(|end| end > place.bytes) {
             return Err("GGUF tensor byte range is out of bounds".into());
         }
-        let absolute = self
-            .index
-            .summary
-            .data_start
-            .checked_add(tensor.offset)
-            .and_then(|start| start.checked_add(offset))
-            .ok_or("GGUF tensor offset overflow")?;
-        if absolute.checked_add(length).is_none_or(|end| end > self.index.summary.file_size) {
+        let absolute = place.start.checked_add(offset).ok_or("GGUF tensor offset overflow")?;
+        if absolute.checked_add(length).is_none_or(|end| end > place.file_size) {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         Ok(absolute)

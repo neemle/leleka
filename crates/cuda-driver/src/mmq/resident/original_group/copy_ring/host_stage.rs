@@ -79,8 +79,8 @@ pub(super) struct HostStage {
 mod tests;
 
 mod verify_enabled;
+pub(super) use verify_enabled::layer_priority;
 #[cfg(test)]
 pub(super) use verify_enabled::scales_finite;
 use verify_enabled::verify_enabled;
-pub(super) use verify_enabled::{layer_priority, staged_check_kind};
 mod host_stage;

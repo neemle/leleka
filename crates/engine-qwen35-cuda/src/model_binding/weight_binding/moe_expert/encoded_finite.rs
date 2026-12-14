@@ -24,7 +24,7 @@ pub(super) fn validate_rows(kind: u32, bytes: &[u8], (row_bytes, values): (usize
         return Ok(());
     }
     if kind == TRELLIS_EXPERT_KIND {
-        return check_trellis_rows(bytes, (row_bytes, values));
+        return check_trellis_matrix(bytes, (row_bytes, values));
     }
     let block_bytes = checked_row_bytes(kind, row_bytes, values)?;
     if !row_bytes.is_multiple_of(block_bytes) {
@@ -35,15 +35,16 @@ pub(super) fn validate_rows(kind: u32, bytes: &[u8], (row_bytes, values): (usize
     check_half_scales(kind, &bytes[..rows * row_bytes], block_bytes)
 }
 
-/// A trellis row ends with the FP16 scales of its blocks; the code bytes before them may hold any pattern.
-fn check_trellis_rows(bytes: &[u8], (row_bytes, values): (usize, usize)) -> InputResult<()> {
-    if row_bytes != super::super::decode::row_bytes(TRELLIS_EXPERT_KIND, values)? {
+/// A whole trellis matrix ends with the FP16 scales of all its blocks; the code bytes before them may hold any
+/// pattern. `row_bytes` is the share of one row in both planes.
+fn check_trellis_matrix(bytes: &[u8], (row_bytes, values): (usize, usize)) -> InputResult<()> {
+    let row = super::super::decode::row_bytes(TRELLIS_EXPERT_KIND, values)?;
+    if row_bytes != row || !bytes.len().is_multiple_of(row_bytes) {
         return Err(E::Geometry);
     }
-    let scale_bytes = 2 * (row_bytes / TRELLIS_BLOCK_BYTES);
-    let scales = bytes.chunks_exact(row_bytes).map(|row| &row[row_bytes - scale_bytes..]);
-    let mut scales = scales.flat_map(|row| row.as_chunks::<2>().0);
-    if scales.any(|scale| u16::from_le_bytes(*scale) & 0x7c00 == 0x7c00) {
+    let codes = bytes.len() / TRELLIS_BLOCK_BYTES * (TRELLIS_BLOCK_BYTES - 2);
+    let scales = bytes[codes..].as_chunks::<2>().0;
+    if scales.iter().any(|scale| u16::from_le_bytes(*scale) & 0x7c00 == 0x7c00) {
         return Err(E::NonFinite);
     }
     Ok(())
@@ -266,19 +267,21 @@ mod tests {
     }
 
     #[test]
-    fn trellis_rows_are_admitted_by_the_scales_that_end_each_row() {
-        // the Down rows of Qwen4: 512 values, two blocks
+    fn a_trellis_matrix_is_admitted_by_the_scales_that_end_it() {
+        // three Down rows of Qwen4: 512 values, two blocks
         let shape = (2 * 98, 512);
         let mut matrix = vec![0x11u8; 3 * shape.0];
         assert_eq!(validate_rows(200, &matrix, shape), Ok(()));
         matrix[shape.0..shape.0 + 192].fill(0xff);
         assert_eq!(validate_rows(200, &matrix, shape), Ok(()), "code bytes may hold any pattern");
-        for scale in [192, shape.0 + 194, 3 * shape.0 - 2] {
+        let scales = 6 * 96;
+        for scale in [scales, scales + 6, 3 * shape.0 - 2] {
             let mut bad = matrix.clone();
             bad[scale..scale + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
             assert_eq!(validate_rows(200, &bad, shape), Err(E::NonFinite), "scale at {scale}");
         }
         assert_eq!(validate_rows(200, &matrix, (195, 512)), Err(E::Geometry));
+        assert_eq!(validate_rows(200, &matrix[..shape.0 + 98], shape), Err(E::Geometry), "a partial row");
     }
 
     #[test]

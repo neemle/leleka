@@ -1,8 +1,8 @@
 //! Routed experts from weight files instead of the GGUF expert tensors, when the operator asks for it:
 //! `LELEKA_EXPERT_WEIGHTS_DIR` names a directory with a `manifest.json`, `LELEKA_EXPERT_WEIGHTS_ARM` which of its
 //! files to serve (`ref`, `tr1` or `tr1+tr2`). Unset, nothing here runs and the model serves its GGUF experts.
-//! `LELEKA_EXPERT_WEIGHTS_FORM` picks what the bank holds: `q8` (the default) converts the files to Q8_0, `trellis`
-//! keeps the trellis codes and the kernels decode them as they multiply (`tr1` only).
+//! `LELEKA_EXPERT_WEIGHTS_FORM` picks what the bank holds: `q8` (the default) converts the files to Q8_0 in anonymous
+//! memory, `trellis` serves the files as they are and the kernels decode them as they multiply (`tr1` only).
 //! Layers the manifest does not cover keep their GGUF experts.
 
 mod manifest;
@@ -59,6 +59,18 @@ impl ExpertArm {
     }
 }
 
+/// The expert bank of weight files as the memory plan sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlannedBank {
+    pub(crate) bytes: u64,
+    /// Built in anonymous memory, so a copy in RAM; else its files are mapped, like the GGUF bank.
+    pub(crate) anonymous: bool,
+}
+
+fn gib(bytes: u64) -> f64 {
+    bytes as f64 / f64::from(1u32 << 30)
+}
+
 /// The request in the operator's settings; `None` when no directory is named.
 pub(crate) fn request(settings: &Settings) -> Result<Option<ExpertWeightsRequest>, String> {
     let Some(directory) = settings.env().get(DIRECTORY).filter(|value| !value.is_empty()) else {
@@ -81,29 +93,31 @@ fn served_form(value: &str, arm: ExpertArm) -> Result<ServedExpertForm, String> 
 }
 
 impl ExpertWeightsRequest {
-    /// Verifies the files and builds the bank the artifact serves its routed experts from.
+    /// Verifies the files and binds the bank the artifact serves its routed experts from.
     pub(crate) fn attach(&self, artifact: &mut Qwen4ExpArtifact, trunk_layers: u32) -> Result<(), String> {
         let manifest = Manifest::read(&self.directory)?;
         let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
         manifest::verify(&self.directory, &used)?;
         let report = artifact.attach_expert_weights(&tensors, self.form).map_err(|error| format!("{error:?}"))?;
         eprintln!(
-            "leleka-serve: routed experts from weight files ({:?}, manifest model `{}`): {} tensors built, {} copied \
-             from the GGUF, {:.2} GiB served as {:?} in anonymous memory, re-quantisation error {:.5}",
+            "leleka-serve: routed experts from weight files ({:?}, manifest model `{}`): {} tensors from files, \
+             {} from the GGUF, {:.2} GiB served as {:?}, {:.2} GiB of it built in anonymous memory, \
+             re-quantisation error {:.5}",
             self.arm,
             manifest.model,
             report.replaced,
             report.copied,
-            report.bytes as f64 / f64::from(1u32 << 30),
+            gib(report.bytes),
             self.form,
+            gib(report.anonymous_bytes),
             report.requantisation_error,
         );
         Ok(())
     }
 
-    /// Host bytes the built bank takes, for the memory plan made before any file is opened; `gguf_bank` is the
-    /// routed-expert bank of the GGUF, whose uncovered share is copied into it.
-    pub(crate) fn bank_bytes(&self, gguf_bank: u64, trunk_layers: u32) -> Result<u64, String> {
+    /// The bank these files make, for the memory plan made before any file is opened; `gguf_bank` is the
+    /// routed-expert bank of the GGUF, whose uncovered share is part of it.
+    pub(crate) fn planned_bank(&self, gguf_bank: u64, trunk_layers: u32) -> Result<PlannedBank, String> {
         let manifest = Manifest::read(&self.directory)?;
         let (tensors, used) = self.select(&manifest.files, trunk_layers)?;
         // A block of 256 weights is served as 8 Q8_0 blocks of 34 bytes, or as its own codes and scale.
@@ -119,7 +133,7 @@ impl ExpertWeightsRequest {
             .sum();
         let slots = u64::from(trunk_layers) * 3;
         let copied = gguf_bank / slots.max(1) * slots.saturating_sub(tensors.len() as u64);
-        Ok(built + copied)
+        Ok(PlannedBank { bytes: built + copied, anonymous: self.form == ServedExpertForm::Q8 })
     }
 
     /// The tensors the manifest covers for this arm and the files they are built from, tensor by tensor.
