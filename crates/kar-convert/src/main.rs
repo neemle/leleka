@@ -101,17 +101,25 @@ fn validate_shard(shard: &str, blocks: &str) -> Result<(), String> {
     validate::run(&shard, &TrellisEncoder::new(&gpu)?, blocks)
 }
 
-fn run(args: &[&str]) -> Result<(), String> {
+/// The commands that read what the engine dumped; every other one is the plain arms'.
+fn run_weighted(args: &[&str]) -> Result<(), String> {
     match args {
-        ["plan", index, listing] => plan(index, listing, ""),
-        ["plan", index, listing, layers] => plan(index, listing, layers),
-        ["validate", shard, blocks] => validate_shard(shard, blocks),
         ["spectrum", dump, layer] => spectrum::run(Path::new(dump), numbers(layer)?[0], 2048),
         ["weighted", shard, calibration, out, list] => weighted(shard, [calibration, out], list, ""),
         ["weighted", shard, calibration, out, list, layers] => weighted(shard, [calibration, out], list, layers),
         ["proxy", shard, calibration, validation, first, second, list, layers] => {
             proxy_run(shard, [calibration, validation, first, second], list, layers)
         }
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn run(args: &[&str]) -> Result<(), String> {
+    match args {
+        ["spectrum" | "weighted" | "proxy", ..] => run_weighted(args),
+        ["plan", index, listing] => plan(index, listing, ""),
+        ["plan", index, listing, layers] => plan(index, listing, layers),
+        ["validate", shard, blocks] => validate_shard(shard, blocks),
         ["check-gguf", gguf, dir, layer] => check_order(gguf, dir, layer),
         ["lossless", file, rows, cols] => check_lossless(file, rows, cols),
         ["convert", shard, out, arm_list] => convert_shard(shard, out, arm_list, ""),

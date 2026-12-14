@@ -27,19 +27,36 @@ pub struct Recipe {
     pub fix: Option<f64>,
 }
 
+/// The `key=value` parts at the end of a recipe.
+#[derive(Default)]
+struct Options {
+    own: Option<f64>,
+    fix: Option<f64>,
+}
+
+fn number(text: &str, part: &str) -> Result<f32, String> {
+    part.parse().map_err(|_| format!("{text}: {part} is not a number"))
+}
+
+/// Takes the options off the end of `parts`.
+fn options(text: &str, parts: &mut Vec<&str>) -> Result<Options, String> {
+    let mut options = Options::default();
+    while let Some((key, value)) = parts.last().and_then(|part| part.split_once('=')) {
+        match key {
+            "own" => options.own = Some(f64::from(number(text, value)?)),
+            "fix" => options.fix = Some(f64::from(number(text, value)?)),
+            _ => return Err(format!("{text}: unknown option {key}")),
+        }
+        parts.pop();
+    }
+    Ok(options)
+}
+
 impl Recipe {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let number = |s: &str| s.parse::<f32>().map_err(|_| format!("{text}: {s} is not a number"));
+        let number = |part: &str| number(text, part);
         let mut parts: Vec<&str> = text.split(':').collect();
-        let (mut own, mut fix) = (None, None);
-        while let Some((key, value)) = parts.last().and_then(|part| part.split_once('=')) {
-            match key {
-                "own" => own = Some(f64::from(number(value)?)),
-                "fix" => fix = Some(f64::from(number(value)?)),
-                _ => return Err(format!("{text}: unknown option {key}")),
-            }
-            parts.pop();
-        }
+        let Options { own, fix } = options(text, &mut parts)?;
         let (name, weighting, power) = match parts[..] {
             [name, "diag", alpha, damp, tau, power] => {
                 let weighting = Weighting::Diagonal { alpha: number(alpha)?, damp: number(damp)?, tau: number(tau)? };

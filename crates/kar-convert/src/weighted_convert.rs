@@ -16,7 +16,7 @@ use crate::gpu::trellis_encoder::TrellisEncoder;
 use crate::output::{OutDir, sha256_hex};
 use crate::planes::Planes;
 use crate::recipe::Recipe;
-use crate::weighted::{Family, Input, compensated, corrections, encode, gated_inputs, guide};
+use crate::weighted::{Family, Guide, Input, compensated, corrections, encode, gated_inputs, guide};
 
 pub struct WeightedConverter<'gpu> {
     pub encoder: TrellisEncoder<'gpu>,
@@ -80,14 +80,26 @@ impl WeightedConverter<'_> {
             let row_weights = rows.row_weights(recipe.power);
             let input = Input::Shared { experts: &per_expert, all: &rows.input, row_weights: &row_weights };
             let guide = guide(recipe.weighting, &input, cols)?;
-            for (m, reference) in matrices.iter().zip(&references) {
-                let start = SystemClock.now();
-                let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
-                self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), reference)?;
-            }
+            self.encode_arm(matrices, recipe, &guide, &references)?;
             if let ([gate, up], Some(lambda)) = (matrices, recipe.fix) {
                 self.leave_corrections([gate, up], recipe, &per_expert, lambda)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Encodes and stores the matrices that share a guide, each beside its reference.
+    fn encode_arm(
+        &self,
+        matrices: &[Matrices],
+        recipe: &Recipe,
+        guide: &Guide,
+        references: &[Vec<f32>],
+    ) -> Result<(), String> {
+        for (m, reference) in matrices.iter().zip(references) {
+            let start = SystemClock.now();
+            let planes = encode(&self.encoder, family(m), &m.weights, guide)?;
+            self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), reference)?;
         }
         Ok(())
     }
@@ -136,14 +148,20 @@ impl WeightedConverter<'_> {
             let up = self.written(m.layer, "up", &recipe.name, blocks)?;
             let gated: Vec<ExpertRows> = gated_inputs(&gate, &up, &per_expert, width);
             let guide = guide(recipe.weighting, &Input::Own(&gated), hidden)?;
-            let start = SystemClock.now();
-            let made_up = recipe.fix.map(|_| self.made_up(m, &recipe.name)).transpose()?;
-            let target = made_up.as_ref().map_or(&m.weights, |(target, _)| target);
-            let planes = encode(&self.encoder, family(m), target, &guide)?;
-            self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), &reference)?;
-            if let Some((_, path)) = made_up {
-                std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-            }
+            self.encode_down(m, recipe, &guide, &reference)?;
+        }
+        Ok(())
+    }
+
+    /// Encodes and stores a down under its guide, and removes the corrections it was aimed with.
+    fn encode_down(&self, m: &Matrices, recipe: &Recipe, guide: &Guide, reference: &[f32]) -> Result<(), String> {
+        let start = SystemClock.now();
+        let made_up = recipe.fix.map(|_| self.made_up(m, &recipe.name)).transpose()?;
+        let target = made_up.as_ref().map_or(&m.weights, |(target, _)| target);
+        let planes = encode(&self.encoder, family(m), target, guide)?;
+        self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), reference)?;
+        if let Some((_, path)) = made_up {
+            std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         }
         Ok(())
     }
