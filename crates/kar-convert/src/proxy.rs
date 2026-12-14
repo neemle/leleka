@@ -13,7 +13,7 @@ use crate::linalg::times_transposed;
 use crate::parallel;
 use crate::planes::Planes;
 use crate::recipe::Recipe;
-use crate::weighted::{Family, Input, compensated, encode, gated_inputs, guide};
+use crate::weighted::{Family, Input, compensated, corrections, encode, gated_inputs, guide};
 
 pub struct Proxy<'a, 'gpu> {
     pub encoder: TrellisEncoder<'gpu>,
@@ -138,7 +138,7 @@ impl Proxy<'_, '_> {
         let target = match recipe.fix {
             Some(lambda) => {
                 let exact = gated_inputs(&first, &second, &per_expert, width);
-                compensated(&third, (&exact, &gated), hidden, lambda)?
+                compensated(&third, &corrections((&exact, &gated), hidden, lambda)?, hidden)
             }
             None => third,
         };

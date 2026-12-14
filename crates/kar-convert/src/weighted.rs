@@ -125,25 +125,34 @@ pub fn gated_inputs(gate: &[f32], up: &[f32], experts: &[ExpertRows], cols: usiz
     parallel::map(experts.len(), one)
 }
 
-/// What `down` should multiply by so that the input it gets gives what its own weights give on the maker's input:
-/// every expert's `down (I + M)`, `M` the ridge prediction of the input's error from the input it gets.
-pub fn compensated(
-    down: &[f32],
+/// What makes up for the error of the input `down` gets: every expert's `M`, `cols x cols`, with which `M z` is the
+/// ridge prediction of `exact - got` from the input `z` it gets.
+pub fn corrections(
     (exact, got): (&[ExpertRows], &[ExpertRows]),
     cols: usize,
     lambda: f64,
 ) -> Result<Vec<f32>, String> {
-    let each = down.len() / got.len();
-    let one = |e: usize| -> Result<Vec<f32>, String> {
+    let one = |e: usize| {
         let missing: Vec<f32> = exact[e].input.iter().zip(&got[e].input).map(|(&a, &b)| a - b).collect();
-        let m = ridge(&got[e].input, &missing, &got[e].weights, cols, lambda)?;
-        let transposed: Vec<f32> = (0..cols).flat_map(|k| (0..cols).map(move |i| (i, k))).map(|(i, k)| m[i * cols + k]).collect();
-        let own = &down[e * each..(e + 1) * each];
-        let added = times_transposed(own, &transposed, cols);
-        Ok(own.iter().zip(&added).map(|(&d, &a)| d + a).collect())
+        ridge(&got[e].input, &missing, &got[e].weights, cols, lambda)
     };
     let parts: Vec<Vec<f32>> = parallel::map(got.len(), one).into_iter().collect::<Result<_, _>>()?;
     Ok(parts.concat())
+}
+
+/// What `down` is aimed at so that the input it gets gives what its own weights give on the maker's input: every
+/// expert's `down (I + M)`.
+pub fn compensated(down: &[f32], corrections: &[f32], cols: usize) -> Vec<f32> {
+    let experts = corrections.len() / (cols * cols);
+    let each = down.len() / experts;
+    let one = |e: usize| {
+        let m = &corrections[e * cols * cols..(e + 1) * cols * cols];
+        let transposed: Vec<f32> = (0..cols * cols).map(|n| m[(n % cols) * cols + n / cols]).collect();
+        let own = &down[e * each..(e + 1) * each];
+        let added = times_transposed(own, &transposed, cols);
+        own.iter().zip(&added).map(|(&d, &a)| d + a).collect::<Vec<f32>>()
+    };
+    parallel::map(experts, one).concat()
 }
 
 /// The sizes of a family: experts of `rows x cols`.

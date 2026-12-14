@@ -1,6 +1,6 @@
 //! `weighted`: the experts of a shard into the arm files of weighted recipes. Gate and up are aimed by the router
 //! input the engine dumped; down by what that input becomes through the gate and up already written for the arm, so a
-//! layer's gate and up shard must come first.
+//! layer's gate and up shard must come first. Under `fix` they also leave a temporary file there for that down.
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,7 @@ use crate::gpu::trellis_encoder::TrellisEncoder;
 use crate::output::{OutDir, sha256_hex};
 use crate::planes::Planes;
 use crate::recipe::Recipe;
-use crate::weighted::{Family, Input, encode, gated_inputs, guide};
+use crate::weighted::{Family, Input, compensated, corrections, encode, gated_inputs, guide};
 
 pub struct WeightedConverter<'gpu> {
     pub encoder: TrellisEncoder<'gpu>,
@@ -29,6 +29,11 @@ pub struct WeightedConverter<'gpu> {
 
 fn file_name(layer: usize, tensor: &str, arm: &str) -> String {
     format!("blk.{layer}.ffn_{tensor}.{arm}")
+}
+
+/// The file of the corrections a layer's gate and up leave for its down, until that down is written.
+fn corrections_name(layer: usize, arm: &str) -> String {
+    format!("blk.{layer}.fix.{arm}")
 }
 
 fn family(m: &Matrices) -> Family {
@@ -80,8 +85,36 @@ impl WeightedConverter<'_> {
                 let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
                 self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), reference)?;
             }
+            if let ([gate, up], Some(lambda)) = (matrices, recipe.fix) {
+                self.leave_corrections([gate, up], recipe, &per_expert, lambda)?;
+            }
         }
         Ok(())
+    }
+
+    /// Writes what makes up for the loss of the gate and up just written, for the layer's down.
+    fn leave_corrections(
+        &self,
+        [gate, up]: [&Matrices; 2],
+        recipe: &Recipe,
+        per_expert: &[ExpertRows],
+        lambda: f64,
+    ) -> Result<(), String> {
+        let (layer, width, blocks) = (gate.layer, gate.shape.cols(), gate.shape.blocks());
+        let exact = gated_inputs(&gate.weights, &up.weights, per_expert, width);
+        let written = |tensor| self.written(layer, tensor, &recipe.name, blocks);
+        let got = gated_inputs(&written("gate")?, &written("up")?, per_expert, width);
+        let values = corrections((&exact, &got), gate.shape.rows(), lambda)?;
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.out.write(&corrections_name(layer, &recipe.name), &bytes)
+    }
+
+    /// Down's target under `fix`, its own weights made up by the corrections gate and up left, and their file.
+    fn made_up(&self, m: &Matrices, arm: &str) -> Result<(Vec<f32>, PathBuf), String> {
+        let path = self.root.join(corrections_name(m.layer, arm));
+        let file = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let values: Vec<f32> = file.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        Ok((compensated(&m.weights, &values, m.shape.cols()), path))
     }
 
     /// The values of a gate or up the arm has written.
@@ -104,8 +137,13 @@ impl WeightedConverter<'_> {
             let gated: Vec<ExpertRows> = gated_inputs(&gate, &up, &per_expert, width);
             let guide = guide(recipe.weighting, &Input::Own(&gated), hidden)?;
             let start = SystemClock.now();
-            let planes = encode(&self.encoder, family(m), &m.weights, &guide)?;
+            let made_up = recipe.fix.map(|_| self.made_up(m, &recipe.name)).transpose()?;
+            let target = made_up.as_ref().map_or(&m.weights, |(target, _)| target);
+            let planes = encode(&self.encoder, family(m), target, &guide)?;
             self.store(m, recipe, (&planes, start.elapsed().as_secs_f64()), &reference)?;
+            if let Some((_, path)) = made_up {
+                std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            }
         }
         Ok(())
     }

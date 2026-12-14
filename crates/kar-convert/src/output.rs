@@ -1,5 +1,5 @@
 //! The converter's output directory: the arm files and one JSON record per file under `records/`. A file appears
-//! under its name only when it is whole; a record only after its file. Nothing else is written or removed.
+//! under its name only when it is whole; a record only after its file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
