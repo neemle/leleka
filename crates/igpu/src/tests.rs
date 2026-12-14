@@ -105,7 +105,72 @@ fn buffer_bytes(gpu: &Gpu) -> isize {
     gpu.device.get_internal_counters().hal.buffer_memory.read()
 }
 
+/// Whether the test harness was started for exactly the test `name`.
+fn asked_for_by_name(name: &str) -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().any(|a| a == "--exact") && args.iter().any(|a| a == name)
+}
+
+/// Runs the test `name` of this binary in a process of its own and fails when it does not pass there.
+fn run_in_own_process(name: &str) {
+    let this = std::env::current_exe().expect("the test binary has a path");
+    let child = std::process::Command::new(this)
+        .args([name, "--exact", "--nocapture"])
+        .output()
+        .expect("the test binary starts");
+    let report = String::from_utf8_lossy(&child.stdout);
+    let messages = String::from_utf8_lossy(&child.stderr);
+    eprint!("{messages}");
+    assert!(
+        child.status.success() && report.contains("1 passed"),
+        "{name} in its own process: {}\n{report}{messages}",
+        child.status
+    );
+}
+
+/// Destroying the device stands in for a loss. It runs in a process of its own, because every other test of
+/// this binary shares the device.
+#[test]
+fn a_lost_device_is_reported_and_left_alone() {
+    const NAME: &str = "tests::a_lost_device_is_reported_and_left_alone";
+    if !asked_for_by_name(NAME) {
+        return run_in_own_process(NAME);
+    }
+    let gpu = match Gpu::new() {
+        Ok(gpu) => gpu,
+        Err(e) => return eprintln!("skipped: {e}"),
+    };
+    let written = gpu.buf_u32(&[0; 1024]);
+    gpu.device.destroy();
+    let reopened = Gpu::new().map(drop);
+    assert!(
+        matches!(reopened, Err(GpuError::Unavailable(_))),
+        "{reopened:?}"
+    );
+    drop(gpu);
+    drop(written);
+}
+
+/// A device failure met while a `Gpu` is dropped is a panic of wgpu. It must stay inside, also while the
+/// caller is already unwinding, where an escaping one would abort the process.
+#[test]
+fn a_panic_of_the_device_never_unwinds_out_of_a_drop() {
+    struct Releasing;
+    impl Drop for Releasing {
+        fn drop(&mut self) {
+            crate::device::contain(|| panic!("the device failed"));
+        }
+    }
+    drop(Releasing);
+    let unwound = std::panic::catch_unwind(|| {
+        let _releasing = Releasing;
+        panic!("the caller failed");
+    });
+    assert!(unwound.is_err());
+}
+
 /// The process device outlives every `Gpu`, so dropping one must free what was written but never submitted.
+/// Counted on Vulkan and DX12, the backends this crate runs on; the others do not count buffer memory.
 #[test]
 fn dropping_a_gpu_frees_an_upload_that_was_never_submitted() {
     const WORDS: usize = 16 << 20;
@@ -114,7 +179,6 @@ fn dropping_a_gpu_frees_an_upload_that_was_never_submitted() {
         Ok(gpu) => gpu,
         Err(e) => return eprintln!("skipped: {e}"),
     };
-    // The backends this crate runs on; the others do not count buffer memory.
     let backend = observer.info.backend;
     if !matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12) {
         return eprintln!("skipped: no buffer memory counter on {backend:?}");

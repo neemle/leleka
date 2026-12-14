@@ -36,7 +36,8 @@ fn devices_open_and_close_from_several_threads_at_once() {
 }
 
 /// The next thread's count. On a stuck thread the process aborts: a panic would leave it running, because
-/// the exit handlers of the driver wait for the same deadlock.
+/// the exit handlers of the driver wait for the same deadlock. The message goes to stderr directly, past the
+/// harness's capture, which the abort would discard.
 fn next_result(finished: &mpsc::Receiver<usize>) -> usize {
     match finished.recv_timeout(LIMIT) {
         Ok(opened) => opened,
@@ -44,7 +45,6 @@ fn next_result(finished: &mpsc::Receiver<usize>) -> usize {
             panic!("a thread that opens and closes devices has failed")
         }
         Err(RecvTimeoutError::Timeout) => {
-            // Written past the test harness's capture, which the abort would discard.
             let _ = writeln!(
                 io::stderr(),
                 "a thread that opens and closes devices is stuck after {LIMIT:?}"

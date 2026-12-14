@@ -1,6 +1,8 @@
 //! The device, its buffers and pipelines, and construction of both.
 
-use std::sync::LazyLock;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 
 use super::{Buf, DeviceExt, GpuError, WeightKind, shaders};
 
@@ -26,20 +28,29 @@ pub struct Gpu {
     pub(super) tile: (u32, u32),
     /// Outputs per thread of the grouped expert products (their own tile: rows per expert are few).
     pub(super) moe_tile: (u32, u32),
+    /// Set when the process device is lost.
+    lost: Arc<AtomicBool>,
 }
 
-/// The process device outlives this value, so what it wrote and never submitted would stay allocated: submit
-/// it and wait, which frees the staging copies and the buffers already dropped.
+/// The process device outlives this value, so what it wrote and never submitted would stay allocated: dropping
+/// it submits that and waits, which frees the staging copies and the buffers already dropped. A lost device is
+/// left alone, and no device failure unwinds out of the drop.
 impl Drop for Gpu {
     fn drop(&mut self) {
-        // wgpu panics on some device failures, and a second panic while unwinding aborts the process.
-        if std::thread::panicking() {
+        if self.lost.load(Ordering::Acquire) {
             return;
         }
-        self.queue.submit([]);
-        // A failed wait leaves nothing to do here: the next submission or poll of the device frees them.
-        let _ = self.device.poll(wgpu::PollType::Wait);
+        contain(|| {
+            self.queue.submit([]);
+            let _ = self.device.poll(wgpu::PollType::Wait);
+        });
     }
+}
+
+/// Runs `call` and keeps a panic inside: wgpu reports a device failure met by `poll` by panicking, and neither
+/// a drop nor an open may pass that on. The panic hook has printed the message by then.
+pub(super) fn contain(call: impl FnOnce()) {
+    let _ = panic::catch_unwind(AssertUnwindSafe(call));
 }
 
 /// Workgroup counts for `threads` threads in workgroups of `wg`, split over two dimensions when the count
@@ -75,7 +86,13 @@ fn no_bias_buffer(device: &wgpu::Device) -> wgpu::Buffer {
     })
 }
 
-type Opened = (wgpu::Device, wgpu::Queue, wgpu::AdapterInfo);
+/// Handles to the process device, its queue and adapter, and the mark wgpu sets when the device is lost.
+type Opened = (
+    wgpu::Device,
+    wgpu::Queue,
+    wgpu::AdapterInfo,
+    Arc<AtomicBool>,
+);
 
 /// The one device of the process, opened on first use and never destroyed: the NVIDIA driver crashes or
 /// deadlocks when several threads create and destroy instances or devices. A failed open stays failed, and a
@@ -103,12 +120,26 @@ fn request_device() -> Result<Opened, String> {
         ..Default::default()
     }))
     .map_err(|e| e.to_string())?;
-    Ok((device, queue, info))
+    let lost = Arc::new(AtomicBool::new(false));
+    let mark = Arc::clone(&lost);
+    device.set_device_lost_callback(move |_, _| mark.store(true, Ordering::Release));
+    Ok((device, queue, info, lost))
 }
 
-/// The process device, as handles of its own for one [`Gpu`].
+/// The process device, as handles of its own for one [`Gpu`], unless it is lost. The poll lets wgpu notice a
+/// loss that no call has met yet.
 fn open_device() -> Result<Opened, GpuError> {
-    DEVICE.clone().map_err(GpuError::Unavailable)
+    let opened = DEVICE
+        .as_ref()
+        .map_err(|e| GpuError::Unavailable(e.clone()))?;
+    let (device, _, _, lost) = opened;
+    contain(|| {
+        let _ = device.poll(wgpu::PollType::Poll);
+    });
+    if lost.load(Ordering::Acquire) {
+        return Err(GpuError::Unavailable("the device is lost".to_owned()));
+    }
+    Ok(opened.clone())
 }
 
 /// A compute pipeline for the WGSL `source`, entry point `main`.
@@ -140,7 +171,7 @@ impl Gpu {
         }
         let moe_tile = moe_tile_from_env(tm, tn);
         let moe_gemm = shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true);
-        let (device, queue, info) = open_device()?;
+        let (device, queue, info, lost) = open_device()?;
         let pipeline = |label: &str, source: String| compute_pipeline(&device, label, source);
         let no_bias = no_bias_buffer(&device);
         Ok(Self {
@@ -161,6 +192,7 @@ impl Gpu {
             info,
             tile: (tm, tn),
             moe_tile,
+            lost,
         })
     }
 
