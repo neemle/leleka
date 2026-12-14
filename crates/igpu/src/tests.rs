@@ -1,6 +1,9 @@
 //! Unit tests of this crate (moved out of `lib.rs` by STRA-338; the test ids are unchanged).
 
+use std::sync::atomic::AtomicBool;
+
 use super::*;
+use crate::device::release_unless_lost;
 
 #[test]
 fn q8_0_repacking_separates_quants_and_half_scales() {
@@ -105,17 +108,21 @@ fn buffer_bytes(gpu: &Gpu) -> isize {
     gpu.device.get_internal_counters().hal.buffer_memory.read()
 }
 
-/// Whether the test harness was started for exactly the test `name`.
-fn asked_for_by_name(name: &str) -> bool {
-    let args: Vec<String> = std::env::args().collect();
-    args.iter().any(|a| a == "--exact") && args.iter().any(|a| a == name)
+/// The arguments of a test process that runs the test `name` and no other.
+fn own_process_args(name: &str) -> [&str; 3] {
+    [name, "--exact", "--nocapture"]
+}
+
+/// Whether this process was started to run the test `name` and no other.
+fn in_own_process(name: &str) -> bool {
+    std::env::args().skip(1).eq(own_process_args(name))
 }
 
 /// Runs the test `name` of this binary in a process of its own and fails when it does not pass there.
 fn run_in_own_process(name: &str) {
     let this = std::env::current_exe().expect("the test binary has a path");
     let child = std::process::Command::new(this)
-        .args([name, "--exact", "--nocapture"])
+        .args(own_process_args(name))
         .output()
         .expect("the test binary starts");
     let report = String::from_utf8_lossy(&child.stdout);
@@ -133,7 +140,7 @@ fn run_in_own_process(name: &str) {
 #[test]
 fn a_lost_device_is_reported_and_left_alone() {
     const NAME: &str = "tests::a_lost_device_is_reported_and_left_alone";
-    if !asked_for_by_name(NAME) {
+    if !in_own_process(NAME) {
         return run_in_own_process(NAME);
     }
     let gpu = match Gpu::new() {
@@ -151,6 +158,16 @@ fn a_lost_device_is_reported_and_left_alone() {
     drop(written);
 }
 
+/// The flush and wait of a dropped `Gpu` runs on a device not marked lost, and on no other.
+#[test]
+fn a_drop_leaves_a_device_marked_lost_alone() {
+    for lost in [false, true] {
+        let mut released = false;
+        release_unless_lost(&AtomicBool::new(lost), || released = true);
+        assert_eq!(released, !lost, "marked lost: {lost}");
+    }
+}
+
 /// A device failure met while a `Gpu` is dropped is a panic of wgpu. It must stay inside, also while the
 /// caller is already unwinding, where an escaping one would abort the process.
 #[test]
@@ -158,7 +175,7 @@ fn a_panic_of_the_device_never_unwinds_out_of_a_drop() {
     struct Releasing;
     impl Drop for Releasing {
         fn drop(&mut self) {
-            crate::device::contain(|| panic!("the device failed"));
+            release_unless_lost(&AtomicBool::new(false), || panic!("the device failed"));
         }
     }
     drop(Releasing);

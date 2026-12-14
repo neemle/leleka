@@ -37,19 +37,23 @@ pub struct Gpu {
 /// left alone, and no device failure unwinds out of the drop.
 impl Drop for Gpu {
     fn drop(&mut self) {
-        if self.lost.load(Ordering::Acquire) {
-            return;
-        }
-        contain(|| {
+        release_unless_lost(&self.lost, || {
             self.queue.submit([]);
             let _ = self.device.poll(wgpu::PollType::Wait);
         });
     }
 }
 
+/// Runs `flush_and_wait` unless the device is marked `lost`, and keeps a panic of it inside.
+pub(super) fn release_unless_lost(lost: &AtomicBool, flush_and_wait: impl FnOnce()) {
+    if !lost.load(Ordering::Acquire) {
+        contain(flush_and_wait);
+    }
+}
+
 /// Runs `call` and keeps a panic inside: wgpu reports a device failure met by `poll` by panicking, and neither
 /// a drop nor an open may pass that on. The panic hook has printed the message by then.
-pub(super) fn contain(call: impl FnOnce()) {
+fn contain(call: impl FnOnce()) {
     let _ = panic::catch_unwind(AssertUnwindSafe(call));
 }
 
