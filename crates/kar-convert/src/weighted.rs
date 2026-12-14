@@ -71,6 +71,20 @@ fn columns(experts: &[ExpertRows], cols: usize, (alpha, damp, tau): (f32, f32, f
     parallel::map(experts.len(), importance)
 }
 
+/// Every expert's factor of its own second-moment matrix, blended with `prior` rows of a matrix of the whole layer.
+fn own_factors(experts: &[ExpertRows], cols: usize, damp: f64, blend: Option<(&[f64], f64)>) -> Result<Guide, String> {
+    let factor = |e: usize| {
+        let mut h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
+        if let Some((layer, prior)) = blend {
+            let count = experts[e].weights.len() as f64;
+            let whole = (count + prior).max(f64::MIN_POSITIVE);
+            h.iter_mut().zip(layer).for_each(|(own, &all)| *own = (count * *own + prior * all) / whole);
+        }
+        trailing_factor(&h, cols, damp)
+    };
+    Ok(Guide::Factors(parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?))
+}
+
 pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Guide, String> {
     Ok(match (weighting, input) {
         (Weighting::Diagonal { alpha, damp, tau }, Input::Shared { experts, .. }) => {
@@ -85,24 +99,9 @@ pub fn guide(weighting: Weighting, input: &Input<'_>, cols: usize) -> Result<Gui
         }
         (Weighting::Carried { damp, own: Some(prior) }, Input::Shared { experts, all, row_weights }) => {
             let layer = second_moment_matrix(all, row_weights, cols, true);
-            let factor = |e: usize| {
-                let mut h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
-                let count = experts[e].weights.len() as f64;
-                let whole = (count + prior).max(f64::MIN_POSITIVE);
-                h.iter_mut().zip(&layer).for_each(|(own, &all)| *own = (count * *own + prior * all) / whole);
-                trailing_factor(&h, cols, damp)
-            };
-            let factors = parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?;
-            Guide::Factors(factors)
+            own_factors(experts, cols, damp, Some((&layer, prior)))?
         }
-        (Weighting::Carried { damp, .. }, Input::Own(experts)) => {
-            let factor = |e: usize| {
-                let h = second_moment_matrix(&experts[e].input, &experts[e].weights, cols, false);
-                trailing_factor(&h, cols, damp)
-            };
-            let factors = parallel::map(experts.len(), factor).into_iter().collect::<Result<_, _>>()?;
-            Guide::Factors(factors)
-        }
+        (Weighting::Carried { damp, .. }, Input::Own(experts)) => own_factors(experts, cols, damp, None)?,
     })
 }
 
@@ -127,11 +126,7 @@ pub fn gated_inputs(gate: &[f32], up: &[f32], experts: &[ExpertRows], cols: usiz
 
 /// What makes up for the error of the input `down` gets: every expert's `M`, `cols x cols`, with which `M z` is the
 /// ridge prediction of `exact - got` from the input `z` it gets.
-pub fn corrections(
-    (exact, got): (&[ExpertRows], &[ExpertRows]),
-    cols: usize,
-    lambda: f64,
-) -> Result<Vec<f32>, String> {
+pub fn corrections((exact, got): (&[ExpertRows], &[ExpertRows]), cols: usize, lambda: f64) -> Result<Vec<f32>, String> {
     let one = |e: usize| {
         let missing: Vec<f32> = exact[e].input.iter().zip(&got[e].input).map(|(&a, &b)| a - b).collect();
         ridge(&got[e].input, &missing, &got[e].weights, cols, lambda)
@@ -164,12 +159,7 @@ pub struct Family {
 }
 
 /// The first trellis stage of `weights` under `guide`.
-pub fn encode(
-    encoder: &TrellisEncoder<'_>,
-    family: Family,
-    weights: &[f32],
-    guide: &Guide,
-) -> Result<Planes, String> {
+pub fn encode(encoder: &TrellisEncoder<'_>, family: Family, weights: &[f32], guide: &Guide) -> Result<Planes, String> {
     match guide {
         Guide::Columns(importance) => {
             let mut all = Vec::with_capacity(weights.len());
@@ -189,7 +179,7 @@ fn diagonal_block(factor: &[f32], cols: usize, block: usize) -> (Vec<f32>, Vec<f
         .flat_map(|i| factor[(first + i) * cols + first..(first + i) * cols + first + BLOCK_WEIGHTS].to_vec())
         .collect();
     let mut importance = vec![0.0f32; BLOCK_WEIGHTS];
-    for row in part.chunks_exact(BLOCK_WEIGHTS) {
+    for row in part.as_chunks::<BLOCK_WEIGHTS>().0 {
         importance.iter_mut().zip(row).for_each(|(sum, &v)| *sum += v * v);
     }
     let mean = importance.iter().sum::<f32>() / BLOCK_WEIGHTS as f32;
@@ -197,28 +187,37 @@ fn diagonal_block(factor: &[f32], cols: usize, block: usize) -> (Vec<f32>, Vec<f
     (part, importance)
 }
 
-/// Encodes block by block along the columns, aiming each at its weights plus what the errors before it leave.
-fn carried(
-    encoder: &TrellisEncoder<'_>,
+/// One block of 256 columns of a family being encoded from its factors.
+struct ColumnBlock<'a> {
     family: Family,
-    weights: &[f32],
-    factors: &[Vec<f32>],
-) -> Result<Planes, String> {
-    let (cols, width) = (family.cols, BLOCK_WEIGHTS);
-    let (rows, per_row) = (family.experts * family.rows, cols / width);
-    let factor_of = |expert: usize| if factors.len() == 1 { 0 } else { expert };
-    let mut codes = vec![0u8; rows * per_row * BLOCK_CODE_BYTES];
-    let mut scales = vec![0u16; rows * per_row];
-    let mut errors = vec![0.0f32; rows * cols];
-    let table = leleka_kar_codec::trellis::value_table::state_values();
-    for block in 0..per_row {
-        let first = block * width;
-        let parts: Vec<(Vec<f32>, Vec<f32>)> =
-            parallel::map(factors.len(), |f| diagonal_block(&factors[f], cols, block));
-        let mut targets = vec![0.0f32; rows * width];
-        zip_chunks((&errors, cols), (&mut targets, width), |row, errors, target| {
-            let which = factor_of(row / family.rows);
-            let (factor, part) = (&factors[which], &parts[which].0);
+    /// One factor for all experts, or one each.
+    factors: &'a [Vec<f32>],
+    /// Every factor's own part of this block and what it counts each column.
+    parts: Vec<(Vec<f32>, Vec<f32>)>,
+    first: usize,
+}
+
+impl<'a> ColumnBlock<'a> {
+    fn new(family: Family, factors: &'a [Vec<f32>], block: usize) -> Self {
+        let parts = parallel::map(factors.len(), |f| diagonal_block(&factors[f], family.cols, block));
+        Self { family, factors, parts, first: block * BLOCK_WEIGHTS }
+    }
+
+    fn factor_of(&self, row: usize) -> usize {
+        if self.factors.len() == 1 { 0 } else { row / self.family.rows }
+    }
+
+    fn rows(&self) -> usize {
+        self.family.experts * self.family.rows
+    }
+
+    /// What every row aims at: its weights plus what the errors before this block leave to repair.
+    fn targets(&self, weights: &[f32], errors: &[f32]) -> Vec<f32> {
+        let (cols, width, first) = (self.family.cols, BLOCK_WEIGHTS, self.first);
+        let mut targets = vec![0.0f32; self.rows() * width];
+        zip_chunks((errors, cols), (&mut targets, width), |row, errors, target| {
+            let which = self.factor_of(row);
+            let (factor, part) = (&self.factors[which], &self.parts[which].0);
             let mut carry = [0.0f32; BLOCK_WEIGHTS];
             for i in 0..width {
                 let line = &factor[(first + i) * cols..(first + i) * cols + first];
@@ -228,22 +227,56 @@ fn carried(
             let own = &weights[row * cols + first..row * cols + first + width];
             target.iter_mut().zip(own).zip(&carry).for_each(|((t, &w), &c)| *t = w + c);
         });
-        let mut block_codes = vec![0u8; rows * BLOCK_CODE_BYTES];
-        let mut block_scales = vec![0u16; rows];
-        let mut importance = Vec::with_capacity(rows * width);
-        (0..rows).for_each(|row| importance.extend_from_slice(&parts[factor_of(row / family.rows)].1));
-        encoder.encode_weighted((&targets, &importance), &mut block_codes, &mut block_scales)?;
-        for (row, (code, &scale)) in block_codes.chunks_exact(BLOCK_CODE_BYTES).zip(&block_scales).enumerate() {
-            let at = row * per_row + block;
-            codes[at * BLOCK_CODE_BYTES..(at + 1) * BLOCK_CODE_BYTES].copy_from_slice(code);
-            scales[at] = scale;
-        }
-        let values = Planes::from_blocks(Arm::TrellisFirst, block_codes, block_scales).values(&table);
-        zip_chunks((&values, width), (&mut errors, cols), |row, values, errors| {
+        targets
+    }
+
+    fn importance(&self) -> Vec<f32> {
+        (0..self.rows()).flat_map(|row| self.parts[self.factor_of(row)].1.iter().copied()).collect()
+    }
+
+    /// Writes the errors the block's values leave into its columns of `errors`.
+    fn note_errors(&self, weights: &[f32], values: &[f32], errors: &mut [f32]) {
+        let (cols, width, first) = (self.family.cols, BLOCK_WEIGHTS, self.first);
+        zip_chunks((values, width), (errors, cols), |row, values, errors| {
             let own = &weights[row * cols + first..row * cols + first + width];
             let to = &mut errors[first..first + width];
             to.iter_mut().zip(own).zip(values).for_each(|((e, &w), &q)| *e = w - q);
         });
+    }
+}
+
+/// Puts the codes and scales of a column block, row by row, at their places among a matrix's blocks.
+fn place((block_codes, block_scales): (&[u8], &[u16]), (codes, scales): (&mut [u8], &mut [u16]), at: (usize, usize)) {
+    let (block, per_row) = at;
+    let rows = block_codes.as_chunks::<BLOCK_CODE_BYTES>().0.iter().zip(block_scales);
+    for (row, (code, &scale)) in rows.enumerate() {
+        let at = row * per_row + block;
+        codes[at * BLOCK_CODE_BYTES..(at + 1) * BLOCK_CODE_BYTES].copy_from_slice(code);
+        scales[at] = scale;
+    }
+}
+
+/// Encodes block by block along the columns, aiming each at its weights plus what the errors before it leave.
+fn carried(
+    encoder: &TrellisEncoder<'_>,
+    family: Family,
+    weights: &[f32],
+    factors: &[Vec<f32>],
+) -> Result<Planes, String> {
+    let (rows, per_row) = (family.experts * family.rows, family.cols / BLOCK_WEIGHTS);
+    let mut codes = vec![0u8; rows * per_row * BLOCK_CODE_BYTES];
+    let mut scales = vec![0u16; rows * per_row];
+    let mut errors = vec![0.0f32; rows * family.cols];
+    let table = leleka_kar_codec::trellis::value_table::state_values();
+    for block in 0..per_row {
+        let column = ColumnBlock::new(family, factors, block);
+        let targets = column.targets(weights, &errors);
+        let mut block_codes = vec![0u8; rows * BLOCK_CODE_BYTES];
+        let mut block_scales = vec![0u16; rows];
+        encoder.encode_weighted((&targets, &column.importance()), &mut block_codes, &mut block_scales)?;
+        place((&block_codes, &block_scales), (&mut codes, &mut scales), (block, per_row));
+        let values = Planes::from_blocks(Arm::TrellisFirst, block_codes, block_scales).values(&table);
+        column.note_errors(weights, &values, &mut errors);
     }
     Ok(Planes::from_blocks(Arm::TrellisFirst, codes, scales))
 }

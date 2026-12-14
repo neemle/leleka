@@ -62,7 +62,7 @@ impl Planes {
     pub fn from_file(arm: Arm, file: &[u8], blocks_per_expert: usize) -> Result<Self, String> {
         let code_plane = blocks_per_expert * arm.block_code_bytes();
         let expert = code_plane + blocks_per_expert * SCALE_BYTES;
-        if file.is_empty() || file.len() % expert != 0 {
+        if file.is_empty() || !file.len().is_multiple_of(expert) {
             return Err("a file that does not hold whole experts".into());
         }
         let (mut codes, mut scales) = (Vec::new(), Vec::new());

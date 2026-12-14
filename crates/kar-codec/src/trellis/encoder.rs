@@ -100,13 +100,7 @@ impl BlockEncoder {
     }
 
     /// Keeps `path` at `scale` (as stored in f16) if it is the closest encoding so far.
-    fn offer(
-        &self,
-        (weights, importance): (&[f32], &[f32]),
-        scale: f32,
-        path: &[u16; BLOCK_WEIGHTS],
-        best: &mut Best,
-    ) {
+    fn offer(&self, (weights, importance): (&[f32], &[f32]), scale: f32, path: &[u16; BLOCK_WEIGHTS], best: &mut Best) {
         let stored = f32_to_f16_bits(scale);
         let scale = f16_bits_to_f32(stored);
         let error: f64 = path

@@ -106,9 +106,7 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["plan", index, listing] => plan(index, listing, ""),
         ["plan", index, listing, layers] => plan(index, listing, layers),
         ["validate", shard, blocks] => validate_shard(shard, blocks),
-        ["spectrum", dump, layer] => {
-            spectrum::run(Path::new(dump), numbers(layer)?[0], 2048)
-        }
+        ["spectrum", dump, layer] => spectrum::run(Path::new(dump), numbers(layer)?[0], 2048),
         ["weighted", shard, calibration, out, list] => weighted(shard, [calibration, out], list, ""),
         ["weighted", shard, calibration, out, list, layers] => weighted(shard, [calibration, out], list, layers),
         ["proxy", shard, calibration, validation, first, second, list, layers] => {

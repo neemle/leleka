@@ -35,11 +35,7 @@ fn gpu_records(encoder: &TrellisEncoder<'_>, weights: &[f32], importance: &[f32]
 }
 
 /// Returns the number of blocks whose bytes differ.
-fn compare(
-    encoder: &TrellisEncoder<'_>,
-    what: &str,
-    (weights, importance): (&[f32], &[f32]),
-) -> Result<usize, String> {
+fn compare(encoder: &TrellisEncoder<'_>, what: &str, (weights, importance): (&[f32], &[f32])) -> Result<usize, String> {
     let start = SystemClock.now();
     let gpu = gpu_records(encoder, weights, importance)?;
     let gpu_seconds = start.elapsed().as_secs_f64();

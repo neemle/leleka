@@ -42,7 +42,10 @@ impl LayerRows {
         let experts: Vec<u32> = words(&file("ids"))?.into_iter().map(u32::from_le_bytes).collect();
         let router_weights: Vec<f32> = words(&file("w"))?.into_iter().map(f32::from_le_bytes).collect();
         let rows = input.len() / cols;
-        if rows == 0 || input.len() != rows * cols || experts.len() != rows * USED || router_weights.len() != rows * USED
+        if rows == 0
+            || input.len() != rows * cols
+            || experts.len() != rows * USED
+            || router_weights.len() != rows * USED
         {
             return Err(format!("{}: the dump of layer {layer} does not fit {cols} columns", dir.display()));
         }
@@ -58,7 +61,8 @@ impl LayerRows {
 
     /// Every expert's rows; a row's weight is its router weight to the power `power`.
     pub fn per_expert(&self, experts: usize, power: f32) -> Result<Vec<ExpertRows>, String> {
-        let empty = || ExpertRows { input: Vec::new(), weights: Vec::new(), rows: Vec::new(), router_weights: Vec::new() };
+        let empty =
+            || ExpertRows { input: Vec::new(), weights: Vec::new(), rows: Vec::new(), router_weights: Vec::new() };
         let mut out: Vec<ExpertRows> = (0..experts).map(|_| empty()).collect();
         for (at, (&expert, &weight)) in self.experts.iter().zip(&self.router_weights).enumerate() {
             let row = at / USED;
@@ -73,6 +77,6 @@ impl LayerRows {
 
     /// The weight of every dump row over all its experts.
     pub fn row_weights(&self, power: f32) -> Vec<f32> {
-        self.router_weights.chunks_exact(USED).map(|w| w.iter().map(|w| w.powf(power)).sum()).collect()
+        self.router_weights.as_chunks::<USED>().0.iter().map(|w| w.iter().map(|w| w.powf(power)).sum()).collect()
     }
 }

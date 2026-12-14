@@ -10,8 +10,7 @@ const DIRECTIONS: usize = 64;
 pub fn run(dump: &Path, layer: usize, cols: usize) -> Result<(), String> {
     let rows = LayerRows::read(dump, layer, cols)?;
     let weights = rows.row_weights(2.0);
-    let h: Vec<f32> =
-        second_moment_matrix(&rows.input, &weights, cols, true).into_iter().map(|v| v as f32).collect();
+    let h: Vec<f32> = second_moment_matrix(&rows.input, &weights, cols, true).into_iter().map(|v| v as f32).collect();
     let trace: f32 = (0..cols).map(|i| h[i * cols + i]).sum();
     let mut mean = vec![0.0f32; cols];
     let total: f32 = weights.iter().sum();
