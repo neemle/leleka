@@ -1,6 +1,6 @@
 use leleka_model_profile::{
-    Catalog, DecodeSwitches, ExpertResidency, FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MeasuredHost,
-    ModelProfile, NgramTableForm, ProfileError, QWEN4_35B, TensorLayout,
+    Catalog, DecodeSwitches, ExpertResidency, FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal,
+    MeasuredHost, ModelProfile, NgramTableForm, ProfileError, QWEN4_35B, TensorLayout,
 };
 
 const FLASH_NEXT_PROFILE: &str = include_str!("../profiles/flash-next-sm120-32g.yaml");
@@ -170,7 +170,8 @@ fn every_shipped_profile_states_the_decode_switches_its_kernel_set_compiles_in()
     assert_eq!(FLASH_NEXT.decode, DecodeSwitches::OFF);
     assert_eq!(QWEN4_35B.decode, DecodeSwitches { side_streams: true, chain_gr: true });
     let text = include_str!("../profiles/qwen4-35b-sm120-32g.yaml");
-    for (from, to) in [("side_streams: true", "side_streams: 1"), ("side_streams: true", "side_streams: true\n  x: 1")] {
+    for (from, to) in [("side_streams: true", "side_streams: 1"), ("side_streams: true", "side_streams: true\n  x: 1")]
+    {
         assert!(ModelProfile::parse(&text.replace(from, to)).is_err(), "{to}");
     }
 }
@@ -183,8 +184,11 @@ fn a_placement_section_is_bounded_and_strict() {
         ("kv_quant: int8", "kv_quant: int16"),
         ("safety_margin_mib: 512", "safety_margin_mib: 999999"),
         ("expert_residency: auto", "expert_residency: everything"),
-        ("expert_residency: auto", "expert_residency: auto
-  path: x"),
+        (
+            "expert_residency: auto",
+            "expert_residency: auto
+  path: x",
+        ),
     ] {
         let text = include_str!("../profiles/qwen4-35b-sm120-32g.yaml").replace(from, to);
         assert!(ModelProfile::parse(&text).is_err(), "{to}");

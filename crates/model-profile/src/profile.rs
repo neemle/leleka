@@ -1,8 +1,8 @@
 //! One external model profile: its strict schema and the bounds every value must satisfy.
 
+use crate::decode::DecodeSwitches;
 use crate::geometry::Geometry;
 use crate::kernel_set::{GpuGeneration, KernelSet, KernelSetRefusal};
-use crate::decode::DecodeSwitches;
 use crate::placement::Placement;
 use crate::while_working::WhileWorking;
 use serde::Deserialize;

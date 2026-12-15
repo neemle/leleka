@@ -57,11 +57,11 @@ mod tests {
 
     fn assert_planes_decode_in_koference_order(encoded: &EncodedPlanes, planes: &[&[u32]]) {
         let mut decoded = [0.0f32; 5];
-        decode_range(&prefix(&encoded, &BOOK2, planes), 3, &mut decoded).unwrap();
+        decode_range(&prefix(encoded, &BOOK2, planes), 3, &mut decoded).unwrap();
         assert_eq!(decoded, [0.75, -0.75, -0.25, 0.25, 0.75]);
-        decode_range(&prefix(&encoded, &BOOK1, &planes[..1]), 3, &mut decoded).unwrap();
+        decode_range(&prefix(encoded, &BOOK1, &planes[..1]), 3, &mut decoded).unwrap();
         assert_eq!(decoded, [0.5, -0.5, -0.5, 0.5, 0.5]);
-        assert!(decode_range(&prefix(&encoded, &BOOK2, planes), 31, &mut decoded).is_err());
+        assert!(decode_range(&prefix(encoded, &BOOK2, planes), 31, &mut decoded).is_err());
     }
 
     fn write_synthetic_archive(encoded: &EncodedPlanes, planes: &[&[u32]], path: &std::path::Path) {

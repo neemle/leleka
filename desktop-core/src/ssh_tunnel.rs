@@ -188,6 +188,7 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     fn config() -> Config {
         Config {

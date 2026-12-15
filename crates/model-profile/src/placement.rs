@@ -204,7 +204,7 @@ impl Budget<'_> {
 /// layers, then expert 1, ...) so every layer keeps an equal share.
 fn share_experts(layer_slot_bytes: &[u64], experts_per_layer: usize, room: u64) -> (usize, u64) {
     let round: u64 = layer_slot_bytes.iter().fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
-    let rounds = if round == 0 { 0 } else { (room / round).min(experts_per_layer as u64) };
+    let rounds = room.checked_div(round).unwrap_or(0).min(experts_per_layer as u64);
     let (mut resident, mut used) = (rounds as usize * layer_slot_bytes.len(), rounds * round);
     if rounds < experts_per_layer as u64 {
         for &bytes in layer_slot_bytes {
@@ -246,7 +246,6 @@ pub fn allocate(budget: &Budget<'_>) -> Result<Allocation, ContextTooLarge> {
         left_mib: (room - used).div_ceil(MIB),
     })
 }
-
 
 /// What the stack knows before it places anything: the free VRAM, the whole KV session of the launch context on the
 /// card, and what the model cannot stage (its weights outside the routed experts, the working reserve).
@@ -319,7 +318,6 @@ pub fn placement_order(layers: usize, experts_per_layer: usize, resident: usize)
     }
     pairs
 }
-
 
 #[cfg(test)]
 mod tests;
