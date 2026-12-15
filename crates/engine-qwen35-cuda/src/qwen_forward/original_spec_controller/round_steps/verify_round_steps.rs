@@ -86,8 +86,8 @@ fn plan_suffix(
 pub(super) fn window_inputs(r: &Request, plan: &WindowPlan) -> [i32; MAX_T] {
     let mut inputs = [0; MAX_T];
     inputs[0] = r.input;
-    for i in 1..plan.t {
-        inputs[i] = if plan.lookup { plan.suffix_tokens[i - 1] } else { r.drafts.ids()[i - 1] };
+    for (i, input) in inputs.iter_mut().enumerate().take(plan.t).skip(1) {
+        *input = if plan.lookup { plan.suffix_tokens[i - 1] } else { r.drafts.ids()[i - 1] };
     }
     inputs
 }

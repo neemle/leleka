@@ -90,7 +90,7 @@ fn fixed_dimensions(binding: &ModelBinding) -> Fixed {
         .expect("verified vocabulary refused");
     assert_eq!(vocabulary.get(), VOCABULARY as u32);
     let context_length =
-        Dimension::new(u64::from(binding.input_constants().context_length())).expect("verified context refused");
+        Dimension::new(u64::from(binding.input_constants().serving_context_cells())).expect("verified context refused");
     Fixed { vocabulary, context_length }
 }
 

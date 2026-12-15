@@ -46,7 +46,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let end = session.next_position.checked_add(tokens as u64).ok_or(Error::Overflow)?;
         let cells = binding.input_constants().bound_cells();
         let total = verification_total_charge(binding.dims(), tokens, end, cells)?;
-        if end >= u64::from(binding.input_constants().context_length()) {
+        if end >= u64::from(binding.input_constants().serving_context_cells()) {
             return Err(Error::InvalidPosition);
         }
         if total > host_remaining.min(HOST_LIMIT) {

@@ -1,5 +1,3 @@
-//! Files, environment, request framing and counters shared by the PUBLIC pair proofs.
-//! Included by `native_down_candidate_only.rs` and `native_down_public_pair.rs` (each owns its copy of the state).
 use super::{
     CacheCounts, Digest, GenerationRequest, OpenOptions, OpenOptionsExt, Ordering, PathBuf, Read, Sha256, Tokenizer,
     Value, Write, env, json, prepare_prompt, public_renderer,
@@ -26,7 +24,7 @@ const METADATA_KEYS: [&str; 8] = [
 
 pub(super) fn reserve_artifacts(bytes: usize) -> std::io::Result<()> {
     ARTIFACT_BYTES
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
             current.checked_add(bytes).filter(|next| *next <= ARTIFACT_CAP)
         })
         .map(|_| ())

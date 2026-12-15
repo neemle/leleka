@@ -112,10 +112,10 @@ impl<'driver> QwenSession<'driver> {
             return Err(Error::IdentityMismatch);
         }
         let mut qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
-        for slot in 0..STATE_CAPACITY {
-            if self.qsa_layers[slot] {
-                qsa[slot] = Some(self.resident_qsa_states[slot].clone().ok_or(Error::IdentityMismatch)?);
-            } else if self.resident_qsa_states[slot].is_some() {
+        for ((target, &is_qsa), state) in qsa.iter_mut().zip(&self.qsa_layers).zip(&self.resident_qsa_states) {
+            if is_qsa {
+                *target = Some(state.clone().ok_or(Error::IdentityMismatch)?);
+            } else if state.is_some() {
                 return Err(Error::IdentityMismatch);
             }
         }
@@ -178,9 +178,10 @@ impl<'driver> QwenSession<'driver> {
         Ok((end, Position::new(end, self.binding.position_dimension())?))
     }
     fn check_qsa(&self, qsa: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY], end: u64) -> Result<()> {
-        for slot in 0..(self.binding.layers() as usize).min(STATE_CAPACITY) {
+        let covered = (self.binding.layers() as usize).min(STATE_CAPACITY);
+        for (slot, (&is_qsa, prior)) in self.qsa_layers.iter().zip(qsa).enumerate().take(covered) {
             let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
-            match (self.qsa_layers[slot], &qsa[slot]) {
+            match (is_qsa, prior) {
                 (true, Some(prior)) => {
                     if prior.layer() != layer {
                         return Err(Error::IdentityMismatch);
@@ -209,9 +210,10 @@ impl<'driver> QwenSession<'driver> {
         at: Position,
     ) -> Result<()> {
         self.check_state_ple(ple, at)?;
-        for slot in 0..(self.binding.layers() as usize).min(STATE_CAPACITY) {
+        let covered = (self.binding.layers() as usize).min(STATE_CAPACITY);
+        for (slot, (&is_gdn, prior)) in self.gdn_layers.iter().zip(gdn).enumerate().take(covered) {
             let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
-            match (self.gdn_layers[slot], &gdn[slot]) {
+            match (is_gdn, prior) {
                 (true, Some(prior)) => prior.validate(&self.binding, &self.gdn_owner, layer, at)?,
                 (false, None) => {}
                 _ => return Err(Error::IdentityMismatch),

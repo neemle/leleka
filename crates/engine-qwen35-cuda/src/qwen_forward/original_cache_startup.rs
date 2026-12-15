@@ -288,8 +288,8 @@ mod per_layer_plan_tests {
         assert_eq!(plan.slots, q * 48);
         assert!(q < quota && q > 0);
         assert!(plan.bytes().unwrap() <= before / 4 * 3);
-        for layer in 0..48 {
-            assert!(plan.sizes[layer * q..(layer + 1) * q].iter().all(|&s| s == lb[layer]));
+        for (layer, &bytes) in lb.iter().enumerate() {
+            assert!(plan.sizes[layer * q..(layer + 1) * q].iter().all(|&s| s == bytes));
         }
         assert!(!plan.shrink_to(0).unwrap());
     }

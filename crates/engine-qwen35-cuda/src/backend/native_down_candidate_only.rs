@@ -19,7 +19,6 @@ use std::{
 // EXACT existing daemon pure renderer, Effort::None. No hand-built ChatML.
 use leleka_gateway_text::prompt as public_renderer;
 // Files, request framing and counters shared with the one-load pair (native_down_public_pair.rs).
-#[path = "native_down_pair_io.rs"]
 mod pair_io;
 use pair_io::*;
 // The retained completed Native arm and the checks of the MTP window witnesses.

@@ -257,7 +257,7 @@ fn open_per_job(
             binding.with_moe_routed_source(&members[i], binding_error, |source| {
                 let admitted = admit_job(source, &mut held[at], &opened[i].0);
                 let finish = source.finish().map_err(binding_error);
-                admitted.and_then(|()| finish)
+                admitted.and(finish)
             })?;
         }
     }

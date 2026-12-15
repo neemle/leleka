@@ -41,25 +41,6 @@ fn arena_serves_chunk(rows: usize, arena_capacity: usize, executor_capacity: usi
     rows != 0 && rows <= arena_capacity && arena_capacity <= executor_capacity
 }
 
-#[cfg(test)]
-mod arena_tests {
-    use super::arena_serves_chunk;
-
-    #[test]
-    fn a_smaller_arena_serves_a_chunk_that_fits_it() {
-        assert!(arena_serves_chunk(1815, 2048, 8192));
-        assert!(arena_serves_chunk(512, 512, 8192));
-        assert!(arena_serves_chunk(8192, 8192, 8192));
-    }
-
-    #[test]
-    fn an_arena_that_cannot_hold_the_rows_or_exceeds_the_executor_is_refused() {
-        assert!(!arena_serves_chunk(0, 2048, 8192));
-        assert!(!arena_serves_chunk(513, 512, 8192));
-        assert!(!arena_serves_chunk(100, 16384, 8192));
-    }
-}
-
 /// Traces a failing step of the chunk and passes the error on.
 fn trace_error(step: &str, error: Error) -> Error {
     crate::bringup_trace!("DBG[{:.0}s] {step} err {error:?}", crate::qwen_forward::original_serve_stack::dbg_el());
@@ -245,5 +226,24 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if cleanup.is_err() || self.context.is_poisoned() {
             self.failed = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod arena_tests {
+    use super::arena_serves_chunk;
+
+    #[test]
+    fn a_smaller_arena_serves_a_chunk_that_fits_it() {
+        assert!(arena_serves_chunk(1815, 2048, 8192));
+        assert!(arena_serves_chunk(512, 512, 8192));
+        assert!(arena_serves_chunk(8192, 8192, 8192));
+    }
+
+    #[test]
+    fn an_arena_that_cannot_hold_the_rows_or_exceeds_the_executor_is_refused() {
+        assert!(!arena_serves_chunk(0, 2048, 8192));
+        assert!(!arena_serves_chunk(513, 512, 8192));
+        assert!(!arena_serves_chunk(100, 16384, 8192));
     }
 }

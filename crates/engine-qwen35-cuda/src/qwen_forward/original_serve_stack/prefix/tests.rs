@@ -159,8 +159,8 @@ fn read_chunks(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], 
     let (resume, stop_after_chunks) = at;
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let options = grid_options(s, resume);
-    let mut chunks = 0;
-    for action in PromptPlan::new(&tokens, ResumePoint::at(resume), None, PlanLimits::new(options, 1024)).unwrap() {
+    let plan = PromptPlan::new(&tokens, ResumePoint::at(resume), None, PlanLimits::new(options, 1024)).unwrap();
+    for (chunks, action) in plan.enumerate() {
         if action.path == PromptPath::FinalSeed {
             break;
         }
@@ -171,7 +171,6 @@ fn read_chunks(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], 
         // a chunk interrupted half way would have written part of its cells: model it by a failing chunk
         d.read(&prompt[action.first..action.first + action.count], action.first);
         s.after_chunk(d, prompt, action.first + action.count).unwrap();
-        chunks += 1;
     }
     false
 }

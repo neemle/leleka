@@ -231,7 +231,7 @@ pub(crate) trait OriginalFirstDraftEngine<Seed> {
 }
 impl DraftPreparation {
     #[cfg(test)]
-    pub(crate) fn from_committed_seed<S, E: OriginalFirstDraftEngine<S>>(
+    pub(crate) fn draft_from_committed_seed<S, E: OriginalFirstDraftEngine<S>>(
         &self,
         engine: &mut E,
         seed: &S,

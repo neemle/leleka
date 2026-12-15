@@ -67,7 +67,7 @@ pub(super) fn admission_reading(
 ) -> Option<u64> {
     let needed = additional.saturating_add(floor);
     // unknown telemetry stays closed
-    let Some(have) = reading else { return None };
+    let have = reading?;
     if have >= needed {
         return reading;
     }

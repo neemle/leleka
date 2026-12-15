@@ -228,5 +228,5 @@ fn config_resolution_follows_the_operator() {
     assert!(PrefixConfig::auto().resolve_budget(Some(80 << 30)) > (30 << 30));
     // the 5090 server after the expert source: a few GiB, not nothing
     let server = PrefixConfig::auto().resolve_budget(Some(14 << 30));
-    assert!(server >= (7 << 30) && server <= (8 << 30), "{server}");
+    assert!((7 << 30..=8 << 30).contains(&server), "{server}");
 }

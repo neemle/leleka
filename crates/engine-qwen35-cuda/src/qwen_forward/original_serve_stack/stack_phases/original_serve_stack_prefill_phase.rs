@@ -332,14 +332,14 @@ fn coverage_by_layer(
     (slots, initial): (&[usize], &[bool]),
 ) -> (f64, f64, f64) {
     let (mut by_prompt, mut oracle, mut by_initial) = (0f64, 0f64, 0f64);
-    for layer in 0..shape.layers {
+    for (layer, &layer_slots) in slots.iter().enumerate().take(shape.layers) {
         let range = layer * shape.experts..(layer + 1) * shape.experts;
         let mut order: Vec<usize> = (0..shape.experts).collect();
         order.sort_by(|&a, &b| prompt[range.start + b].total_cmp(&prompt[range.start + a]));
-        by_prompt += order.iter().take(slots[layer]).map(|&e| f64::from(usage[range.start + e])).sum::<f64>();
+        by_prompt += order.iter().take(layer_slots).map(|&e| f64::from(usage[range.start + e])).sum::<f64>();
         let mut best: Vec<f32> = usage[range.clone()].to_vec();
         best.sort_by(|a, b| b.total_cmp(a));
-        oracle += best.iter().take(slots[layer]).map(|&u| f64::from(u)).sum::<f64>();
+        oracle += best.iter().take(layer_slots).map(|&u| f64::from(u)).sum::<f64>();
         let held = (0..shape.experts).filter(|&e| initial[range.start + e]);
         by_initial += held.map(|e| f64::from(usage[range.start + e])).sum::<f64>();
     }

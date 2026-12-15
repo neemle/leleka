@@ -340,5 +340,5 @@ mod allocate_qk_slot;
 #[cfg(test)]
 use allocate_qk_slot::allocate_qk_slot;
 use allocate_qk_slot::normalize_retained_qk;
-mod chain;
 mod chain_drop;
+mod chain_phases;

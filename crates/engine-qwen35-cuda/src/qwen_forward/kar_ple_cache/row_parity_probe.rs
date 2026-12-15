@@ -101,7 +101,7 @@ fn batch_read_equals_the_sixteen_row_reads() {
     let batch = binding.read_rows_batch(&rows).expect("batch read");
     assert_eq!(batch.len(), rows.len());
     for (i, chunk) in rows.as_chunks::<16>().0.iter().enumerate() {
-        let sixteen = binding.read_rows(chunk.try_into().unwrap()).expect("16-row read");
+        let sixteen = binding.read_rows(chunk).expect("16-row read");
         for (j, packet) in sixteen.iter().enumerate() {
             assert_eq!(packet.payload(), batch[i * 16 + j].payload(), "row {}", chunk[j]);
             assert_eq!(packet.partition(), batch[i * 16 + j].partition(), "row {}", chunk[j]);

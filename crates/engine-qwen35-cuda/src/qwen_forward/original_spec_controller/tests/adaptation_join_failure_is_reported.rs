@@ -235,10 +235,10 @@ fn draft_first_entry_is_a_separate_literal_path_and_drains() {
     let prep = DraftPreparation::new(4, 3, VOCAB, 262_144).unwrap();
     let (point, sampling) = (FirstSeedPoint { cell: 9, token: 5 }, DraftSampling { min_p: 0.0, coupled: false });
     let mut f = First { log: Vec::new(), fail: false };
-    let b = prep.from_committed_seed(&mut f, &0u8, point, sampling).unwrap();
+    let b = prep.draft_from_committed_seed(&mut f, &0u8, point, sampling).unwrap();
     assert_eq!(b.produced(), 3);
     assert_eq!(f.log, ["replay", "seed", "chain", "chain", "drain"]);
     let mut f = First { log: Vec::new(), fail: true };
-    assert_eq!(prep.from_committed_seed(&mut f, &0u8, point, sampling).err(), Some(Error::CudaExecution));
+    assert_eq!(prep.draft_from_committed_seed(&mut f, &0u8, point, sampling).err(), Some(Error::CudaExecution));
     assert_eq!(f.log.last(), Some(&"drain"));
 }

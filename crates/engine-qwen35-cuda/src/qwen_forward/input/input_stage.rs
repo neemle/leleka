@@ -253,7 +253,7 @@ pub(super) fn validate_ids(
     pos: Position,
 ) -> Result<()> {
     let vocabulary = Dimension::new(u64::from(VOCABULARY))?;
-    let context = Dimension::new(u64::from(constants.context_length()))?;
+    let context = Dimension::new(u64::from(constants.serving_context_cells()))?;
     if token != TokenId::new(u64::from(token.get()), vocabulary)? || pos != Position::new(pos.get(), context)? {
         return Err(Error::IdentityMismatch);
     }

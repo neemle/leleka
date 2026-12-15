@@ -21,7 +21,7 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
         };
         let caches = ChunkCaches { kar: self.kar.as_deref_mut(), moe: &mut *self.moe, arena: &mut *arena };
         let draft = ChunkDraft { session: &mut *self.draft, embedding: self.embedding, policy: self.scalar_policy };
-        let pending = self.executor.forward(target, caches, draft, || cancel());
+        let pending = self.executor.forward(target, caches, draft, &mut *cancel);
         let pending = forward_outcome(pending, cancel)?;
         crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
         let _span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::Publish, None);
