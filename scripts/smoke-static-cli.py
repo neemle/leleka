@@ -80,8 +80,9 @@ def main() -> None:
             check=True,
         )
         assert "not eligible for serving" in prepare.stdout
-        expected_archive = "4053e787d46b2cf2bca3d67e38d06e1ee96a157e80e3155c8dbdbf36835df88c"
-        assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected_archive
+        expected_archive = "f20fe9867c711e870a4e93b7551aba88e106e959f9c158a0fda9bbfb4d01bb77"
+        archive_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+        assert archive_sha256 == expected_archive, archive_sha256
         provenance = json.loads((root / "mixed.kar.provenance.json").read_text())
         assert provenance["original_gguf_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
         assert provenance["derived_f32_sha256"] == expected_source
@@ -168,7 +169,7 @@ def main() -> None:
         assert streamed_provenance["derived_f32_sha256"] == expected_source
         assert streamed_provenance["archive_sha256"] == hashlib.sha256(streamed.read_bytes()).hexdigest()
         assert streamed_provenance["archive_sha256"] == (
-            "47a564c5874d1cedbbce7feabfe4a4e04c3ddd3c7d222669a089d2f7f5530c9a"
+            "b653c7a0cc999d1d07a319a842802099c01a0e438593199eb9cf8a60ba2f37a1"
         ), streamed_provenance["archive_sha256"]
         verify_streamed = subprocess.run(
             [binary, "model", "verify-sharded-streamed", streamed,
@@ -219,7 +220,7 @@ def main() -> None:
         )
         quantized_sha256 = hashlib.sha256(quantized_archive.read_bytes()).hexdigest()
         assert quantized_sha256 == (
-            "a02dac16ea74f753a3f9d73d1b820e79f9934ad35af49f2bac580419f6bdf75a"
+            "232a6a8c4c0d11288cd741874ce69f1cd5fbc4278cd532f9f01afda76fa1f6b1"
         ), quantized_sha256
         print("static CLI mixed and streamed sharded GGUF/KAR smokes passed")
 

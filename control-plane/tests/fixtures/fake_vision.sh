@@ -1,7 +1,12 @@
 #!/bin/sh
 # A stand-in for strata-vision (tools/vision/strata_vision.cpp): the same line protocol, no model.
-# usage: fake_vision.sh MODE LOGDIR [strata-vision arguments...]
-mode="$1"; dir="$2"; shift 2
+# It is started with the real argument list and nothing else, so a test needs no wrapper script written at run time:
+# a script written and executed by a multithreaded test process fails now and then with "Text file busy", because a
+# fork in another thread inherits the still open write descriptor. The log directory is the directory of the --mmproj
+# path and the mode (ok, err, die or badready) is the file name of the --model path without its .gguf suffix.
+# usage: fake_vision.sh --mmproj LOGDIR/mmproj.gguf --model LOGDIR/MODE.gguf [more strata-vision arguments...]
+dir=$(dirname "$2")
+mode=$(basename "$4" .gguf)
 printf '%s\n' "$*" >> "$dir/starts.log"
 case "$mode" in
   badready) printf 'NOPE\n'; exit 1 ;;
