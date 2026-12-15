@@ -8,6 +8,8 @@ use super::{
 };
 
 type PcieSource<'a, 'ctx> = Option<&'a OriginalVerifyPcieSource<'a, 'ctx>>;
+/// One resident slot of the plan: its device address and the entries it holds.
+type VramRegion<'a> = (u64, &'a [u16]);
 
 /// The PCIe spans of the source, or none without one.
 pub(super) fn pcie_spans<'a>(pcie: Option<&OriginalVerifyPcieSource<'a, '_>>) -> &'a [[ResidentExpertBankSpan; 3]] {
@@ -186,7 +188,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         &self,
         plan: &OriginalVerifyGpuPlan,
         layout: &PlanLayout,
-        (vram, aliases): (&[(u64, &[u16])], &[[u64; 3]]),
+        (vram, aliases): (&[VramRegion<'_>], &[[u64; 3]]),
         (kernel, staging, stride): (bool, u64, usize),
     ) -> Result<Vec<u8>> {
         let g = self.bank.geometry();

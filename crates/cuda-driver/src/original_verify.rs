@@ -109,6 +109,8 @@ pub struct OriginalVerifyCanonicalGdn<'ctx> {
     inner: Rc<Canonical<'ctx>>,
 }
 
+/// The sealed window modules loaded so far: the asset name, the module and the kernel names it provides.
+pub(crate) type WindowModules = Vec<(&'static str, Rc<Module>, Vec<&'static str>)>;
 struct Physical<'ctx> {
     context: &'ctx Context<'ctx>,
     layout: OriginalVerifyLayout,
@@ -117,7 +119,7 @@ struct Physical<'ctx> {
     mapped: [RefCell<Option<MappedAllocation>>; 15],
     module: Option<Module>,
     qsa_module: Option<Module>,
-    window: RefCell<Vec<(&'static str, Rc<Module>, Vec<&'static str>)>>,
+    window: RefCell<WindowModules>,
     generation: Cell<u64>,
     failed: Cell<bool>,
 }

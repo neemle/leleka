@@ -8,6 +8,8 @@ use super::{
 use crate::CurrentGuard;
 
 type Primary = Vec<(i32, i32, usize)>;
+/// A (layer, expert) pair of the routed experts.
+type LayerExpert = (i32, i32);
 
 /// Where every expert of the complement lands in the arena, and the limits it was planned against.
 pub(super) struct Layout {
@@ -143,7 +145,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         &self,
         cache: &OriginalExpertCache<'ctx>,
         (primary, slot_bytes): (&Primary, &[usize]),
-        (additional, rank): (&[(i32, i32)], Option<&[(i32, i32)]>),
+        (additional, rank): (&[LayerExpert], Option<&[LayerExpert]>),
         options: OriginalResidentOptions,
     ) -> Result<Layout> {
         let (offsets, bytes) = self.plan(primary, additional)?;

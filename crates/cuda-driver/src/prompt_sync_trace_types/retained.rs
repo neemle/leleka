@@ -3,7 +3,7 @@
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use super::original_verify;
-use super::{Cell, Rc, RefCell, ffi};
+use super::{Cell, RefCell, ffi};
 use crate::vram_ledger::Ledger;
 use leleka_cuda_model::serving_context::ServingContext;
 
@@ -15,7 +15,7 @@ pub(crate) struct Retained {
     pub(crate) serving: ServingContext,
     /// Sealed verify-window modules loaded under this context, shared by every verifier bank created later
     /// (the serve path assembles one per request) and unloaded with the context.
-    pub(crate) window_modules: RefCell<Vec<(&'static str, Rc<original_verify::abi::Module>, Vec<&'static str>)>>,
+    pub(crate) window_modules: RefCell<original_verify::WindowModules>,
     /// Buffers released while a prompt chunk's expert copies are in flight (cuMemFree synchronizes the whole
     /// device and would wait for every queued copy): freed by `flush_deferred_frees`. They stay charged.
     pub(crate) deferred_frees: RefCell<Vec<(ffi::BufferHandle, usize)>>,

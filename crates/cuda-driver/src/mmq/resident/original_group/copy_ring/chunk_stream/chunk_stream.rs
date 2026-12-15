@@ -6,6 +6,9 @@ use super::{
     MAX_EXPERTS, MAX_LAYERS, Ordering, Result, Stats,
 };
 
+/// The device buffer an entry copies into and the byte count it holds.
+type CopyTarget = (BufferHandle, usize);
+
 fn env_number(name: &str) -> Option<usize> {
     crate::settings::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok())
 }
@@ -80,7 +83,7 @@ impl ChunkStream {
     }
     fn check_shapes(
         first: u8,
-        (targets, copied, used, starts): (&[(BufferHandle, usize)], &[usize], &[usize], &[usize]),
+        (targets, copied, used, starts): (&[CopyTarget], &[usize], &[usize], &[usize]),
     ) -> Result<()> {
         if targets.is_empty()
             || copied.len() != targets.len()

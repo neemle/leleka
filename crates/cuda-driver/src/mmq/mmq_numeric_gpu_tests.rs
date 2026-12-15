@@ -129,8 +129,11 @@ fn run_format(
     assert_eq!(context.allocated_bytes(), 0);
 }
 
+/// One format with its raw weights and its token-count cases.
+type FormatInput = (MmqFormat, (Vec<u8>, Vec<Case>));
+
 /// Each format's raw weights and its three token-count cases.
-fn format_inputs(receipt: &Receipt) -> Vec<(MmqFormat, (Vec<u8>, Vec<Case>))> {
+fn format_inputs(receipt: &Receipt) -> Vec<FormatInput> {
     [
         (18, MmqFormat::Iq3XxsGateUp, 640, 2560, 627200, 0),
         (22, MmqFormat::Iq2SGateUp, 640, 2560, 524800, 0),

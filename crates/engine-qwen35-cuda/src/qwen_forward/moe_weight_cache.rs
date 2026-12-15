@@ -62,6 +62,9 @@ pub(crate) struct WeightCacheCounters {
     pub upload_bytes: u64,
     pub eviction_bytes: u64,
 }
+/// The resolved bank spans and formats of one admitted (layer, expert).
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+type AdmittedSpans = ([leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3], [MmqFormat; 3]);
 // One allocation per actual descriptor. Dual storage is shared by native and
 // experimental MMQ consumers; the native logical extent never exposes a view.
 enum EncodedWeight<'ctx> {
@@ -196,8 +199,7 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// and valid for the same bank (its address is kept); a later chunk takes them without re-walking the binding
     /// (descriptors, bank spans).
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    original_span_cache:
-        (usize, Vec<Option<([leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3], [MmqFormat; 3])>>),
+    original_span_cache: (usize, Vec<Option<AdmittedSpans>>),
     /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the
     /// host
     /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.

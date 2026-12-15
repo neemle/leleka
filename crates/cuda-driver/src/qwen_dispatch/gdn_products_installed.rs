@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::{Device, Driver, GdnGates, GdnQkv, GdnStepProducts, GdnStepResult};
+/// The expected output of the last pattern with the qk and h inputs it ran on.
+type LastPattern = ([Vec<u8>; 2], Vec<u8>, Vec<u8>);
 fn encode(values: impl Iterator<Item = f32>) -> Vec<u8> {
     values.flat_map(f32::to_le_bytes).collect()
 }
@@ -128,7 +130,7 @@ impl<'a> Rig<'a> {
         read_pair(&self.outputs[2], &self.outputs[3])
     }
     /// Two patterns, each against the old step; the expected output and products of the last one.
-    fn patterns(&mut self, context: &Context<'_>) -> Result<([Vec<u8>; 2], Vec<u8>, Vec<u8>)> {
+    fn patterns(&mut self, context: &Context<'_>) -> Result<LastPattern> {
         let mut last = None;
         for pattern in 0..2usize {
             let host = Host::pattern(pattern);
@@ -142,7 +144,7 @@ impl<'a> Rig<'a> {
     }
     /// Only unused portions are poisoned. The same original old
     /// expected output proves exact fixed subrange association.
-    fn poisoned_tails(&mut self, context: &Context<'_>, last: ([Vec<u8>; 2], Vec<u8>, Vec<u8>)) -> Result<()> {
+    fn poisoned_tails(&mut self, context: &Context<'_>, last: LastPattern) -> Result<()> {
         let (expected, mut qk, mut h) = last;
         for bytes in qk[16384..].as_chunks_mut::<4>().0.iter_mut() {
             bytes.copy_from_slice(&f32::NAN.to_le_bytes());

@@ -33,6 +33,9 @@ pub(super) fn check_handoff<'ctx>(
     Ok((3 * 10240 + GR_OUTPUT_DEVICE_BYTES / 4 + 4, differences))
 }
 
+// The reference residual and the reference FFN trace.
+type HandoffReference = (Box<[f32]>, Vec<Vec<u8>>);
+
 // Original fresh allocation/kernel/readback plus canonical host H2D FIRST. The following fresh FFN trace cannot
 // come from the candidate. Returns the reference residual and the reference FFN trace.
 fn handoff_reference<'ctx>(
@@ -41,7 +44,7 @@ fn handoff_reference<'ctx>(
     binding: &BindingIdentity,
     (input, block, coefficients): (&[f32], &[f32], &[f32; 4]),
     weights: &[DeviceBuffer<'_>; 4],
-) -> Result<(Box<[f32]>, Vec<Vec<u8>>)> {
+) -> Result<HandoffReference> {
     scratch.write(binding, context, input)?;
     let reference = fresh_inject(context, scratch.buffer(context)?, block, coefficients)?;
     scratch.write(binding, context, &reference)?;

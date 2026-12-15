@@ -211,15 +211,18 @@ pub struct GdnReplayBuffers<'a> {
     pub readout: &'a DeviceBuffer<'a>,
 }
 
+/// The candidate state and history as words, in the order fetched.
+type CandidateWords = (Box<[f32]>, Box<[f32]>);
+
 /// Completed drain. A numerical refusal withholds the candidate state and history.
 pub struct GdnFusedCompletion {
     refusal: Option<GdnFusedStage>,
-    fetched: Option<(Box<[f32]>, Box<[f32]>)>,
+    fetched: Option<CandidateWords>,
 }
 struct Drained {
     refusal: Option<GdnFusedStage>,
     deferred: Option<Error>,
-    fetched: Option<(Box<[f32]>, Box<[f32]>)>,
+    fetched: Option<CandidateWords>,
 }
 
 #[cfg(test)]

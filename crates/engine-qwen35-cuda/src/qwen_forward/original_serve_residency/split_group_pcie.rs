@@ -8,6 +8,9 @@ use super::{
 };
 use crate::model_binding::weight_binding::RoutedShape;
 
+/// The (score, expert) candidates or victims of one layer.
+type ScoredExperts = Vec<(f32, usize)>;
+
 /// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged,
 /// the share
 /// is still `nmiss * pcie_num >> 8` of ALL the misses but capped by the number that are eligible, and it is the last
@@ -252,7 +255,7 @@ fn partition_layer(
     layer: usize,
     resident: &impl Fn(usize, usize) -> bool,
     min_count: f32,
-    (cand, vict): (&mut Vec<(f32, usize)>, &mut Vec<(f32, usize)>),
+    (cand, vict): (&mut ScoredExperts, &mut ScoredExperts),
 ) {
     for (e, &value) in u.iter().enumerate() {
         if !resident(layer, e) {

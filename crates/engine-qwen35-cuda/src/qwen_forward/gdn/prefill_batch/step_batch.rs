@@ -2,7 +2,7 @@
 //! resident matrices, run the closed batch program and settle. Edges are minted only after the whole batch drained
 //! finite and the chunk device adopted the final state; a refusal marks the chunk device and, on CUDA failure, the
 //! transport.
-use crate::qwen_forward::gdn::shape_of;
+use crate::qwen_forward::gdn::{StateHistory, shape_of};
 
 use super::{
     BoundLayerKind, Buffers, ChunkReady, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GDN_BATCH_EPSILON,
@@ -173,7 +173,7 @@ pub(super) fn run_gdn_program<'ctx, G: GdnGemm>(
     tokens: usize,
     ops: &GdnOperands<'_, 'ctx>,
     bytes: &WindowBytes<'_, 'ctx>,
-) -> Result<(Box<[f32]>, Box<[f32]>)> {
+) -> Result<StateHistory> {
     let resources_context = resources.context;
     let GdnBatchResources { batch, scratch, buffers, .. } = &mut *resources;
     let buffers = buffers.as_mut().ok_or(Error::IdentityMismatch)?;
@@ -213,7 +213,7 @@ fn launch_program<'l, 'ctx>(
 }
 
 /// Latches the actor-wide failure flag when CUDA execution refused the batched program.
-pub(super) fn latch_cuda_failure(operation: &Result<(Box<[f32]>, Box<[f32]>)>, failed: &Cell<bool>) {
+pub(super) fn latch_cuda_failure(operation: &Result<StateHistory>, failed: &Cell<bool>) {
     if matches!(operation, Err(Error::CudaExecution)) {
         failed.set(true);
     }
@@ -223,7 +223,7 @@ pub(super) fn latch_cuda_failure(operation: &Result<(Box<[f32]>, Box<[f32]>)>, f
 /// poisoned-context cleanup; nothing is freed or reissued ahead of the driver's drain. All edges are minted only
 /// after the whole batch drained finite and the chunk device adopted the final state.
 pub(super) fn settle_gdn<'ctx>(
-    operation: Result<(Box<[f32]>, Box<[f32]>)>,
+    operation: Result<StateHistory>,
     owner: &mut GdnChunkDevice<'ctx>,
     micro: &GdnChunkMicro,
     binding: &ModelBinding,

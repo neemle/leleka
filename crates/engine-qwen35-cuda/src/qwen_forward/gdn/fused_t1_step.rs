@@ -14,7 +14,7 @@ use super::chunk_producer::RowEnv;
 use super::{
     BoundLayerKind, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixRole,
     GdnPrior, GdnReady, GdnStage, GrRole, LayerId, MirrorStep, ModelBinding, ProjectedQkvSource, QwenStepTxn,
-    ResidualReady, Result, Stage, chain, preflight_budget, validate_values,
+    ResidualReady, Result, Stage, StateHistory, chain, preflight_budget, validate_values,
 };
 use leleka_cuda_driver::GdnFusedT1;
 
@@ -94,7 +94,7 @@ fn settle_cached_fused<'ctx>(
     env: RowEnv<'_, 'ctx>,
     chain: chain::Chain<'ctx>,
     step: MirrorStep<'_, 'ctx>,
-    operation: Result<(Box<[f32]>, Box<[f32]>)>,
+    operation: Result<StateHistory>,
 ) -> Result<GdnReady> {
     let MirrorStep { mirror, candidate: mut mirror_next, .. } = step;
     if matches!(operation, Err(Error::CudaExecution)) {
@@ -132,7 +132,7 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
         step: &mut MirrorStep<'_, 'ctx>,
         source: ProjectedQkvSource<'_, '_, '_, '_>,
         fused: &mut GdnFusedT1<'ctx>,
-    ) -> Result<(Box<[f32]>, Box<[f32]>)> {
+    ) -> Result<StateHistory> {
         let ProjectedQkvSource { txn, projection } = source;
         let ops = self.cached_operands(chain, txn, projection)?;
         let prior = step.prior;

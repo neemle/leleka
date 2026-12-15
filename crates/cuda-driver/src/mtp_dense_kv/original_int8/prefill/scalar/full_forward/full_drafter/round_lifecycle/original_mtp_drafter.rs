@@ -197,9 +197,12 @@ impl OriginalMtpResumePlan {
     }
 }
 
+/// One resume copy: the device address, the host address and the byte count.
+type ResumeCopy = (u64, u64, usize);
+
 /// At most two wrapping runs * four actual INT8 runs. ALL bounds and
 /// source/whole-owner loans are established before the first command.
-fn resume_copies(ring: &MtpOriginalInt8<'_>, plan: &OriginalMtpResumePlan) -> Result<([(u64, u64, usize); 8], usize)> {
+fn resume_copies(ring: &MtpOriginalInt8<'_>, plan: &OriginalMtpResumePlan) -> Result<([ResumeCopy; 8], usize)> {
     let mut copies = [(0u64, 0u64, 0usize); 8];
     let mut count = 0;
     let mut block = plan.begin;

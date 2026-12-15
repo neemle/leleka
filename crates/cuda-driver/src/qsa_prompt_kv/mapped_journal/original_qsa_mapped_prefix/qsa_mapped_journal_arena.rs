@@ -84,12 +84,15 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     }
 }
 
+/// The addresses of one streamed layer's window KV, in the order of `window_kv_addresses`.
+pub(crate) type WindowKvAddresses = ([u64; 4], u64, [u64; 4], [u64; 7], usize);
+
 impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     /// Fixed device addresses the captured verifier window binds for this layer's streamed INT8 KV:
     /// (resident pools `[k_q, v_q, k_scale, v_scale]`, page table, host copy `[k_q, v_q, k_scale, v_scale]`,
     /// resolver `[table, slot_block, slot_stamp, slot_ref, ctl, miss_block, miss_slot]`, resident page count).
     /// Read only: no coverage, epoch or resolver state changes.
-    pub(crate) fn window_kv_addresses(&self) -> Result<([u64; 4], u64, [u64; 4], [u64; 7], usize)> {
+    pub(crate) fn window_kv_addresses(&self) -> Result<WindowKvAddresses> {
         self.validate_context(self.owner.context)?;
         // The captured window launches the resolver against these slots: it must have been reset (zeroed
         // page table / slot stamps) by an owner call first, exactly like the prompt paths do lazily.

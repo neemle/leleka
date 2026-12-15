@@ -5,7 +5,10 @@ use crate::env_switch::{EnvSwitch, rules};
 use std::sync::Mutex;
 use std::time::Duration;
 
-static TOTALS: Mutex<Vec<(&'static str, usize, &'static str, Duration, u32)>> = Mutex::new(Vec::new());
+/// One timed command: its area, the command count, its label, the total wall time and the sample count.
+type CommandTotal = (&'static str, usize, &'static str, Duration, u32);
+
+static TOTALS: Mutex<Vec<CommandTotal>> = Mutex::new(Vec::new());
 
 /// Whether per-command timing is on (both switches set).
 #[inline]
