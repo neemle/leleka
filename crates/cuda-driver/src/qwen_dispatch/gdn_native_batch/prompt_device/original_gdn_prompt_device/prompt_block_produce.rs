@@ -25,7 +25,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         self.prepare_tensor_core()?;
         let commands = self.build_commands(&handles, weights.formats, t)?;
         let values = self.drain(workspace, commands, history, (&handles, t))?;
-        Ok((read.from_completed_block(), values))
+        Ok((read.into_completed_block(), values))
     }
     fn admit(
         &self,

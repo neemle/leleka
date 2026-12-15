@@ -186,7 +186,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.pending.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let next_fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
         // Retain the real Arc/Rc-backed registered source BEFORE any enqueue.
-        self.pending.push(RetainedFill::Mapped { bank, spans });
+        self.pending.push(RetainedFill::Mapped { bank, spans: Box::new(spans) });
         let guard = self.context.enter()?;
         let operation = self.copy_pending_fill(handle, capacity, own_stream);
         let result = combine(operation, guard.finish());

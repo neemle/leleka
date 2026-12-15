@@ -17,7 +17,7 @@ enum State {
     NeedsRefill,
 }
 enum RetainedFill<'ctx> {
-    Mapped { bank: Rc<MappedExpertBank<'ctx>>, spans: [ResidentExpertBankSpan; 3] },
+    Mapped { bank: Rc<MappedExpertBank<'ctx>>, spans: Box<[ResidentExpertBankSpan; 3]> },
     File(crate::OriginalFileExpertBlob<'ctx>),
 }
 /// Immutable residency of the unlent prefix, borrowed alongside the actual

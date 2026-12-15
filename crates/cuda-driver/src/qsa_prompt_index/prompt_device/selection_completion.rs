@@ -80,6 +80,6 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
         attention.attend_original_arena(ws, attended, &self)?;
         let half = self.owner.run_gate(ws, t, &self.read)?;
         self.project_out(ws, weight, (out_kind, half))?;
-        Ok((self.read.from_completed_block(), self.state, appended))
+        Ok((self.read.into_completed_block(), self.state, appended))
     }
 }

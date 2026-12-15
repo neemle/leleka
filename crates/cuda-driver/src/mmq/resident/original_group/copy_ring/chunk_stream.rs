@@ -92,5 +92,5 @@ pub(super) struct ChunkStream {
 const LAYER_BOUNDS: usize = MAX_LAYERS as usize + 1;
 mod chunk_issuing;
 pub(crate) use chunk_issuing::prefetch_point;
-mod chunk_stream;
-pub(crate) use chunk_stream::CoreParts;
+mod stream_core;
+pub(crate) use stream_core::CoreParts;

@@ -44,7 +44,7 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         OriginalQsaMappedAppend,
     )> {
         match self.complete_inner(ws, &mut target, attention, out) {
-            Ok(appended) => Ok((self.read.from_completed_block(), self.batch, appended)),
+            Ok(appended) => Ok((self.read.into_completed_block(), self.batch, appended)),
             Err(primary) => {
                 let kv_restore = target.kv.rollback(ws, target.prior);
                 let index_restore = match self.owner.index.as_mut() {

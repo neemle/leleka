@@ -96,7 +96,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let mut slots = Vec::new();
         slots.try_reserve_exact(fills.len()).map_err(|_| Error::HostAllocation)?;
         for (slot, spans) in fills {
-            self.pending.push(RetainedFill::Mapped { bank: Rc::clone(bank), spans });
+            self.pending.push(RetainedFill::Mapped { bank: Rc::clone(bank), spans: Box::new(spans) });
             slots.push(slot);
         }
         Ok(slots)

@@ -81,4 +81,4 @@ pub(super) use verify_enabled::layer_priority;
 #[cfg(test)]
 pub(super) use verify_enabled::scales_finite;
 use verify_enabled::verify_enabled;
-mod host_stage;
+mod page_locked_buffers;

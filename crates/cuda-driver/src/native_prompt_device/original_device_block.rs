@@ -174,7 +174,7 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceGrRead<'arena, 'loan, 'ctx> {
 impl<'arena, 'loan, 'ctx> OriginalDeviceGrRead<'arena, 'loan, 'ctx> {
     // Called only after an actual producer wrote Block and drained its complete
     // finite guards. Root's GDN/QSA/MoE adapters retain source/causal provenance.
-    pub(crate) fn from_completed_block(self) -> OriginalDeviceBlock<'arena, 'loan, 'ctx> {
+    pub(crate) fn into_completed_block(self) -> OriginalDeviceBlock<'arena, 'loan, 'ctx> {
         OriginalDeviceBlock { read: self }
     }
 }
