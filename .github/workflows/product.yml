@@ -33,14 +33,20 @@ jobs:
   product:
     runs-on: ubuntu-latest
     steps:
+      # The limits gate diffs against main, so the checkout needs the history and origin/main.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Install build tools
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake pkg-config python3 curl
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Build, test and lint the shipped product
         # STRICT_DEBT=1 would turn the reported rustfmt/Clippy debt (leleka-cuda-driver, leleka-runtime, ...) into failures.
-        run: scripts/check-local.sh --product
+        # The CPU expert pool refuses a soft stack limit above 8 MiB; the hosted runner starts with a larger one.
+        run: |
+          ulimit -s 8192
+          scripts/check-local.sh --product
       - name: Release binaries (digests; publishing stays with scripts/package-release.py)
         run: |
           cd target/release
