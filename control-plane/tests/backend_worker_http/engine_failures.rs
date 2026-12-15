@@ -36,15 +36,14 @@ async fn an_engine_failure_terminal_ends_the_stream_with_response_failed() {
 #[tokio::test]
 async fn an_engine_that_dies_mid_stream_still_gets_a_terminal_event_and_the_worker_recovers() {
     let stack = Stack::start("bw-die").await;
-    stack.engine.push(Script::dying_after(&["half"]));
-    let (status, text) = stack.post("/v1/responses", &body(json!({"stream": true}))).await;
-    assert_eq!(status, 200, "{text}");
-    let events = sse_events(&text);
+    stack.engine.push(Script::hanging_after(&["half"]));
+    let (response, seen) = stream_until_first_delta(&stack).await;
+    stack.engine.restart_engine();
+    let events = sse_events(&(seen + &response.text().await.unwrap()));
     assert_stream_invariants(&events);
     assert_eq!(events.last().unwrap()["type"], "response.failed");
 
     // The engine process is gone: not ready, and a request is refused, not hung.
-    stack.engine.restart_engine();
     stack.wait_state(WorkerState::Restarting).await;
     let (status, _) = stack.get("/ready").await;
     assert_eq!(status, 503);
@@ -71,8 +70,16 @@ async fn a_dead_engine_fails_a_buffered_request_instead_of_hanging_it() {
     stack.finish().await;
 }
 
-/// Read until the first text delta, then walk away.
-async fn read_until_first_delta(response: &mut reqwest::Response) {
+async fn stream_until_first_delta(stack: &Stack) -> (reqwest::Response, String) {
+    let mut response = stack
+        .client
+        .post(format!("{}/v1/responses", stack.base))
+        .header("content-type", "application/json")
+        .body(body(json!({"stream": true})).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
     let mut seen = String::new();
     while !seen.contains("response.output_text.delta") {
         let chunk = tokio::time::timeout(Duration::from_secs(10), response.chunk())
@@ -82,6 +89,7 @@ async fn read_until_first_delta(response: &mut reqwest::Response) {
             .expect("stream ended early");
         seen.push_str(&String::from_utf8_lossy(&chunk));
     }
+    (response, seen)
 }
 
 async fn wait_until_cancelled(stack: &Stack) {
@@ -98,15 +106,7 @@ async fn wait_until_cancelled(stack: &Stack) {
 async fn a_client_disconnect_cancels_the_engine_and_frees_it_for_the_next_request() {
     let stack = Stack::start("bw-disconnect").await;
     stack.engine.push(Script::hanging_after(&["start"]));
-    let mut response = stack
-        .client
-        .post(format!("{}/v1/responses", stack.base))
-        .header("content-type", "application/json")
-        .body(body(json!({"stream": true})).to_string())
-        .send()
-        .await
-        .unwrap();
-    read_until_first_delta(&mut response).await;
+    let (response, _) = stream_until_first_delta(&stack).await;
     drop(response);
     wait_until_cancelled(&stack).await;
     assert_eq!(stack.engine.cancels().len(), 1);
