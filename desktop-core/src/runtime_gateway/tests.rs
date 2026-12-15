@@ -166,7 +166,10 @@ fn a_runtime_serves_the_pinned_model_its_configured_digest_names() {
     let digests = leleka_runtime::backend::pinned_model_descriptors().map(|d| d.artifact_digest);
     assert_eq!(digests.len(), 2);
     for digest in &digests {
-        assert_eq!(&model_control::pinned_descriptor_of(digest).expect("every pinned model is found").artifact_digest, digest);
+        assert_eq!(
+            &model_control::pinned_descriptor_of(digest).expect("every pinned model is found").artifact_digest,
+            digest
+        );
     }
     assert!(model_control::pinned_descriptor_of("sha256:00").is_none());
 }

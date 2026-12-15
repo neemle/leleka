@@ -247,7 +247,6 @@ pub fn allocate(budget: &Budget<'_>) -> Result<Allocation, ContextTooLarge> {
     })
 }
 
-
 /// What the stack knows before it places anything: the free VRAM, the whole KV session of the launch context on the
 /// card, and what the model cannot stage (its weights outside the routed experts, the working reserve).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,7 +318,6 @@ pub fn placement_order(layers: usize, experts_per_layer: usize, resident: usize)
     }
     pairs
 }
-
 
 #[cfg(test)]
 mod tests;
