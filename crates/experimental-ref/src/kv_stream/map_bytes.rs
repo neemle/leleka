@@ -6,7 +6,6 @@ use super::{
     StreamMode, kv_block_bytes, kv_pool_bytes,
 };
 
-
 /// `kv_stream_map_bytes`: five per-slot int arrays plus the control block.
 pub const fn map_bytes(n_slots: u64) -> u64 {
     n_slots * 4 * 5 + CTL_INTS as u64 * 4

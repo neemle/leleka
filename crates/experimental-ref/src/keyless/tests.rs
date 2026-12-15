@@ -132,10 +132,11 @@ fn write_artifact(m: &Model, matrix_value: f32) -> Vec<u8> {
 
 fn lookup<'m>(m: &'m Model) -> impl Fn(u32, &str) -> Option<SourceTensor<'m>> + 'm {
     move |layer, role| {
-        m.tensors
-            .iter()
-            .find(|t| t.0 == layer && t.1 == role)
-            .map(|t| SourceTensor { native_type: t.2, elements: t.3, data: &t.4 })
+        m.tensors.iter().find(|t| t.0 == layer && t.1 == role).map(|t| SourceTensor {
+            native_type: t.2,
+            elements: t.3,
+            data: &t.4,
+        })
     }
 }
 
@@ -196,10 +197,7 @@ fn assert_duplicate_layer_refused(m: &Model, good: &[u8]) {
     let layer_len = 4 + 60 + m.g.n_head as usize * DIM * DIM * 4;
     let first = dup[24..24 + 4].to_vec();
     dup[24 + layer_len..24 + layer_len + 4].copy_from_slice(&first);
-    assert_eq!(
-        parse_artifact(&dup, &m.g, &lookup(m)).unwrap_err(),
-        KeylessError::InvalidLayer(3)
-    );
+    assert_eq!(parse_artifact(&dup, &m.g, &lookup(m)).unwrap_err(), KeylessError::InvalidLayer(3));
 }
 
 #[test]

@@ -6,7 +6,7 @@ mod common;
 
 use common::fixture;
 use leleka_experimental_ref::remote_experts::{
-    Candidates, Dispatch, ExpertSizes, H, RemoteDevice, OpenShape, PrimaryView, RemoteError, RemoteMeta, RemotePlan,
+    Candidates, Dispatch, ExpertSizes, H, OpenShape, PrimaryView, RemoteDevice, RemoteError, RemoteMeta, RemotePlan,
     RouteShape, dispatch, plan_open, scatter,
 };
 use serde_json::Value;
@@ -126,9 +126,8 @@ fn check_scatter_rows(n: usize, c: &Value, d: &Dispatch) {
     let (n_tok, k) = (c["n_tok"].as_i64().unwrap(), c["k"].as_i64().unwrap());
     // scatter with the real row width
     let h = H;
-    let compact: Vec<f32> = (0..d.dst.len() * h)
-        .map(|i| ((i / h) as f32 + 1.0) + ((i % h) as f32 * 0.0001f32))
-        .collect();
+    let compact: Vec<f32> =
+        (0..d.dst.len() * h).map(|i| ((i / h) as f32 + 1.0) + ((i % h) as f32 * 0.0001f32)).collect();
     let mut out = vec![-1.0f32; (n_tok * k) as usize * h];
     scatter(&mut out, &compact, &d.original_row, h);
     let rows = c["scatter_rows"].as_array().unwrap();
