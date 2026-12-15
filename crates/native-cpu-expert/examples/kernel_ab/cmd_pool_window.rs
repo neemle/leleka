@@ -161,7 +161,8 @@ fn run_k(r: &mut Runner, bank: &Bank, a: &WindowArgs, k: usize) -> Result<(), St
 pub(super) fn cmd_pool_window(args: &[String]) -> Result<ExitCode, String> {
     let a = parse_window_args(args)?;
     let (_, _, cases, _) = read_manifest(&a.dir).map_err(|e| e.to_string())?;
-    let entry = cases.iter().find(|c| c.id == a.case).ok_or_else(|| format!("case {} is not in the manifest", a.case))?;
+    let entry =
+        cases.iter().find(|c| c.id == a.case).ok_or_else(|| format!("case {} is not in the manifest", a.case))?;
     let case = read_case_in(&a.dir, entry).map_err(|e| e.to_string())?;
     let (gu, down) =
         (gate_up_row(case.header.gu).ok_or("gate/up type")?.1, down_row(case.header.down).ok_or("down type")?.1);

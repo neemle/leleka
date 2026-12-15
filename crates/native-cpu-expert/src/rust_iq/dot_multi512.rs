@@ -254,11 +254,5 @@ unsafe fn iq4nl_tokens<const SINGLE: bool>(row: &[u8], ys: &[&[Q8Zero]], out: &m
 /// IQ4_NL rows specialised on the tree (`single`: the GGML single-token tree) and the token count.
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(in super::super) unsafe fn iq4nl(row: &[u8], ys: &[&[Q8Zero]], out: &mut [f32], single: bool) {
-    unsafe {
-        if single {
-            iq4nl_tokens::<true>(row, ys, out)
-        } else {
-            iq4nl_tokens::<false>(row, ys, out)
-        }
-    }
+    unsafe { if single { iq4nl_tokens::<true>(row, ys, out) } else { iq4nl_tokens::<false>(row, ys, out) } }
 }
