@@ -136,7 +136,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         let mut args = vec![Arg::U64(qh)];
         args.extend(p.pools.map(Arg::U64));
         args.extend([Arg::U64(p.table), Arg::U64(ih), Arg::U64(sh), Arg::I32(2), Arg::I32(4)]);
-        args.extend([Arg::F32(1.442_695_0_f32 / 16.0), Arg::U64(out), Arg::I32(2051)]);
+        args.extend([Arg::F32(std::f32::consts::LOG2_E / 16.0), Arg::U64(out), Arg::I32(2051)]);
         let attention = LaunchGeometry::new([t as u32, 2, 1], 128, plan.shared);
         run(self, plan.entry(plan.attn_ix), w, attention, Arguments::new(args)?)?;
         let scan = Arguments::new(vec![Arg::U64(out), Arg::I32(self.output_words(t) as i32), Arg::U64(status)])?;

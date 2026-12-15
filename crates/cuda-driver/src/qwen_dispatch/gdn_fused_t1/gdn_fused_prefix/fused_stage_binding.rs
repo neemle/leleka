@@ -185,7 +185,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Ab)?;
             let pointers = self.bind_ab([mixed, w_alpha, w_beta, dt, ssm_a, gate, beta])?;
-            let grid = ([((2 * HV + 7) / 8) as u32, 1, 1], [256, 1, 1]);
+            let grid = ([(2 * HV).div_ceil(8) as u32, 1, 1], [256, 1, 1]);
             self.push(FusedKernel::Ab, grid, &pointers.map(ffi::KernelArg::Pointer))?;
             self.checks = GdnFusedStage::RawBeta.slot() + 1;
             self.scan(GdnFusedStage::Gate, Role::Gate)?;

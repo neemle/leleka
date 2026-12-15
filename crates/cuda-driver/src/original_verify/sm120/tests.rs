@@ -79,7 +79,7 @@ fn side_shared_follows_its_own_variable_and_the_branches_union() {
 fn accept_on_device_is_off_by_default_and_follows_its_own_variable() {
     const VAR: &str = "LELEKA_SM120_ACCEPT_ON_DEVICE";
     let accept = |major, minor, e| Sm120Switches::resolve(major, minor, e).accept_on_device;
-    assert!(!DEFAULT_ON_ACCEPT_ON_DEVICE);
+    const { assert!(!DEFAULT_ON_ACCEPT_ON_DEVICE) };
     assert!(!accept(12, 0, env(&[])));
     assert!(accept(12, 0, env(&[(VAR, "1")])));
     assert!(accept(12, 0, env(&[(VAR, "on")])));
@@ -113,7 +113,7 @@ fn the_ffn_options_are_off_by_default_and_follow_their_own_variables() {
         let s = Sm120Switches::resolve(major, minor, get);
         [s.down_sub16, s.hits_in_combine, s.wait_m_rows]
     };
-    assert!(!DEFAULT_ON_DOWN_SUB16 && !DEFAULT_ON_HITS_IN_COMBINE && !DEFAULT_ON_WAIT_M_ROWS);
+    const { assert!(!DEFAULT_ON_DOWN_SUB16 && !DEFAULT_ON_HITS_IN_COMBINE && !DEFAULT_ON_WAIT_M_ROWS) };
     assert_eq!(ffn(12, 0, &[]), [false; 3]);
     for (i, var) in VARS.iter().enumerate() {
         let mut only_i = [false; 3];

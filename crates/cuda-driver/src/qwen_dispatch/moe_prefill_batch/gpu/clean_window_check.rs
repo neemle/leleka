@@ -83,7 +83,7 @@ fn check_route_row(row: &[f32], route: &MoeRouteBatch, t: usize) -> Result<()> {
     let mut order: Vec<usize> = (0..EXPERTS).collect();
     order.sort_by(|&a, &b| probabilities[b].total_cmp(&probabilities[a]).then(a.cmp(&b)));
     let picked = &order[..SELECTED];
-    let sum: f32 = picked.iter().map(|&e| probabilities[e]).sum::<f32>().max(6.103515625e-5);
+    let sum: f32 = picked.iter().map(|&e| probabilities[e]).sum::<f32>().max(6.103_515_6e-5);
     for (rank, &expert) in picked.iter().enumerate() {
         if route.ids[t * SELECTED + rank] != expert as i32
             || !close(route.weights[t * SELECTED + rank], probabilities[expert] / sum, 2e-4)

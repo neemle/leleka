@@ -173,7 +173,7 @@ fn chain_switches_swap_in_the_hoisted_kernels_and_the_default_keeps_the_original
         || record(4, 1, false),
     );
     // every hc read: split norm -> (unchanged staged down) -> up; 96 reads per window
-    assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96 + 0);
+    assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96);
     assert_eq!(on.iter().filter(|s| *s == "chain_gr_up8").count(), 96);
     assert_eq!(
         on.iter().filter(|s| s.starts_with("chain_gr_down_t2w8_nb") || s.starts_with("chain_gr_down_w8_nb")).count(),

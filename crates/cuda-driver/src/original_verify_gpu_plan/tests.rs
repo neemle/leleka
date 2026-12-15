@@ -20,8 +20,8 @@ fn the_batch_copy_is_off_on_windows_and_wsl_and_the_switches_still_force_it() {
         "native Windows: no batch, stream write kept"
     );
     assert_eq!(dma_options_for(true, false, env(&[])), (true, false, false), "WSL2: neither");
-    assert_eq!(dma_options_for(false, true, env(&[("LELEKA_PCIE_DMA_BATCH", "on")])).1, true);
-    assert_eq!(dma_options_for(true, false, env(&[("LELEKA_PCIE_FLAGB", "write")])).2, true);
+    assert!(dma_options_for(false, true, env(&[("LELEKA_PCIE_DMA_BATCH", "on")])).1);
+    assert!(dma_options_for(true, false, env(&[("LELEKA_PCIE_FLAGB", "write")])).2);
     assert_eq!(
         dma_options_for(
             false,
