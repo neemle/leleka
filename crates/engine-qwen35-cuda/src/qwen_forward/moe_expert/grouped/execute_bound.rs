@@ -186,10 +186,7 @@ fn prepare_owners<'p>(
         }
         let next =
             activation.buffer().and_then(|buffer| context.prepare_routed_gate_up_q8(buffer).map_err(driver_error));
-        {
-            let owner = next?;
-            prepared.push(owner)
-        }
+        prepared.push(next?);
     }
     Ok(())
 }
