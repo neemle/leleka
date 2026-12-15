@@ -74,13 +74,10 @@ impl Tuning {
         // a block larger than the (possibly new) prefill chunk is refused by the stack;
         // catch it here with a clear message
         let chunk = applied.next.prefill_capacity.unwrap_or(2048);
-        if let Some(prefix) = &applied.next.prefix_cache {
-            if prefix.block_tokens > chunk {
-                return Err(format!(
-                    "prefix_cache_block {} is larger than the prefill chunk {chunk}",
-                    prefix.block_tokens
-                ));
-            }
+        if let Some(prefix) = &applied.next.prefix_cache
+            && prefix.block_tokens > chunk
+        {
+            return Err(format!("prefix_cache_block {} is larger than the prefill chunk {chunk}", prefix.block_tokens));
         }
         applied.next.validate_for_tuning()?;
         *options = applied.next;

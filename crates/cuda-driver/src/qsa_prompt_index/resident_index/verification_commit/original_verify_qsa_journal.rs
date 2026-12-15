@@ -60,15 +60,15 @@ fn check_gamma<'ctx>(
 /// The retained RoPE tables must not overlap any index image.
 fn check_rope_clear(rope: &OriginalVerifyRope<'_>, indices: &[OriginalQsaResidentIndex<'_>]) -> Result<()> {
     for b in indices.iter().flat_map(|i| i.image.iter().flatten()) {
-        if let Some(p) = &rope.positions {
-            if overlaps(p, b)? {
-                return Err(Error::OutputAliasesInput);
-            }
+        if let Some(p) = &rope.positions
+            && overlaps(p, b)?
+        {
+            return Err(Error::OutputAliasesInput);
         }
-        if let Some((cos, sin, _)) = &rope.angles {
-            if overlaps(cos, b)? || overlaps(sin, b)? {
-                return Err(Error::OutputAliasesInput);
-            }
+        if let Some((cos, sin, _)) = &rope.angles
+            && (overlaps(cos, b)? || overlaps(sin, b)?)
+        {
+            return Err(Error::OutputAliasesInput);
         }
     }
     Ok(())

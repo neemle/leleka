@@ -161,10 +161,10 @@ fn parse_memory_stat(stat: &str) -> Result<(Option<u64>, Option<u64>, Option<u64
             "file_writeback" => Some(&mut writeback),
             _ => None,
         };
-        if let Some(d) = dest {
-            if d.replace(n).is_some() {
-                return Err(Error::BudgetExceeded);
-            }
+        if let Some(d) = dest
+            && d.replace(n).is_some()
+        {
+            return Err(Error::BudgetExceeded);
         }
     }
     Ok((inactive, dirty, writeback))

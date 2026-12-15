@@ -274,13 +274,13 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         qsa: QsaRequestEnd<'ctx>,
     ) -> Option<()> {
         let QsaRequestEnd { journal: qsa_journal, kept: (last_checkpoint, last_prefix) } = qsa;
-        if std::env::var_os("PROBE_NO_RELEASE").is_none() {
-            if let Some((_, actor)) = mtp.as_mut() {
-                let _ = step!(
-                    format!("actor.release_verifier_bindings (request {request})"),
-                    actor.release_verifier_bindings()
-                );
-            }
+        if std::env::var_os("PROBE_NO_RELEASE").is_none()
+            && let Some((_, actor)) = mtp.as_mut()
+        {
+            let _ = step!(
+                format!("actor.release_verifier_bindings (request {request})"),
+                actor.release_verifier_bindings()
+            );
         }
         let _ = step!(format!("verifier.close (request {request})"), verifier.close());
         let owners = step!(

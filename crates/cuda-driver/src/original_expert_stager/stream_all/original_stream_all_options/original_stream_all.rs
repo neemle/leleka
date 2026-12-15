@@ -98,18 +98,18 @@ impl OriginalStreamAll<'_, '_, '_, '_> {
     }
     fn join_issuer(&mut self) -> Result<()> {
         let mut result = Ok(());
-        if let Some(t) = self.thread.take() {
-            if t.join().is_err() {
-                result = Err(Error::InvalidDriverValue("Original issuer join"));
-            }
+        if let Some(t) = self.thread.take()
+            && t.join().is_err()
+        {
+            result = Err(Error::InvalidDriverValue("Original issuer join"));
         }
         result
     }
     fn source_lease_current(&self) -> Result<()> {
-        if let Some(source) = self.stager.source.as_ref() {
-            if let Some(file) = &source.file {
-                return file.lease.validate_current().map_err(|_| Error::InvalidSize);
-            }
+        if let Some(source) = self.stager.source.as_ref()
+            && let Some(file) = &source.file
+        {
+            return file.lease.validate_current().map_err(|_| Error::InvalidSize);
         }
         Ok(())
     }

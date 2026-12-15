@@ -276,10 +276,10 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         }
     }
     fn measure_pcie_lag(&mut self, sink: &OriginalVerifyCpuSink<'_, 'ctx>, split: &GroupSplit) {
-        if !split.pcie_experts.is_empty() {
-            if let Some(lag) = self.state.pcie_lag.as_mut() {
-                lag.measure(|| sink.copies_landed().unwrap_or(true));
-            }
+        if !split.pcie_experts.is_empty()
+            && let Some(lag) = self.state.pcie_lag.as_mut()
+        {
+            lag.measure(|| sink.copies_landed().unwrap_or(true));
         }
     }
     /// How equal-gain swaps compete for the cap: the port's low-layer-first order unless `LELEKA_ADAPT_TIE_SPREAD`.

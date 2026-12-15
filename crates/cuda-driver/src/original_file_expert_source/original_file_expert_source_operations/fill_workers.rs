@@ -37,10 +37,10 @@ fn run_layer(jobs: &[abi::Copy], first: &Mutex<Option<Error>>) {
 }
 
 fn record_first(first: &Mutex<Option<Error>>, e: Error) {
-    if let Ok(mut f) = first.lock() {
-        if f.is_none() {
-            *f = Some(e);
-        }
+    if let Ok(mut f) = first.lock()
+        && f.is_none()
+    {
+        *f = Some(e);
     }
 }
 

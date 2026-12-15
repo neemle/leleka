@@ -15,10 +15,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     }
     pub(in super::super) fn span(&self, index: usize) -> Result<(ffi::BufferHandle, usize)> {
         let b = self.bank()?;
-        if index != TMP {
-            if let Some(arena) = self.arena {
-                return arena.span(index);
-            }
+        if index != TMP
+            && let Some(arena) = self.arena
+        {
+            return arena.span(index);
         }
         let owner = b.buffer(index)?;
         Ok((owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes))

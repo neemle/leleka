@@ -144,14 +144,14 @@ impl<'ctx> OriginalSessionState<'ctx> {
         let arena = self.arena.as_ref().ok_or(Error::ContextPoisoned)?;
         let mut result = Ok(());
         for j in 0..self.layout.qsa_alloc {
-            if let Some(q) = self.layout.qsa.get_mut(j).and_then(Option::as_mut) {
-                if q.owns_rope {
-                    let r = release(arena, q.cos);
-                    if r.is_ok() {
-                        q.owns_rope = false;
-                    }
-                    result = combine(result, r);
+            if let Some(q) = self.layout.qsa.get_mut(j).and_then(Option::as_mut)
+                && q.owns_rope
+            {
+                let r = release(arena, q.cos);
+                if r.is_ok() {
+                    q.owns_rope = false;
                 }
+                result = combine(result, r);
             }
         }
         result
@@ -172,13 +172,12 @@ impl Drop for OriginalSessionState<'_> {
     fn drop(&mut self) {
         // No fake unregister on Drop. If registry still names this arena (or Context
         // is uncertain), retain the actual allocation instead of dangling table refs.
-        if self.registry_uncertain
+        if (self.registry_uncertain
             || self.context.is_poisoned()
-            || self.layout.qsa.iter().flatten().any(|q| q.owns_rope)
+            || self.layout.qsa.iter().flatten().any(|q| q.owns_rope))
+            && let Some(a) = self.arena.take()
         {
-            if let Some(a) = self.arena.take() {
-                std::mem::forget(a)
-            }
+            std::mem::forget(a)
         }
     }
 }

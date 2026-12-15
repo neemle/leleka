@@ -263,18 +263,19 @@ pub(super) fn share_rt_dense_roles<'ctx>(
     moe: &mut MoeWeightCache<'ctx>,
     settings: &crate::settings::Settings,
 ) -> std::result::Result<(), ServeFailure> {
-    if config.rt_directory.is_some() && !super::super::super::original_serve_config::legacy_footprint(settings) {
-        if let Some(retained) = executor.retained_mtp_weights() {
-            let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
-            operator_note(&format!(
-                "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), \
+    if config.rt_directory.is_some()
+        && !super::super::super::original_serve_config::legacy_footprint(settings)
+        && let Some(retained) = executor.retained_mtp_weights()
+    {
+        let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
+        operator_note(&format!(
+            "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), \
                  {:.1} MiB released",
-                share.shared,
-                share.kept,
-                share.differing,
-                share.released_bytes as f64 / f64::from(1u32 << 20)
-            ));
-        }
+            share.shared,
+            share.kept,
+            share.differing,
+            share.released_bytes as f64 / f64::from(1u32 << 20)
+        ));
     }
     Ok(())
 }

@@ -174,12 +174,11 @@ pub(super) fn open_error(failure: &ServeFailure) -> BackendError {
 
 /// Hand the prefix cache's summary to the threads that answer status queries (the stack stays on this thread).
 pub(super) fn publish_prefix_summary(stack: &OriginalServeStack<'_, '_>, _shared: &Shared) {
-    if let Some(summary) = stack.prefix_summary(PREFIX_SUMMARY_HEADS) {
-        if let Ok(json) = serde_json::to_string(&summary) {
-            if let Ok(mut cell) = PREFIX_SUMMARY.lock() {
-                *cell = Some(json);
-            }
-        }
+    if let Some(summary) = stack.prefix_summary(PREFIX_SUMMARY_HEADS)
+        && let Ok(json) = serde_json::to_string(&summary)
+        && let Ok(mut cell) = PREFIX_SUMMARY.lock()
+    {
+        *cell = Some(json);
     }
 }
 

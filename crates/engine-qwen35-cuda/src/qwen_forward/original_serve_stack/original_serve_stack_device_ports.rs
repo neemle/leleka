@@ -208,25 +208,23 @@ impl<'a, 'ctx> ServeDevice for OriginalServeStack<'a, 'ctx> {
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// An exit before the decode phase queued the refill still refills now; one before it waited still waits.
     fn settle_lent_refills(&mut self) {
-        if std::mem::take(&mut self.state.refill_due) {
-            if let Some(cache) = self.expert_cache.as_mut() {
-                if let Err(error) = original_serve_residency::refill_lent(
-                    self.binding,
-                    &self.moe,
-                    cache,
-                    &mut self.tier.residency.spans,
-                    false,
-                ) {
-                    self.mark_broken(error);
-                }
-            }
+        if std::mem::take(&mut self.state.refill_due)
+            && let Some(cache) = self.expert_cache.as_mut()
+            && let Err(error) = original_serve_residency::refill_lent(
+                self.binding,
+                &self.moe,
+                cache,
+                &mut self.tier.residency.spans,
+                false,
+            )
+        {
+            self.mark_broken(error);
         }
-        if std::mem::take(&mut self.state.refill_pending) {
-            if let Some(cache) = self.expert_cache.as_mut() {
-                if let Err(error) = original_serve_residency::settle_refill(cache) {
-                    self.mark_broken(error);
-                }
-            }
+        if std::mem::take(&mut self.state.refill_pending)
+            && let Some(cache) = self.expert_cache.as_mut()
+            && let Err(error) = original_serve_residency::settle_refill(cache)
+        {
+            self.mark_broken(error);
         }
     }
     fn report_tier_request(&self, tier0: original_serve_residency::ResidencyStats) {

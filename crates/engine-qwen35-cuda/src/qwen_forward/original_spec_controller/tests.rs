@@ -47,15 +47,15 @@ impl Fake {
     }
     fn trip(&mut self, op: &'static str) -> Result<()> {
         self.log.push(op.to_string());
-        if let Some((name, e)) = self.fail {
-            if name == op {
-                if self.fail_n > 1 {
-                    self.fail_n -= 1;
-                } else {
-                    self.fail = None;
-                }
-                return Err(e);
+        if let Some((name, e)) = self.fail
+            && name == op
+        {
+            if self.fail_n > 1 {
+                self.fail_n -= 1;
+            } else {
+                self.fail = None;
             }
+            return Err(e);
         }
         Ok(())
     }
@@ -141,10 +141,10 @@ impl OriginalSpecEngine for Fake {
         self.open = true;
         self.max_end = self.max_end.max(position + inputs.len() as i64);
         let mut outputs: Vec<i32> = inputs.iter().map(|&x| next(x)).collect();
-        if let Some((i, v)) = self.bad_output {
-            if i < outputs.len() {
-                outputs[i] = v;
-            }
+        if let Some((i, v)) = self.bad_output
+            && i < outputs.len()
+        {
+            outputs[i] = v;
         }
         Ok(Verif { inputs: inputs.to_vec(), outputs, position })
     }

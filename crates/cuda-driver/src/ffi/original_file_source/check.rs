@@ -62,10 +62,8 @@ impl Api {
         if bytes == 0 {
             return Ok(Arena { address: 0, bytes: 0, alias: 0, full_pin: false, partial: 0, locked: 0, lock_off: 0 });
         }
-        if pin {
-            if let Some(arena) = self.try_pinned(bytes)? {
-                return Ok(arena);
-            }
+        if pin && let Some(arena) = self.try_pinned(bytes)? {
+            return Ok(arena);
         }
         // SAFETY: plain `malloc` of a non-zero size; null is checked. The block is uninitialised:
         // `Arena::part` is only reachable after every byte was written (see its comment).

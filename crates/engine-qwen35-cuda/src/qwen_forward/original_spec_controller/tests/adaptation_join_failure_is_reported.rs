@@ -142,10 +142,10 @@ fn check_shape(g: &Greedy, shape: Shape) {
     let out = drive(&mut c, &mut e, &mut || false).unwrap();
     c.finish_request(&mut e).unwrap();
     let mut want = g.full[..max_new].to_vec();
-    if let Some(i) = eos_at {
-        if i < max_new {
-            want.truncate(i + 1);
-        }
+    if let Some(i) = eos_at
+        && i < max_new
+    {
+        want.truncate(i + 1);
     }
     let ctx = format!(
         "max_t {max_t} mtp {mtp} suffix {suffix} bad {bad:?} probs {:?} min_p {min_p} max_new {max_new} \

@@ -142,10 +142,10 @@ fn main() -> ExitCode {
             println!("extent {} {}", e.offset, e.len);
         }
     }
-    if options.hash {
-        if let Err(code) = hash_extents(&options, &census) {
-            return code;
-        }
+    if options.hash
+        && let Err(code) = hash_extents(&options, &census)
+    {
+        return code;
     }
     ExitCode::SUCCESS
 }

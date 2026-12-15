@@ -155,10 +155,10 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         .map_err(|_| Error::ContextPoisoned)
     }
     pub(in super::super) fn copy_from_physical(&self, i: usize, input: &[u8]) -> Result<()> {
-        if let Some(s) = &self.physical()?.selected {
-            if s.provides(i) {
-                return s.copy_from(i, 0, input);
-            }
+        if let Some(s) = &self.physical()?.selected
+            && s.provides(i)
+        {
+            return s.copy_from(i, 0, input);
         }
         let b = self.buffer(i)?;
         let mut staging = b.staging(input.len())?;
@@ -174,18 +174,18 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
     }
 
     pub(in super::super) fn address(&self, i: usize) -> Result<u64> {
-        if let Some(s) = &self.physical()?.selected {
-            if s.provides(i) {
-                return Ok(s.span(i, 0, self.sizes[i])?.qwen_address());
-            }
+        if let Some(s) = &self.physical()?.selected
+            && s.provides(i)
+        {
+            return Ok(s.span(i, 0, self.sizes[i])?.qwen_address());
         }
         checked(self.context, self.buffer(i)?, self.sizes[i])
     }
     pub(in super::super) fn sub(&self, i: usize, o: usize, n: usize) -> Result<u64> {
-        if let Some(s) = &self.physical()?.selected {
-            if s.provides(i) {
-                return Ok(s.span(i, o, n)?.qwen_address());
-            }
+        if let Some(s) = &self.physical()?.selected
+            && s.provides(i)
+        {
+            return Ok(s.span(i, o, n)?.qwen_address());
         }
         Ok(self.buffer(i)?.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.sizes[i], o, n)?.qwen_address())
     }

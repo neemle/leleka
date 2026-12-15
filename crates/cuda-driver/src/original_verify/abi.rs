@@ -237,10 +237,10 @@ impl Module {
     fn close_inner(&mut self) -> Result<()> {
         if let Some(h) = self.handle.take() {
             let result = check("cuModuleUnload", unsafe { (self.unload)(h as Handle) });
-            if result.is_err() {
-                if let Some(l) = self.library.take() {
-                    std::mem::forget(l);
-                }
+            if result.is_err()
+                && let Some(l) = self.library.take()
+            {
+                std::mem::forget(l);
             }
             result
         } else {
