@@ -1,8 +1,8 @@
 //! Actual immutable bytes loaded from one admitted retained source owner.
 //! No finite, runtime row, activation or device certificate is minted here.
-use super::{GgufSourceFence, Result, VerifiedGgufFile};
 #[cfg(test)]
 use super::{Digest, File, Seek, SeekFrom, Sha256};
+use super::{GgufSourceFence, Result, VerifiedGgufFile};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // Private source-owner identity, assigned only after actual admitted-file fill.
@@ -190,5 +190,5 @@ mod retained_lease_test {
 
 mod next_source_id;
 pub use next_source_id::*;
-mod verified_gguf_file;
 mod verified_gguf_capture_retention;
+mod verified_gguf_file;

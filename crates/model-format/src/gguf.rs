@@ -181,8 +181,8 @@ pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};
 
 mod stream_buffer_bytes;
 pub use stream_buffer_bytes::*;
-mod verified_gguf_file;
 mod parse_artifact_digest;
+mod verified_gguf_file;
 pub use parse_artifact_digest::*;
 mod read_metadata_snapshot_with_architecture;
 pub use read_metadata_snapshot_with_architecture::*;

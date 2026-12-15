@@ -276,6 +276,6 @@ mod read_region;
 pub use read_region::*;
 mod kar_ple_profile;
 pub use kar_ple_profile::*;
-mod verified_kar_ple_artifact;
 mod independent_handles;
+mod verified_kar_ple_artifact;
 pub use independent_handles::*;

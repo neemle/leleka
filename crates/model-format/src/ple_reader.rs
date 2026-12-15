@@ -204,6 +204,6 @@ mod tests;
 
 mod file_page_source;
 pub use file_page_source::*;
+mod ple_reader_debug_drop;
 mod read_queue;
 mod row_reading;
-mod ple_reader_debug_drop;
