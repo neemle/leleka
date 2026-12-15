@@ -12,12 +12,12 @@ fn entry_text<'a>(ptx: &'a str, entry: &str) -> &'a str {
     &ptx[from..to]
 }
 fn count(text: &str, op: &str) -> usize {
-    text.lines().filter(|l| l.trim_start().split_whitespace().next() == Some(op)).count()
+    text.lines().filter(|l| l.split_whitespace().next() == Some(op)).count()
 }
 /// The xor distances of the warp shuffles of an entry, in order of appearance.
 fn shuffle_distances(text: &str) -> Vec<u32> {
     let shuffle = |l: &str| -> Option<u32> {
-        let mut words = l.trim_start().split_whitespace();
+        let mut words = l.split_whitespace();
         (words.next()? == "shfl.sync.bfly.b32").then_some(())?;
         words.nth(2)?.trim_end_matches(',').parse().ok()
     };
