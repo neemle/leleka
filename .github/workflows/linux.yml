@@ -13,7 +13,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Docker is part of the hosted runner image; installing the distribution's docker.io would conflict with it.
       - name: Install build tools
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy
@@ -30,7 +30,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install musl toolchain
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy systemd
       - name: Install pinned Rust and target
@@ -151,7 +151,7 @@ jobs:
         run: cd dist && sha256sum -c SHA256SUMS
       - name: Keep the build files as a workflow artifact
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-preview
           path: dist/
@@ -162,7 +162,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify runner Docker daemon
         run: docker version
       - name: Build actual CLI-only scratch image
