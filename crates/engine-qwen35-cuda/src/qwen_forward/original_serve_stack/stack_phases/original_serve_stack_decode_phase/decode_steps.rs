@@ -34,7 +34,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     ) -> std::result::Result<(RequestSampling, Staged<'ctx>), SpecError> {
         let Self { binding, config, policy, ple_history, expert_cache, moe, session, .. } = self;
         let (settings, blobs, controller) = (&policy.settings, &policy.blobs, &mut policy.controller);
-        let binding: &ModelBinding = *binding;
+        let binding: &ModelBinding = binding;
         if controller.is_failed() {
             // a failed restore/finish poisoned the controller; its adaptive cadence is the only thing lost
             *controller = settings.controller()?;
