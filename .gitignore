@@ -50,3 +50,6 @@ dist/
 /AGENTS.md
 /.leasevibe.yaml
 /.claude/hooks/
+
+# Work directory of the laptop GPU runner (ci/gpu-runner/start.ps1)
+/runner-gpu-laptop/

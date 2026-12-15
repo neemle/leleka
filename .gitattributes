@@ -21,6 +21,8 @@ crates/deploy/data/expert-profile.bin -text binary
 
 # CI entry points run on Linux runners: LF whatever the checkout host's autocrlf says.
 scripts/ci/** text eol=lf
+ci/gpu-runner/*.sh text eol=lf
+ci/gpu-runner/Dockerfile* text eol=lf
 scripts/check-local.sh text eol=lf
 scripts/check-clippy-limits.sh text eol=lf
 scripts/check-ci-coverage.py text eol=lf
