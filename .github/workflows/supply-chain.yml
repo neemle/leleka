@@ -1,0 +1,65 @@
+name: Supply chain
+
+# Advisory, licence, ban and source checks of the dependency graph (STRA-444). Every step blocks.
+#   cargo audit   RustSec advisories against every Cargo.lock in the repository (warnings, unmaintained and yanked crates fail too)
+#   cargo deny    advisories, licences, bans and sources of the workspace graph, policy in deny.toml
+#   licences      prints the licence summary and the per-crate list of the resolved tree (job summary and log)
+# The schedule re-runs the checks without a code change: a new advisory against an unchanged lockfile turns this red on main.
+# Nothing here uses a token beyond the read-only default, and nothing is published.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  # The tools are installed from crates.io at exact versions, with their own lockfiles (--locked).
+  CARGO_DENY_VERSION: '0.22.3'
+  CARGO_AUDIT_VERSION: '0.23.0'
+
+jobs:
+  supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake pkg-config
+      - name: Install pinned Rust
+        run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal
+      - name: Install cargo-deny and cargo-audit
+        run: |
+          cargo install --locked --version "$CARGO_DENY_VERSION" cargo-deny
+          cargo install --locked --version "$CARGO_AUDIT_VERSION" cargo-audit
+      - name: RustSec advisories (every lockfile)
+        run: |
+          for lock in Cargo.lock experiments/igpu-spike/Cargo.lock experiments/npu-spike/Cargo.lock; do
+            echo "== cargo audit $lock"
+            cargo audit --deny warnings --file "$lock"
+          done
+      - name: Advisories, licences, bans and sources (deny.toml)
+        run: |
+          cargo deny --locked check --show-stats
+          cargo deny --manifest-path experiments/igpu-spike/Cargo.toml --locked check
+          cargo deny --manifest-path experiments/npu-spike/Cargo.toml --locked check
+      - name: Licence inventory of the resolved tree
+        run: |
+          {
+            echo '## Licence summary (cargo deny list, workspace graph)'
+            echo
+            echo '```'
+            cargo deny --locked list --format human --layout license
+            echo '```'
+          } | tee "$GITHUB_STEP_SUMMARY"
+          cargo deny --locked list --format tsv --layout crate
