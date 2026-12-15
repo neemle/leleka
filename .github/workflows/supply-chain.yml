@@ -9,7 +9,9 @@ name: Supply chain
 
 on:
   push:
-    branches: [main]
+    # ci/** runs the gate on a pushed CI or dependency branch before it has a pull request (a new workflow file cannot be
+    # dispatched by hand from a branch until it exists on main)
+    branches: [main, 'ci/**']
   pull_request:
   schedule:
     - cron: '41 3 * * *'
