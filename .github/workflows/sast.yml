@@ -43,15 +43,38 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
           output: ${{ runner.temp }}/sarif
-          upload: ${{ github.event.pull_request.head.repo.fork && 'never' || 'always' }}
       - name: Fail on a new high or critical finding
         if: github.ref != 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           SARIF_DIR: ${{ runner.temp }}/sarif
+          CATEGORY: /language:${{ matrix.language }}
         run: |
           python3 scripts/ci/sast_gate_test.py
-          python3 scripts/ci/sast_gate.py alerts --repo "$GITHUB_REPOSITORY" --base-ref refs/heads/main --sarif "$SARIF_DIR" --min-band high --levels error
+          python3 scripts/ci/sast_gate.py alerts --repo "$GITHUB_REPOSITORY" --base-ref refs/heads/main --sarif "$SARIF_DIR" --category "$CATEGORY" --min-band high --levels error
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the base to compare with
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          path: base
+          persist-credentials: false
+      - name: ShellCheck the head
+        run: bash scripts/ci/shellcheck-tree.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/head.json"
+      - name: ShellCheck the base
+        run: bash scripts/ci/shellcheck-tree.sh "$GITHUB_WORKSPACE/base" "$RUNNER_TEMP/base.json" > /dev/null
+      - name: Fail on a new warning or error
+        run: |
+          python3 scripts/ci/sast_gate_test.py
+          python3 scripts/ci/sast_gate.py shellcheck --head "$RUNNER_TEMP/head.json" --base "$RUNNER_TEMP/base.json"
 
   workflow-security:
     name: zizmor
@@ -69,5 +92,11 @@ jobs:
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: 1.33.1
-          advanced-security: ${{ github.event.pull_request.head.repo.fork && 'false' || 'true' }}
-          annotations: ${{ github.event.pull_request.head.repo.fork && 'true' || 'false' }}
+      - name: Fail on a new medium or high finding
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SARIF_FILE: ${{ steps.zizmor.outputs.output-file }}
+        run: |
+          python3 scripts/ci/sast_gate_test.py
+          python3 scripts/ci/sast_gate.py alerts --repo "$GITHUB_REPOSITORY" --base-ref refs/heads/main --sarif "$SARIF_FILE" --category zizmor --levels error,warning
