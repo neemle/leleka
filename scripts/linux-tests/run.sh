@@ -70,9 +70,10 @@ logdir="${LELEKA_TEST_LOGDIR:-${TMPDIR:-/tmp}/leleka-linux-tests}"
 mkdir -p "$logdir"; rm -f "$logdir"/*.failed
 
 docker_run() {
+  # --ulimit: the CPU expert pool refuses a soft stack limit above 8 MiB, and a daemon may hand out a larger one.
   if [[ -n "$copy_source" ]]; then
     local cid status
-    cid="$(docker create --platform linux/amd64       -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target"       --tmpfs /tmp:exec,size=2g       -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"       -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"       "$image" "$@")" || return 125
+    cid="$(docker create --platform linux/amd64 --ulimit stack=8388608 -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target"       --tmpfs /tmp:exec,size=2g       -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"       -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"       "$image" "$@")" || return 125
     if ! tar -C "$repo" --exclude=./target --exclude=./.git --exclude=./models --exclude=./garbage --exclude=./dist -cf - .       | docker cp - "$cid:/src"; then
       docker rm -f "$cid" >/dev/null 2>&1
       return 125
@@ -82,7 +83,7 @@ docker_run() {
     docker rm -f "$cid" >/dev/null 2>&1
     return "$status"
   fi
-  docker run --rm --platform linux/amd64     -v "$repo:/src:$mount_mode" -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target"     --tmpfs /tmp:exec,size=2g --tmpfs /src/target:exec,size=2g     -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"     -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"     "$image" "$@"
+  docker run --rm --platform linux/amd64 --ulimit stack=8388608 -v "$repo:/src:$mount_mode" -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target"     --tmpfs /tmp:exec,size=2g --tmpfs /src/target:exec,size=2g     -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"     -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"     "$image" "$@"
 }
 
 if (( mocks )); then
