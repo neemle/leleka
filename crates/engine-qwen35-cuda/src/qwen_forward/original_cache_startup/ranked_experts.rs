@@ -6,6 +6,7 @@ use std::{fs::File, io::Read, path::Path};
 
 pub(crate) struct OriginalRankedExperts {
     pairs: Vec<(u16, u16)>,
+    #[cfg(test)]
     requested_slots: u32,
 }
 impl OriginalRankedExperts {
@@ -13,17 +14,22 @@ impl OriginalRankedExperts {
     /// and duplicate pairs. A different topology is refused before any fill.
     pub(crate) fn read(path: &Path, binding: &ModelBinding) -> Result<Self> {
         let mut file = File::open(path).map_err(|_| Error::InputRead)?;
-        let (layers, experts, want, count) = read_header(&mut file, binding)?;
+        let (layers, experts, _requested, count) = read_header(&mut file, binding)?;
         let mut pairs = Vec::new();
         pairs.try_reserve_exact(count as usize).map_err(|_| Error::InputAllocation)?;
         for _ in 0..count {
             pairs.push(read_pair(&mut file, layers, experts)?);
         }
-        Ok(Self { pairs, requested_slots: want })
+        Ok(Self {
+            pairs,
+            #[cfg(test)]
+            requested_slots: _requested,
+        })
     }
     pub(crate) fn pairs(&self) -> &[(u16, u16)] {
         &self.pairs
     }
+    #[cfg(test)]
     pub(crate) fn requested_slots(&self) -> u32 {
         self.requested_slots
     }
@@ -39,8 +45,11 @@ impl OriginalRankedExperts {
     /// them layer by layer, else one expert of every layer in turn so each layer keeps an equal share.
     pub(crate) fn first(shape: RoutedShape, resident: usize) -> Self {
         let pairs = leleka_cuda_driver::placement_order(shape.layers, shape.experts, resident);
-        let requested_slots = pairs.len() as u32;
-        Self { pairs, requested_slots }
+        Self {
+            #[cfg(test)]
+            requested_slots: pairs.len() as u32,
+            pairs,
+        }
     }
 }
 

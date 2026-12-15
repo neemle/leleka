@@ -8,33 +8,11 @@ use super::{
     MtpHeadSources, MtpOriginalInt8, OriginalDraftSession, OriginalMtpActor, OriginalMtpDraftHead, OriginalMtpDrafter,
     OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, OriginalMtpLoadMeter, OriginalMtpLoadPlan,
     OriginalMtpRequest, OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalNativeOutput,
-    OriginalPromptEmbedding, Path, PreparedLoad, QwenSession, Rc, Result, RetainedOriginalMtpWeights, RtMtpLoad,
-    capture_of, driver_error, plan_error,
+    OriginalPromptEmbedding, Path, PreparedLoad, QwenSession, Rc, RetainedOriginalMtpWeights, RtMtpLoad, capture_of,
+    driver_error, plan_error,
 };
 
 impl<'ctx> OriginalMtpFullOwner<'ctx> {
-    /// `bind_bytes` for the startup reserve (generate.cpp `mtp.bind_bytes(...)`):
-    /// computed from the real native head and the RT directory, before any
-    /// device bank exists.
-    pub(in crate::qwen_forward) fn bind_reserve(
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        output: &OriginalNativeOutput<'ctx>,
-        request: &OriginalMtpRequest,
-        rt_directory: &Path,
-    ) -> Result<u64> {
-        let head = output.mtp_head(binding)?;
-        let capture = capture_of(binding, context, request, head.vocabulary());
-        let row_bytes = leleka_cuda_driver::native_head_row_bytes(head.kind(), head.columns())
-            .map_err(|_| Error::InvalidDimension)?;
-        leleka_cuda_driver::original_mtp_bind_reserve(
-            &capture,
-            leleka_cuda_driver::original_mtp_draft_vocab_bytes(rt_directory),
-            row_bytes as u64,
-        )
-        .map_err(|e| plan_error(e).error)
-    }
-
     /// Literal `MtpDrafter::load` + `bind` from an RT directory.  The caller
     /// has already loaded the bank into `retained` (`Context::original_mtp_rt_bank`
     /// then `RetainedOriginalMtpWeights::from_rt_bank`); `rt_directory` is read

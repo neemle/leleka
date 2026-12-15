@@ -7,15 +7,6 @@ use super::{
 };
 
 impl<'ctx> MoeWeightCache<'ctx> {
-    /// Explicit candidate-only target tail. The fixed owner is admitted while
-    /// main LRU is still empty; all default/Native/draft factories stay exact.
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail(
-        binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
-        Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_with_prompt(binding, context, false)
-    }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_with_prompt(
         binding: &ModelBinding,

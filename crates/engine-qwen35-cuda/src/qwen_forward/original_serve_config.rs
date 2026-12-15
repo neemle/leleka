@@ -12,8 +12,6 @@ use leleka_cuda_driver::{
 
 /// `n_rot` of the QSA layers (`QsaShapes::n_rot`).
 const N_ROT: f32 = 64.0;
-/// `kVerifyMaxT`.
-pub(in crate::qwen_forward) const VERIFY_MAX_T: usize = 8;
 
 /// `LELEKA_FOOTPRINT_LEGACY=1` restores the two device allocations the serve path holds without ever reading them
 /// (claude/slots-footprint2):

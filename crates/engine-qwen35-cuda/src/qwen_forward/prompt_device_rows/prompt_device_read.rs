@@ -4,8 +4,8 @@
 use super::{
     Context, DenseWeightCache, Dimension, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalDeviceBlock,
     OriginalDeviceGrRead, OriginalDeviceNormedResidual, OriginalPromptDevice, OriginalPromptPhase, OriginalPromptTxn,
-    PromptDeviceNormedRows, PromptDeviceRead, PromptDeviceRows, PromptWeights, QwenStepTxn, Result, TokenLayer,
-    micro_driver_error, run_transfer,
+    PromptDeviceNormedRows, PromptDeviceRead, PromptDeviceRows, PromptWeights, Result, micro_driver_error,
+    run_transfer,
 };
 
 mod produce_original_gdn;

@@ -10,6 +10,7 @@ use super::{
 impl OriginalSpecController {
     /// Conservative preallocation ledger for Root before construction. Actual
     /// allocator capacities are checked by host_bytes() before publication.
+    #[cfg(test)]
     pub(crate) fn planned_host_bytes(
         config: &SpecConfig,
         prompt_len: usize,
@@ -130,27 +131,14 @@ impl OriginalSpecController {
         }
         Ok(())
     }
-    pub(crate) fn host_bytes(&self) -> Result<usize> {
-        let mut bytes =
-            self.suffix.metadata_bytes()?.checked_add(std::mem::size_of::<Self>() + 64).ok_or(Error::Overflow)?;
-        if let Some(r) = &self.request {
-            bytes = bytes
-                .checked_add(r.consumed.capacity().checked_mul(4).ok_or(Error::Overflow)?)
-                .ok_or(Error::Overflow)?;
-            bytes =
-                bytes.checked_add(r.eos.capacity().checked_mul(4).ok_or(Error::Overflow)?).ok_or(Error::Overflow)?;
-        }
-        Ok(bytes)
-    }
+    #[cfg(test)]
     pub(crate) fn consumed(&self) -> Result<&[i32]> {
         Ok(&self.request.as_ref().ok_or(Error::IdentityMismatch)?.consumed)
     }
     pub(crate) fn finished(&self) -> bool {
         self.request.as_ref().is_none_or(|r| r.finished)
     }
-    pub(crate) fn policy(&self) -> &DraftPolicy {
-        &self.policy
-    }
+    #[cfg(test)]
     pub(crate) fn adaptive(&self) -> Option<&AdaptivePolicy> {
         self.adaptive.as_ref()
     }

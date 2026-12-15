@@ -5,10 +5,14 @@ use super::{
     AcceptedWindow, DraftCompletion, DraftLaunch, Error, LedgerCheckpoint, MtpDraftOwners, NativeServeHost,
     OriginalCommittedMtpReceipt, OriginalDraftCheckpoint, OriginalGpuEvent, OriginalNativeHeadGraphResources,
     OriginalServeHost, OriginalServePool, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowResult,
-    Result, Stage, ple_on_chain, profile, report_window,
+    Result, ple_on_chain, profile, report_window,
 };
+#[cfg(test)]
+use crate::qwen_forward::contract::Stage;
 use crate::qwen_forward::original_mtp_verified_adapter::VerifiedWindow;
-use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
+use crate::qwen_forward::original_serve_engine::DraftLimits;
+#[cfg(test)]
+use crate::qwen_forward::original_serve_engine::FirstDraftSeed;
 use crate::qwen_forward::original_serve_native::NativeCommittedWindow;
 use ple_on_chain::PleOnChainWork;
 
@@ -192,6 +196,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> NativeServeHost<'ctx> for OriginalSer
     fn drain_draft(&mut self) -> Result<()> {
         self.executor.mtp_idle(self.binding)
     }
+    #[cfg(test)]
     fn draft_first(
         &mut self,
         _first: FirstDraftSeed<'_, ()>,
@@ -202,6 +207,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> NativeServeHost<'ctx> for OriginalSer
         // verifier window of the first decode round. There is no seed receipt to draft from here.
         Err(Error::Unsupported(Stage::Session))
     }
+    #[cfg(test)]
     fn drain_first(&mut self) -> Result<()> {
         Ok(())
     }

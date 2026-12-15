@@ -28,9 +28,7 @@ impl DraftCompletion {
     }
 }
 impl<W> ServedWindow<W> {
-    pub(crate) fn rows(&self) -> usize {
-        self.t
-    }
+    #[cfg(test)]
     pub(crate) fn committed_rows(&self) -> Option<usize> {
         self.committed
     }
@@ -70,15 +68,11 @@ impl<P: OriginalServePort> OriginalServeEngine<P> {
         self.min_p = min_p;
         Ok(())
     }
-    pub(crate) fn port(&self) -> &P {
-        &self.port
-    }
-    pub(crate) fn port_mut(&mut self) -> &mut P {
-        &mut self.port
-    }
+    #[cfg(test)]
     pub(crate) fn is_poisoned(&self) -> bool {
         self.poisoned
     }
+    #[cfg(test)]
     pub(crate) fn commit_pending(&self) -> bool {
         self.commit_pending
     }

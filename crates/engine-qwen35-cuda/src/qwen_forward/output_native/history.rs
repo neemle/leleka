@@ -55,9 +55,6 @@ impl<'ctx> OriginalNativePenaltyHistory<'ctx> {
             tail_checked: PrefixMemo::new(),
         })
     }
-    pub(in crate::qwen_forward) fn host_bytes(&self) -> usize {
-        self.staging.len() + std::mem::size_of::<Self>()
-    }
     /// The closed caller authenticates its actual controller-consumed tail and
     /// verification inputs before upload and after sampling. This check is not
     /// replaced by matching lengths, positions, or bounded token IDs below.

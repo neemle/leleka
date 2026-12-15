@@ -166,6 +166,7 @@ impl OriginalServeSettings {
     /// `max_t`) while its own chain stays capped by `max_drafts()` (`set_max_drafts(S_mtp - 1)`). Loading it at
     /// `mtp_max_t` made every
     /// window wider than that fail `draft` (`T > max_t_`) with InvalidQwenShape.
+    #[cfg(test)]
     pub(crate) fn mtp_load_t(&self) -> usize {
         self.max_t
     }

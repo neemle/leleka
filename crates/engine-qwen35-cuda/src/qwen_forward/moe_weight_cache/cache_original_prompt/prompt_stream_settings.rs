@@ -46,6 +46,7 @@ pub(crate) fn span_cache_enabled(kv: &crate::settings::KvSettings) -> bool {
     kv.prefill_moe_span_cache
 }
 /// Per-arm override for the replay harness: 1 on, 0 off, -1 follow the environment.
+#[cfg(test)]
 pub(crate) fn set_span_cache_override(value: i8) {
     SPAN_CACHE_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }

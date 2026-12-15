@@ -83,9 +83,6 @@ pub(crate) mod token_memo;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_cache_startup;
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(crate) mod original_file_cache_source;
-
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) mod output_native;
 

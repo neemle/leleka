@@ -29,7 +29,6 @@ struct Fake {
     probs: Vec<f32>,
     drafted: usize,
     bad_output: Option<(usize, i32)>,
-    cancel_after_verify: bool,
     /// the highest cell a window row or a draft touched (+1), and the chain lengths the controller asked for
     max_end: i64,
     plans: Vec<(usize, f32)>,

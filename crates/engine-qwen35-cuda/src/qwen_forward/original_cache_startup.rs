@@ -70,6 +70,7 @@ impl Geometry {
 /// Per-arm override of `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED` for paired passes in one process (-1: none, 0: uniform
 /// slots, 1: each layer's own blob size).
 static SIZED_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+#[cfg(test)]
 pub(crate) fn set_sized_override(value: i8) {
     SIZED_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }

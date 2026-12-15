@@ -4,7 +4,9 @@ use super::{
     PathBuf, original_serve,
 };
 
+#[cfg(test)]
 pub(super) const SHARD0: &str = "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
+#[cfg(test)]
 pub(super) const SHARD1: &str = "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";
 // SHA256(raw32 shard0 digest || raw32 shard1 digest), independently computed.
 pub(super) const MODEL_DIGEST: &str = "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";

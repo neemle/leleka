@@ -248,13 +248,6 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             None => (heads.native.weights(), heads.native.vocabulary(), None),
         }
     }
-    pub(in crate::qwen_forward) fn metadata_bytes(&self) -> Result<usize> {
-        self.dense
-            .capacity()
-            .checked_mul(std::mem::size_of::<RetainedDense<'ctx>>())
-            .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
-            .ok_or(Error::Overflow)
-    }
 }
 
 pub(super) fn rt_kind(kind: MtpKind) -> Result<leleka_cuda_driver::OriginalMtpTensorKind> {

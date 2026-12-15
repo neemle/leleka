@@ -2,9 +2,9 @@
 //! accessors, and the checks that the sources are the ones validated before staging, a read or completion.
 
 use super::{
-    BindingIdentity, Context, DenseWeightCache, Dimension, Error, FinalProduct, GrRole, InputReady, LayerId,
-    ModelBinding, OriginalPromptPhase, OriginalPromptRowKey, OriginalPromptTxn, Position, PromptDeviceFinal,
-    PromptDeviceSource, PromptWeights, QwenStepTxn, Rc, Result, SourceInput, Sources, TokenId, TokenLayer,
+    BindingIdentity, Context, DenseWeightCache, Error, FinalProduct, GrRole, InputReady, ModelBinding,
+    OriginalPromptPhase, OriginalPromptRowKey, OriginalPromptTxn, Position, PromptDeviceFinal, PromptDeviceSource,
+    QwenStepTxn, Rc, Result, SourceInput, Sources, TokenId, TokenLayer,
 };
 
 impl std::ops::Deref for SourceInput<'_> {
@@ -78,14 +78,6 @@ impl PromptDeviceFinal {
         if !self.binding.matches(binding) || !self.phase.same(phase) {
             return Err(Error::IdentityMismatch);
         }
-        if let FinalProduct::Host(streams) = &self.product {
-            if streams.len() != binding.dims().hc_width() {
-                return Err(Error::IdentityMismatch);
-            }
-            if streams.iter().any(|value| !value.is_finite()) {
-                return Err(Error::NonFinite);
-            }
-        }
         Ok(())
     }
     pub(in crate::qwen_forward) fn token(&self) -> TokenId {
@@ -96,7 +88,6 @@ impl PromptDeviceFinal {
     }
     pub(in crate::qwen_forward) fn streams(&self) -> Result<&[f32]> {
         match &self.product {
-            FinalProduct::Host(streams) => Ok(streams),
             FinalProduct::DeviceConditioning { .. } => Err(Error::IdentityMismatch),
         }
     }
@@ -200,32 +191,5 @@ impl Sources<'_, '_> {
             }
         }
         Ok(())
-    }
-    pub(in super::super) fn current(
-        &self,
-        weights: PromptWeights<'_, '_>,
-        txn: &QwenStepTxn<'_, '_>,
-        index: usize,
-        role: GrRole,
-    ) -> Result<TokenLayer> {
-        let PromptWeights { binding, dense: cache } = weights;
-        self.validate(binding, cache)?;
-        if self.role != role || !std::ptr::eq(self.context, txn.cuda_context()?) {
-            return Err(Error::IdentityMismatch);
-        }
-        txn.validate_binding(&self.binding)?;
-        let s = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
-        txn.validate_input(s.input.token(), s.input.position())?;
-        let layer = Self::role_layer(binding, role)?;
-        let identity = TokenLayer::new(s.input.token(), s.input.position(), layer);
-        identity.validate(txn.token(), txn.position(), layer)?;
-        Ok(identity)
-    }
-    fn role_layer(binding: &ModelBinding, role: GrRole) -> Result<LayerId> {
-        let layer = match role {
-            GrRole::Attention(l) | GrRole::Ffn(l) => l,
-            GrRole::Final => return Err(Error::IdentityMismatch),
-        };
-        LayerId::new(u64::from(layer), Dimension::new(u64::from(binding.layer_count()))?)
     }
 }

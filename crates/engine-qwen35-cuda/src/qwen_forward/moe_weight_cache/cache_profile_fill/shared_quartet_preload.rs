@@ -2,11 +2,6 @@
 //! permanent pool: admission against room and spill, upload, then publication with no fallible step after the first
 //! insert. Also the shared-pool witness that reconciles the traffic counters with actual residency.
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[cfg(test)]
-use super::profile_build::{ProfileFile, ProfileKind, ProfileRequest};
-#[cfg(test)]
-use super::{Context, PROFILE_SHA, RankedProfile};
 use super::{
     DeviceRef, EncodedWeight, Entry, Error, MAIN_LIMIT, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
     WORKING_RESERVE, binding_error, cache_profile, driver_error,
@@ -23,22 +18,6 @@ struct QuartetRoom {
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
-    /// Separately selected only: all target shared weights precede the ranked prefix.
-    #[cfg(test)]
-    pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent(
-        binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
-        bytes: &[u8],
-    ) -> Result<Self> {
-        let profile = RankedProfile::parse(bytes, PROFILE_SHA)?;
-        let mut cache = Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(binding, context)?;
-        let file = ProfileFile { profile: &profile, size_bytes: bytes.len() };
-        if let Err(primary) = cache.build_profile(binding, context, ProfileRequest { file, kind: ProfileKind::Fixed }) {
-            let _ = cache.close();
-            return Err(primary);
-        }
-        Ok(cache)
-    }
     pub(super) fn preload_shared_quartet(
         &mut self,
         binding: &ModelBinding,

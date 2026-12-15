@@ -30,9 +30,6 @@ impl<'ctx> PromptPleHistory<'ctx> {
         close?;
         Ok((self.prior, count, values))
     }
-    pub(in crate::qwen_forward) fn close(self) -> Result<()> {
-        self.device.close().map_err(micro_driver_error)
-    }
 }
 
 // Same closed GR transport classification; numeric flags remain NonFinite.

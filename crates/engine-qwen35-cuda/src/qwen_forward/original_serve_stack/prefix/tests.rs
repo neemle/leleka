@@ -6,13 +6,6 @@ use crate::backend::original_prompt::{PlanLimits, PromptOptions, PromptPath, Pro
 
 pub(super) const G: usize = 256;
 
-/// A payload with a size.
-struct Bytes(usize);
-impl ByteSize for Bytes {
-    fn byte_size(&self) -> usize {
-        self.0
-    }
-}
 /// The state a fake device parks: where the session stood, and a digest of the tokens it had read.
 pub(super) struct State {
     position: u64,

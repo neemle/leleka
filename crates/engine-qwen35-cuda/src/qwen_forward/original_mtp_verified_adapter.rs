@@ -5,7 +5,7 @@
 
 use super::{
     contract::{Error, Result},
-    executor::{TargetStepProduct, original_prompt::OriginalPromptExecutor},
+    executor::original_prompt::OriginalPromptExecutor,
     session::{
         QwenSession, TargetStepOrigin,
         original_prompt::draft::{OriginalDraftSession, WindowOrigins},
@@ -14,7 +14,7 @@ use super::{
 use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{
     AcceptedWindow, CompletedOriginalMtpDraft, Context, DraftTarget, NativeHeadSelection, OriginalGpuEvent,
-    OriginalMtpFullPolicy, OriginalVerifyWindow, RepeatRowWindow, SamplerParams,
+    OriginalMtpFullPolicy, OriginalVerifyWindow, SamplerParams,
 };
 
 /// A completed verifier window with its head selection and the row up to which the target accepted it: what a draft
@@ -23,20 +23,6 @@ pub(in crate::qwen_forward) struct VerifiedWindow<'ctx> {
     pub(in crate::qwen_forward) window: OriginalVerifyWindow<'ctx>,
     pub(in crate::qwen_forward) selection: NativeHeadSelection,
     pub(in crate::qwen_forward) accepted_row: usize,
-}
-
-/// One completed `Verifier::run` receipt, before the target commit. It owns
-/// the actual residual window and sampled target rows; the caller may only
-/// transform it into `OriginalCommittedMtpReceipt` after verifier commit has
-/// advanced the real target session.
-pub(in crate::qwen_forward) struct OriginalVerifiedMtpReceipt<'ctx> {
-    binding: BindingIdentity,
-    context: &'ctx Context<'ctx>,
-    window: OriginalVerifyWindow<'ctx>,
-    selection: NativeHeadSelection,
-    before: TargetStepOrigin,
-    first: usize,
-    accepted_row: usize,
 }
 
 /// The same physical verifier window after its target `commit(a + 1)`.
@@ -56,9 +42,6 @@ pub(in crate::qwen_forward) struct OriginalCommittedMtpReceipt<'ctx> {
 /// probabilities, physical MTP snapshot, and the exact committed target
 /// branch remain inseparable until the next target verifier consumes it.
 pub(in crate::qwen_forward) struct OriginalMtpDraftReceipt<'ctx> {
-    binding: BindingIdentity,
-    context: &'ctx Context<'ctx>,
-    origin: TargetStepOrigin,
     completed: CompletedOriginalMtpDraft<'ctx>,
 }
 
