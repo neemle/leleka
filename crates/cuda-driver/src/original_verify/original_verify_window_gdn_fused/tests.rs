@@ -15,7 +15,7 @@ fn policy(major: i32, minor: i32, pairs: &'static [(&'static str, &'static str)]
 
 #[test]
 fn both_switches_are_off_by_default() {
-    assert!(!DEFAULT_ON_FUSED_GDN && !DEFAULT_ON_GDN_AB_UNROLL);
+    const { assert!(!DEFAULT_ON_FUSED_GDN && !DEFAULT_ON_GDN_AB_UNROLL) };
     assert_eq!(policy(12, 0, &[]), GdnFusedPolicy::default());
     assert_eq!(policy(12, 0, &[("LELEKA_SM120_PERF", "0")]), GdnFusedPolicy::default());
     assert!(policy(12, 0, &[]).assets().is_empty());

@@ -128,7 +128,7 @@ fn replace_anchor(txn: &mut Txn<'_>, start: &GdnChunkStart, refusal: u32) {
 fn break_phase_state(txn: &mut Txn<'_>, refusal: u32, start: &GdnChunkStart) {
     match refusal {
         0 => txn.chunk = Rc::new(()),
-        1 | 2 | 3 => replace_anchor(txn, start, refusal),
+        1..=3 => replace_anchor(txn, start, refusal),
         4 => txn.attention.layer = None,
         5 => txn.attention.next = 1,
         6 => txn.rows[0].completed = 0,

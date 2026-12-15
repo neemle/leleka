@@ -103,7 +103,7 @@ impl Cov<'_, '_> {
         (a, a1)
     }
     /// 2. periodic checkpoint: diverge inside the system prompt, past the 4096 periodic checkpoint; returns the
-    /// edited system prompt, the prompt and the tokens of its full read
+    ///    edited system prompt, the prompt and the tokens of its full read
     fn periodic(&mut self, system: &str, a: &[u32]) -> (String, Vec<u32>, Served) {
         let every = self.knobs.every;
         let cut = system.len() * 9 / 10;
@@ -122,7 +122,7 @@ impl Cov<'_, '_> {
         (edited, p, p_full)
     }
     /// 3. fallback: the follow-up edits the earlier user turn (it does NOT extend the previous prompt); then an
-    /// unrelated prompt starts empty. Returns the unrelated prompt and its reply.
+    ///    unrelated prompt starts empty. Returns the unrelated prompt and its reply.
     fn fallback(&mut self, edited: &str, p: &[u32], p_full: &Served) -> (Vec<u32>, Served) {
         let reply = self.tokenizer.decode(&self.reply_ids(&p_full.tokens)).unwrap_or_default();
         let follow = self.encode(&chat(

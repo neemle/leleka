@@ -9,8 +9,8 @@ use crate::{
     facts::{ProbeRequest, probe},
     steps::{fetch_status_with_key, probe_ready_with_key},
     wsl::{
-        Bridge, BridgeState, Forwarded, effective_wsl_memory, is_drvfs, linux_to_unc, list_distros,
-        parse_wslconfig, pick_distro, translate_args, wsl_exe, wslconfig_advice,
+        Bridge, BridgeState, Forwarded, effective_wsl_memory, is_drvfs, linux_to_unc, list_distros, parse_wslconfig,
+        pick_distro, translate_args, wsl_exe, wslconfig_advice,
     },
 };
 use serde_json::Value;

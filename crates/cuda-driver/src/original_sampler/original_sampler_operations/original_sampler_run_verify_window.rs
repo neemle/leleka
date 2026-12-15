@@ -176,8 +176,8 @@ impl<'ctx> OriginalSampler<'ctx> {
         let nv = self.vocab as i32;
         let mut ids = Vec::new();
         ids.try_reserve_exact(rows).map_err(|_| Error::HostAllocation)?;
-        for b in bytes[..rows * 4].chunks_exact(4) {
-            let id = i32::from_le_bytes(b.try_into().expect("word"));
+        for b in bytes[..rows * 4].as_chunks::<4>().0.iter() {
+            let id = i32::from_le_bytes(*b);
             if id < 0 || id >= nv {
                 self.failed = true;
                 return Err(Error::InvalidDriverValue("Original sampler token"));

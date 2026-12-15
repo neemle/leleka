@@ -24,10 +24,10 @@ type QsaOwners<'lease, 'own, 'ctx> = (
 );
 
 /// Projects, indexes and attends the whole window natively, then produces one attention block per row.
-pub(super) fn qsa_native_blocks<'source, 'ctx>(
+pub(super) fn qsa_native_blocks<'ctx>(
     env: MicroEnv<'_, 'ctx>,
     chunk: &mut QwenChunkTxn<'_, '_>,
-    attention: &'source [ChunkAttentionRow],
+    attention: &[ChunkAttentionRow],
     bank: &GrMicroAttentionBank<'ctx>,
     (cancelled, micro): (&mut impl FnMut() -> bool, &mut MicroRows),
 ) -> Result<()> {

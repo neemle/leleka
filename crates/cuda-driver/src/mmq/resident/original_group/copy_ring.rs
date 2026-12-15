@@ -1,6 +1,6 @@
 //! Literal Original ordinary-walk copy ring, prefill.cpp1693–1830. The actual
 //! arena row loan, registered source bank and all stable ABI owners outlive work.
-use super::{Context, DeviceBuffer, Error, FORMATS, GroupArena, MmqFormat, Result, TMP, combine, ffi, kind};
+use super::{Context, DeviceBuffer, Error, GroupArena, MmqFormat, Result, TMP, combine, ffi, kind};
 use crate::ffi::original_enqueue::{Api, Command};
 use crate::original_gpu_schedule::{OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, OriginalStreamKind};
 use leleka_model_format::qwen4exp::{ResidentExpertBankSpan, TensorRole};

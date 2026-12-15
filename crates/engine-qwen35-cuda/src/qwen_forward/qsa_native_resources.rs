@@ -39,7 +39,6 @@ pub(super) struct NativeQsaResources<'ctx> {
     pub(super) gate: Option<QsaNativeGate<'ctx>>,
     pub(super) kv: Vec<QsaPromptKv<'ctx>>,
     host_pinned_bytes: usize,
-    host_canonical_limit: usize,
 }
 impl<'ctx> NativeQsaResources<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
@@ -60,7 +59,7 @@ impl<'ctx> NativeQsaResources<'ctx> {
         // remain independently charged: mapped storage is mutable, not a snapshot.
         let mapped = LAYERS * (sizes.payload + 1024);
         admit_host(mapped.checked_add(host_canonical_limit).ok_or(Error::Overflow)?)?;
-        let mut owner = Self::empty(context, failed, host_canonical_limit);
+        let mut owner = Self::empty(context, failed);
         owner.kv.try_reserve_exact(LAYERS).map_err(|_| Error::InputAllocation)?;
         if let Err(primary) = owner.allocate_owners(capacity, sizes.payload, mapped) {
             let _ = owner.close();
@@ -68,7 +67,7 @@ impl<'ctx> NativeQsaResources<'ctx> {
         }
         Ok(owner)
     }
-    fn empty(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>, host_canonical_limit: usize) -> Self {
+    fn empty(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Self {
         Self {
             context,
             failed,
@@ -79,7 +78,6 @@ impl<'ctx> NativeQsaResources<'ctx> {
             gate: None,
             kv: Vec::new(),
             host_pinned_bytes: 0,
-            host_canonical_limit,
         }
     }
     /// The prompt index, stage, attention, native decode and gate, and one KV owner per layer.
@@ -144,12 +142,6 @@ impl<'ctx> NativeQsaResources<'ctx> {
             return Err(Error::InvalidLayer);
         }
         Ok(layer as usize / 4)
-    }
-    pub(super) fn canonical_limit(&self) -> usize {
-        self.host_canonical_limit
-    }
-    pub(super) fn pinned_bytes(&self) -> usize {
-        self.host_pinned_bytes
     }
     pub(super) fn close(mut self) -> Result<()> {
         let mut result = self.failed.get().then_some(Error::CudaExecution);

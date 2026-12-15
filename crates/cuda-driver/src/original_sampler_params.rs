@@ -143,10 +143,7 @@ mod tests {
 
     #[test]
     fn request_boundary_clamps_follow_generate_cpp() {
-        let mut p = SamplerParams::default();
-        p.min_p = 7.0;
-        p.penalty_last_n = -3;
-        p.temperature = 0.0;
+        let mut p = SamplerParams { min_p: 7.0, penalty_last_n: -3, temperature: 0.0, ..SamplerParams::default() };
         let r = p.for_request().unwrap();
         assert_eq!((r.min_p, r.penalty_last_n, r.greedy), (1.0, 0, true));
         p.temperature = 0.5;

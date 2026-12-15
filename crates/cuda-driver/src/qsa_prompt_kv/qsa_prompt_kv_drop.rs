@@ -93,11 +93,8 @@ impl<'ctx> QsaPromptStage<'ctx> {
             }) {
                 continue;
             }
-            for i in 0..4 {
-                self.pools.buffers[i]
-                    .as_mut()
-                    .ok_or(Error::ContextPoisoned)?
-                    .copy_from_range(p * PAGE[i], &page.bytes[i])?;
+            for (i, buffer) in self.pools.buffers.iter_mut().enumerate() {
+                buffer.as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(p * PAGE[i], &page.bytes[i])?;
             }
         }
         Ok(())

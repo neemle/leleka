@@ -43,7 +43,7 @@ fn entry_text<'a>(ptx: &'a str, entry: &str) -> &'a str {
     &ptx[from..to]
 }
 fn count(text: &str, op: &str) -> usize {
-    text.lines().filter(|l| l.trim_start().split_whitespace().next() == Some(op)).count()
+    text.lines().filter(|l| l.split_whitespace().next() == Some(op)).count()
 }
 
 #[test]

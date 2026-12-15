@@ -10,8 +10,7 @@ use windows_sys::Win32::{
     System::{
         Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent, GetConsoleWindow},
         SystemInformation::{
-            GetLogicalProcessorInformation, RelationProcessorCore,
-            SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
+            GetLogicalProcessorInformation, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
         },
         Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
@@ -28,17 +27,13 @@ pub fn physical_cores() -> Option<u32> {
         return None;
     }
     // SAFETY: an all-zero SYSTEM_LOGICAL_PROCESSOR_INFORMATION is a valid value (integers and a union of integers).
-    let mut buffer: Vec<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> = (0..bytes as usize / entry)
-        .map(|_| unsafe { std::mem::zeroed() })
-        .collect();
+    let mut buffer: Vec<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> =
+        (0..bytes as usize / entry).map(|_| unsafe { std::mem::zeroed() }).collect();
     // SAFETY: `buffer` has exactly `bytes` writable bytes.
     if unsafe { GetLogicalProcessorInformation(buffer.as_mut_ptr(), &mut bytes) } == 0 {
         return None;
     }
-    let cores = buffer
-        .iter()
-        .filter(|e| e.Relationship == RelationProcessorCore)
-        .count() as u32;
+    let cores = buffer.iter().filter(|e| e.Relationship == RelationProcessorCore).count() as u32;
     (cores > 0).then_some(cores)
 }
 
@@ -48,19 +43,9 @@ pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
     let len = u32::try_from(n).map_err(|_| "too many random bytes requested".to_owned())?;
     // SAFETY: `bytes` is a live buffer of exactly `len` bytes; a null algorithm handle with
     // BCRYPT_USE_SYSTEM_PREFERRED_RNG is the documented form that needs no provider.
-    let status = unsafe {
-        BCryptGenRandom(
-            std::ptr::null_mut(),
-            bytes.as_mut_ptr(),
-            len,
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-        )
-    };
-    if status == 0 {
-        Ok(bytes)
-    } else {
-        Err(format!("BCryptGenRandom failed (NTSTATUS {status:#x})"))
-    }
+    let status =
+        unsafe { BCryptGenRandom(std::ptr::null_mut(), bytes.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status == 0 { Ok(bytes) } else { Err(format!("BCryptGenRandom failed (NTSTATUS {status:#x})")) }
 }
 
 /// Is a process with this id running? (`false` when it cannot be opened: gone, or not ours to query.)
@@ -109,14 +94,7 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
     let mut available: u64 = 0;
     // SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the call; the out-pointers are live u64s or null
     // (the two optional totals).
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut available,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
     (ok != 0).then_some(available)
 }
 
@@ -139,9 +117,7 @@ mod tests {
 
     #[test]
     fn the_temp_volume_reports_free_space_even_below_a_missing_directory() {
-        let missing = std::env::temp_dir()
-            .join("leleka-does-not-exist")
-            .join("deeper");
+        let missing = std::env::temp_dir().join("leleka-does-not-exist").join("deeper");
         assert!(free_bytes(&missing).is_some_and(|bytes| bytes > 0));
     }
 }

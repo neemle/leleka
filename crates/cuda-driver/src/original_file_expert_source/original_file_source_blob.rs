@@ -23,10 +23,11 @@ impl OriginalResidentOptions {
     /// Original opt-in environment controls; all other resident options come from
     /// the genuine operator policy/profile, not inferred from arbitrary bytes.
     pub fn from_environment() -> Self {
-        let mut s = Self::default();
-        s.partial_pin = crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
-        s.partial_pin_cap = abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
-        s
+        Self {
+            partial_pin: crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0),
+            partial_pin_cap: abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref()),
+            ..Self::default()
+        }
     }
 }
 pub(super) fn atoi(v: &str) -> i32 {
@@ -97,17 +98,6 @@ impl OriginalFileSourceBlob<'_, '_> {
     }
     pub fn pinned(&self) -> bool {
         self.alias.is_some()
-    }
-    pub(crate) fn device_alias(&self, context: &Context<'_>) -> Result<Option<u64>> {
-        self.source.validate_context(context)?;
-        Ok(self.alias)
-    }
-    pub(crate) fn validate_context(&self, context: &Context<'_>) -> Result<()> {
-        self.source.validate_context(context)?;
-        if self.bytes.len() != self.source.layer_bytes[self.layer] {
-            return Err(Error::InvalidSize);
-        }
-        Ok(())
     }
 }
 impl<'ctx> Context<'ctx> {

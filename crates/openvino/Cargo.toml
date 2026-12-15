@@ -1,5 +1,6 @@
 [package]
 name = "leleka-openvino"
+publish = false
 version = "0.1.0"
 description = "Minimal binding to the OpenVINO C API, loaded at run time from an absolute path: compile an IR model for a device, run it with host tensors (the only unsafe code of the NPU runtime)"
 edition.workspace = true

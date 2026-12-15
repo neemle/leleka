@@ -47,9 +47,10 @@ fn plan_golden_scenario(sc: &Value, name: &str) -> Planner {
     let (res_mod, res_rem) = (u(&p["resident_mod"]), u(&p["resident_rem"]));
     let (pin_mod, tr_mod) = (u(&p["pinned_mod"]), u(&p["transient_mod"]));
     let resident = move |_l: usize, e: usize| res_mod != 0 && e % res_mod == res_rem;
-    let pinned = move |_l: usize, e: usize| pin_mod != 0 && e % pin_mod == 0;
-    let transient =
-        move |l: usize, e: usize| !(pin_mod != 0 && e % pin_mod == 0) && tr_mod != 0 && (e + l) % tr_mod == 0;
+    let pinned = move |_l: usize, e: usize| pin_mod != 0 && e.is_multiple_of(pin_mod);
+    let transient = move |l: usize, e: usize| {
+        !(pin_mod != 0 && e.is_multiple_of(pin_mod)) && tr_mod != 0 && (e + l).is_multiple_of(tr_mod)
+    };
     let view = SourceView {
         n_layers,
         n_expert,
@@ -180,8 +181,8 @@ fn handoff_double_buffer_alternates_and_joins_one_run_behind() {
 
 #[test]
 fn stream_sequence_orders_layers_then_experts_and_skips_resident() {
-    let resident = |l: usize, e: usize| (l + e) % 3 == 0;
-    let pinned = |_l: usize, e: usize| e % 2 == 0;
+    let resident = |l: usize, e: usize| (l + e).is_multiple_of(3);
+    let pinned = |_l: usize, e: usize| e.is_multiple_of(2);
     let transient = |_l: usize, e: usize| e == 5;
     let view = SourceView {
         n_layers: 5,
@@ -268,7 +269,7 @@ fn the_checker_rejects_unsafe_schedules() {
 #[test]
 fn staged_path_never_uses_more_than_eight_slots_and_keeps_the_lookahead() {
     let none = |_: usize, _: usize| false;
-    let pinned = |_: usize, e: usize| e % 2 == 0;
+    let pinned = |_: usize, e: usize| e.is_multiple_of(2);
     let view = SourceView {
         n_layers: 3,
         n_expert: 64,

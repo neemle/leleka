@@ -21,10 +21,7 @@ fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags()
     ) else {
         panic!("reconfigure did not parse");
     };
-    assert_eq!(
-        options.dirs.state,
-        std::path::PathBuf::from("/var/lib/leleka/state")
-    );
+    assert_eq!(options.dirs.state, std::path::PathBuf::from("/var/lib/leleka/state"));
     assert!(!args.needs_restart() && !args.persist);
     let value = serde_json::Value::Object(args.settings);
     assert_eq!(value["context_tokens"], 65536);
@@ -35,23 +32,10 @@ fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags()
 }
 
 fn check_reconfigure_refusals() {
+    assert!(parse_as(false, &["reconfigure"]).unwrap_err().contains("at least one setting"));
+    assert!(parse_as(false, &["reconfigure", "--cpu-workers", "many"]).unwrap_err().contains("whole number"));
     assert!(
-        parse_as(false, &["reconfigure"])
-            .unwrap_err()
-            .contains("at least one setting")
-    );
-    assert!(
-        parse_as(false, &["reconfigure", "--cpu-workers", "many"])
-            .unwrap_err()
-            .contains("whole number")
-    );
-    assert!(
-        parse_as(
-            false,
-            &["reconfigure", "--cpu-workers", "4", "--cpu-workers", "5"]
-        )
-        .unwrap_err()
-        .contains("twice")
+        parse_as(false, &["reconfigure", "--cpu-workers", "4", "--cpu-workers", "5"]).unwrap_err().contains("twice")
     );
 }
 
@@ -87,14 +71,8 @@ fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
 
 /// The budget or the preset alone is a request.
 fn check_a_budget_or_a_preset_is_a_request() {
-    assert!(matches!(
-        parse_as(false, &["reconfigure", "--preset", "dedicated"]),
-        Ok(Command::Reconfigure(..))
-    ));
-    assert!(matches!(
-        parse_as(false, &["reconfigure", "--gpu-budget-gib", "20"]),
-        Ok(Command::Reconfigure(..))
-    ));
+    assert!(matches!(parse_as(false, &["reconfigure", "--preset", "dedicated"]), Ok(Command::Reconfigure(..))));
+    assert!(matches!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "20"]), Ok(Command::Reconfigure(..))));
 }
 
 fn check_mistakes_are_named() {
@@ -105,18 +83,6 @@ fn check_mistakes_are_named() {
     refused(&["reconfigure", "--gpu-budget-gib", "0"], "1..1024");
     refused(&["reconfigure", "--gpu-budget-gib", "many"], "whole number");
     refused(&["reconfigure", "--preset", "shared"], "unknown preset");
-    refused(
-        &["reconfigure", "--persist=yes", "--cpu-workers", "2"],
-        "no value",
-    );
-    refused(
-        &[
-            "reconfigure",
-            "--gpu-budget-gib",
-            "20",
-            "--gpu-budget-gib",
-            "21",
-        ],
-        "twice",
-    );
+    refused(&["reconfigure", "--persist=yes", "--cpu-workers", "2"], "no value");
+    refused(&["reconfigure", "--gpu-budget-gib", "20", "--gpu-budget-gib", "21"], "twice");
 }

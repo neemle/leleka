@@ -4,8 +4,8 @@
 #[cfg(test)]
 use super::ObservedOutput;
 use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc,
-    Result, Role, Transport, admit, at, ple_driver_error, ple_values,
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role,
+    Transport, admit, at, ple_driver_error, ple_values,
 };
 use leleka_cuda_driver::PleClosedWeights;
 
@@ -20,10 +20,10 @@ pub(super) fn compose_inner(
     let residual = transport.upload(streams)?;
     let prior = transport.upload(history)?;
     let gate_index = gate_of(transport, &raw_key, residual, aux)?;
-    let (gated_index, normalized, normalized_index) = gate_value(transport, value_index, gate_index, aux[2])?;
+    let (gated_index, _normalized, normalized_index) = gate_value(transport, value_index, gate_index, aux[2])?;
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if super::super::super::oracle_capture::enabled() {
-        super::super::super::oracle_capture::stage_f32(1, "ple_normalized", &normalized.values)?;
+        super::super::super::oracle_capture::stage_f32(1, "ple_normalized", &_normalized.values)?;
     }
     let (conv_index, next) = conv_history(transport, aux[3], prior, normalized_index)?;
     finish_streams(transport, (residual, gated_index, conv_index), next)

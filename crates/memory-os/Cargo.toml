@@ -1,5 +1,6 @@
 [package]
 name = "leleka-memory-os"
+publish = false
 version = "0.1.0"
 description = "Operating-system adapters of the memory governor (page locking, glibc heap, Win32 host facts); the pure policy is leleka-memory"
 edition.workspace = true

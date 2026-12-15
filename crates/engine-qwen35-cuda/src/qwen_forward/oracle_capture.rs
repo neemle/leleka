@@ -203,7 +203,7 @@ fn admit_capture(binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()
 fn capture_dimensions(binding: &ModelBinding) -> Result<(Dimension, Dimension)> {
     let vocabulary = Dimension::new(248320)?;
     // Operator admission is separate from the verified Position identity.
-    let verified_context = u64::from(binding.input_constants().context_length());
+    let verified_context = u64::from(binding.input_constants().serving_context_cells());
     if CONFIGURED_CONTEXT > verified_context {
         return Err(Error::InvalidPosition);
     }

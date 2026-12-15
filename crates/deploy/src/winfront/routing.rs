@@ -5,10 +5,7 @@ use super::{
 };
 
 /// Remove `--wsl` / `--native` from `args`; the flag wins over `LELEKA_ROUTE`.
-pub fn split_route(
-    args: &[String],
-    env_route: Option<&str>,
-) -> Result<(Option<Route>, Vec<String>), String> {
+pub fn split_route(args: &[String], env_route: Option<&str>) -> Result<(Option<Route>, Vec<String>), String> {
     let mut route = match env_route {
         Some("wsl") => Some(Route::Wsl),
         Some("native") => Some(Route::Native),
@@ -28,9 +25,7 @@ pub fn split_route(
 
 pub(super) fn local_app_data() -> PathBuf {
     crate::env_settings::local_app_data()
-        .or_else(|| {
-            crate::env_settings::user_profile().map(|home| home.join("AppData").join("Local"))
-        })
+        .or_else(|| crate::env_settings::user_profile().map(|home| home.join("AppData").join("Local")))
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
@@ -87,17 +82,7 @@ async fn run_through_wsl(command: &str, rest: &[String], have_wsl: bool) -> i32 
 }
 
 fn is_routed_command(command: &str) -> bool {
-    matches!(
-        command,
-        "up" | "preflight"
-            | "verify"
-            | "status"
-            | "reconfigure"
-            | "down"
-            | "service"
-            | "logs"
-            | "report"
-    )
+    matches!(command, "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" | "logs" | "report")
 }
 
 /// The route when no flag names one.
@@ -114,11 +99,7 @@ fn default_route(command: &str, have_wsl: bool) -> Route {
             Route::Native
         };
     }
-    if matches!(
-        command,
-        "status" | "reconfigure" | "down" | "logs" | "report"
-    ) && native_service_alive()
-    {
+    if matches!(command, "status" | "reconfigure" | "down" | "logs" | "report") && native_service_alive() {
         return Route::Native;
     }
     Route::Wsl
@@ -127,10 +108,7 @@ fn default_route(command: &str, have_wsl: bool) -> Route {
 /// Has `leleka up --native` written a run configuration in the default state directory?
 pub(super) fn native_prepared() -> bool {
     let home = crate::env_settings::user_profile();
-    crate::layout::Dirs::defaults(false, home.as_deref(), crate::env_settings::lookup)
-        .paths()
-        .run_config()
-        .is_file()
+    crate::layout::Dirs::defaults(false, home.as_deref(), crate::env_settings::lookup).paths().run_config().is_file()
 }
 
 pub(super) async fn service_wsl(args: &[String]) -> i32 {
@@ -140,19 +118,12 @@ pub(super) async fn service_wsl(args: &[String]) -> i32 {
         return 2;
     };
     let hidden = args.iter().any(|a| a == "--hidden");
-    let rest: Vec<String> = args[1..]
-        .iter()
-        .filter(|a| *a != "--hidden")
-        .cloned()
-        .collect();
+    let rest: Vec<String> = args[1..].iter().filter(|a| *a != "--hidden").cloned().collect();
     if action == ServiceAction::Install && args.iter().any(|a| a == "--dry-run") {
         print_service_dry_run();
         return 0;
     }
-    let begin = matches!(
-        action,
-        ServiceAction::Install | ServiceAction::Start | ServiceAction::Hold
-    );
+    let begin = matches!(action, ServiceAction::Install | ServiceAction::Start | ServiceAction::Hold);
     match open_session(&rest, begin) {
         Ok(session) => crate::winservice::run_wsl(action, &session.bridge, hidden).await,
         Err(message) => service_without_session(action, &message),
@@ -173,9 +144,7 @@ fn service_action(args: &[String]) -> Option<crate::cli::ServiceAction> {
 }
 
 fn print_service_dry_run() {
-    let exe = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "leleka.exe".into());
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "leleka.exe".into());
     let spec = crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
     println!(
         "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: \
@@ -217,10 +186,7 @@ fn requested_distro(args: &[String], saved: Option<&BridgeState>) -> Option<Stri
     let mut requested = crate::env_settings::wsl_distro().filter(|v| !v.is_empty());
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        if let Some(value) = arg
-            .strip_prefix("--wsl-distro=")
-            .or_else(|| arg.strip_prefix("--distro="))
-        {
+        if let Some(value) = arg.strip_prefix("--wsl-distro=").or_else(|| arg.strip_prefix("--distro=")) {
             requested = Some(value.to_owned());
         } else if arg == "--wsl-distro" || arg == "--distro" {
             requested = iter.next().cloned();
@@ -240,24 +206,14 @@ pub(super) fn open_session(args: &[String], start: bool) -> Result<Session, Stri
     let requested = requested_distro(args, saved.as_ref());
     let list = list_distros(&wsl)?;
     let distro = pick_distro(&list, requested.as_deref())?;
-    let running = list
-        .iter()
-        .any(|d| d.name == distro && d.state.eq_ignore_ascii_case("running"));
+    let running = list.iter().any(|d| d.name == distro && d.state.eq_ignore_ascii_case("running"));
     if !start && !running {
         return Err(format!(
             "the WSL distribution {distro} is not running, so neither is the engine (start it with `leleka up`)"
         ));
     }
-    let bridge = Bridge {
-        wsl,
-        distro: distro.clone(),
-    };
+    let bridge = Bridge { wsl, distro: distro.clone() };
     let home = bridge.home()?;
     let forwarded = translate_args(args, &distro, Some(&home))?;
-    Ok(Session {
-        bridge,
-        home,
-        forwarded,
-        saved,
-    })
+    Ok(Session { bridge, home, forwarded, saved })
 }

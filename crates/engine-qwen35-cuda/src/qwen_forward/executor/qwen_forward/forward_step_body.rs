@@ -26,7 +26,7 @@ impl QwenForward {
             let layer_bound = prepare_step_caches(binding, dense_cache, moe_cache.as_deref_mut(), txn)?;
             let output = output.ok_or(Error::Unsupported(Stage::Output))?;
             stage_input_row(binding, token, pos, kar_cache, txn)?;
-            let final_residual = run_layers(&ctx, txn, layer_bound, moe_cache.as_deref_mut())?;
+            let final_residual = run_layers(&ctx, txn, layer_bound, moe_cache)?;
             let predicted = finish_step(&ctx, txn, output, &final_residual, purpose.is_prefill_only())?;
             if purpose.retains_streams() {
                 streams = Some(capture_streams(&final_residual)?);

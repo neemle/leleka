@@ -2,9 +2,9 @@
 //! finish, which drains the whole prefix in one fence (statuses and candidate read back, failures poison the context).
 
 use super::{
-    DeviceBuffer, Drained, Error, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix,
-    GdnFusedStage, GdnStream, HISTORY_WORDS, HV, Result, Role, S, STATUS_BYTES, Step, combine, decode_statuses, ffi,
-    staging, words,
+    CandidateWords, DeviceBuffer, Drained, Error, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion,
+    GdnFusedPrefix, GdnFusedStage, GdnStream, HISTORY_WORDS, HV, Result, Role, S, STATUS_BYTES, Step, combine,
+    decode_statuses, ffi, staging, words,
 };
 
 impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
@@ -209,16 +209,12 @@ struct DrainBuffers {
 }
 
 /// The candidate words, when they were fetched and no stage refused; `staged` holds the state and history bytes.
-fn fetched_candidate(
-    write_fetch: bool,
-    no_refusal: bool,
-    staged: [&[u8]; 2],
-) -> Result<Option<(Box<[f32]>, Box<[f32]>)>> {
+fn fetched_candidate(write_fetch: bool, no_refusal: bool, staged: [&[u8]; 2]) -> Result<Option<CandidateWords>> {
     (write_fetch && no_refusal).then(|| candidate_words(staged[0], staged[1])).transpose()
 }
 
 /// The candidate state and history as words, in the order fetched.
-fn candidate_words(state: &[u8], history: &[u8]) -> Result<(Box<[f32]>, Box<[f32]>)> {
+fn candidate_words(state: &[u8], history: &[u8]) -> Result<CandidateWords> {
     Ok((words::<f32>(state, f32::from_le_bytes)?, words::<f32>(history, f32::from_le_bytes)?))
 }
 

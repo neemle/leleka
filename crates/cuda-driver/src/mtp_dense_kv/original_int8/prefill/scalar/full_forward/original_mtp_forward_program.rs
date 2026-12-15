@@ -134,10 +134,7 @@ impl OriginalMtpForwardProgram<'_> {
             self.context.retain_driver();
         }
         combine(copies, pop)?;
-        if prefix
-            .chunks_exact(4)
-            .chain(flags.chunks_exact(4))
-            .any(|b| u32::from_le_bytes(b.try_into().expect("whole flag")) != 0)
+        if prefix.as_chunks::<4>().0.iter().chain(flags.as_chunks::<4>().0.iter()).any(|b| u32::from_le_bytes(*b) != 0)
         {
             return Err(Error::InvalidQ8Activation);
         }

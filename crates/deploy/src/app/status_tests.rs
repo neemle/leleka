@@ -13,22 +13,14 @@ fn the_supervisor_part_of_status_shows_age_restarts_and_a_dead_supervisor() {
         "health": "healthy", "log_bytes": 5 * 1024 * 1024
     });
     let fresh = render_supervisor(&s, 1_000_010);
+    assert!(fresh.contains("phase ready (pid 7)") && fresh.contains("up 27 h 46 min"), "{fresh}");
     assert!(
-        fresh.contains("phase ready (pid 7)") && fresh.contains("up 27 h 46 min"),
-        "{fresh}"
-    );
-    assert!(
-        fresh.contains("3 in total")
-            && fresh.contains("signal: 9")
-            && fresh.contains("health: healthy; logs 5 MiB"),
+        fresh.contains("3 in total") && fresh.contains("signal: 9") && fresh.contains("health: healthy; logs 5 MiB"),
         "{fresh}"
     );
     assert!(!fresh.contains("WARNING"), "{fresh}");
     let stale = render_supervisor(&s, 1_000_000 + 3 * 3600);
-    assert!(
-        stale.contains("WARNING") && stale.contains("not running"),
-        "{stale}"
-    );
+    assert!(stale.contains("WARNING") && stale.contains("not running"), "{stale}");
     // A supervisor that stopped cleanly is not "dead".
     let stopped = json!({"phase": "stopped", "updated_unix": 1_000_000});
     assert!(!render_supervisor(&stopped, 2_000_000).contains("WARNING"));

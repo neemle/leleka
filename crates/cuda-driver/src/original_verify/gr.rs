@@ -49,7 +49,6 @@ const MULTI_WORDS: usize = ARGS_WORDS * MAX_T + 2;
 const XN_WORD: usize = ARGS_WORDS * MAX_T;
 const T_WORD: usize = XN_WORD + 1;
 
-
 // ------------------------------------------------------------------------------------------------
 // Sealed assets
 // ------------------------------------------------------------------------------------------------
@@ -111,6 +110,7 @@ pub(crate) enum GrVariant {
     /// `kHcPlain`: norm one block per token, plain down projection.
     Plain,
     /// `kHcSplit`: norm one block per token and stream, plain down projection.
+    #[cfg(test)]
     Split,
     /// `kHcStaged`: split norm, cp.async staged down projection.
     Staged,
@@ -222,7 +222,6 @@ pub(crate) struct PleAddrs {
     /// `ss.ple.hist`: 9 rows x `hc * n_embd` floats, row-fastest.
     pub history: u64,
 }
-
 
 // ------------------------------------------------------------------------------------------------
 // hc_read: fused_gr_read_multi

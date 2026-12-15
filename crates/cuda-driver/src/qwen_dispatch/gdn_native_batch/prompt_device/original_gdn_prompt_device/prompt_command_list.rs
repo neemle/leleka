@@ -2,8 +2,8 @@
 //! run, recorded in the order of the former single function. Nothing is submitted here.
 
 use super::{
-    A, Context, DeviceCommand, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat, GdnWidths,
-    Handles, Kernel, KernelArguments, OriginalGdnPromptDevice, Result, SLOTS, STATUS_BYTES, ffi, linear,
+    A, Context, DeviceCommand, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat, GdnWidths, Handles,
+    Kernel, KernelArguments, OriginalGdnPromptDevice, Result, SLOTS, STATUS_BYTES, ffi, linear,
 };
 use crate::gdn_prefill_tc as tc;
 

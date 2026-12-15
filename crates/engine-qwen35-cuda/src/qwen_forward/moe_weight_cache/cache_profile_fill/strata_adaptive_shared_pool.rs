@@ -15,6 +15,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// expert slots are raw native G/U/D owners; misses never enter old LRU.
     /// Root must wire actual route observation + verifier cadence + CPU miss
     /// producer before exposing this constructor in a serving identity.
+    #[cfg(test)]
     pub(crate) fn new_native_strata_adaptive_shared_permanent(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,

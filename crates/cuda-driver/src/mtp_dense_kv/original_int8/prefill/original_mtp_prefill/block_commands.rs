@@ -40,11 +40,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     fn block_inputs(blk: &Block<'_>, tokens: &[i32]) -> Result<(Vec<u8>, Vec<u8>)> {
         let nb = blk.nb;
         let mut tk = zero_bytes(nb * 4)?;
-        for (dst, t) in tk.chunks_exact_mut(4).zip(&tokens[blk.b0..blk.b0 + nb]) {
+        for (dst, t) in tk.as_chunks_mut::<4>().0.iter_mut().zip(&tokens[blk.b0..blk.b0 + nb]) {
             dst.copy_from_slice(&t.to_le_bytes());
         }
         let mut bounds = zero_bytes(16)?;
-        for (dst, v) in bounds.chunks_exact_mut(4).zip([0, nb as i32, 0, (nb * 4) as i32]) {
+        for (dst, v) in bounds.as_chunks_mut::<4>().0.iter_mut().zip([0, nb as i32, 0, (nb * 4) as i32]) {
             dst.copy_from_slice(&v.to_le_bytes());
         }
         Ok((tk, bounds))

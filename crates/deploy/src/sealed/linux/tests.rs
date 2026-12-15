@@ -11,32 +11,18 @@ fn seal_is_exact_sealed_unlinked_and_cloexec() {
     let payload: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
     std::fs::write(&path, &payload).unwrap();
     let mut calls = Vec::new();
-    let mut sealed = seal_file(&path, Some(payload.len() as u64), &mut |a, b| {
-        calls.push((a, b))
-    })
-    .unwrap();
+    let mut sealed = seal_file(&path, Some(payload.len() as u64), &mut |a, b| calls.push((a, b))).unwrap();
     let meta = sealed.metadata().unwrap();
     assert!(meta.is_file() && meta.nlink() == 0 && meta.len() == payload.len() as u64);
     assert!(fcntl_get_seals(&sealed).unwrap().contains(SEALS));
     assert!(sealed.write(b"x").is_err() && sealed.set_len(1).is_err());
-    assert!(
-        rustix::io::fcntl_getfd(&sealed)
-            .unwrap()
-            .contains(rustix::io::FdFlags::CLOEXEC)
-    );
-    assert_eq!(
-        calls.last(),
-        Some(&(payload.len() as u64, payload.len() as u64))
-    );
+    assert!(rustix::io::fcntl_getfd(&sealed).unwrap().contains(rustix::io::FdFlags::CLOEXEC));
+    assert_eq!(calls.last(), Some(&(payload.len() as u64, payload.len() as u64)));
     check_a_reopened_descriptor_keeps_the_checked_properties(&sealed, &path, payload.len());
     std::fs::remove_file(path).unwrap();
 }
 
-fn check_a_reopened_descriptor_keeps_the_checked_properties(
-    sealed: &File,
-    path: &Path,
-    length: usize,
-) {
+fn check_a_reopened_descriptor_keeps_the_checked_properties(sealed: &File, path: &Path, length: usize) {
     // A descriptor reopened through /proc keeps the properties the engine checks.
     let number = std::os::fd::AsRawFd::as_raw_fd(sealed) as u32;
     let reopened = open_inherited(number).unwrap();
@@ -51,20 +37,14 @@ fn parallel_fill_is_byte_exact_across_chunks_and_reports_the_source_identity() {
     let path = std::env::temp_dir().join(format!("leleka-fill-{}", std::process::id()));
     // Three full chunks and a ragged tail, with a pattern that differs per chunk.
     let size = COPY_CHUNK * 3 + 4097;
-    let payload: Vec<u8> = (0..size)
-        .map(|n| ((n / 4096) as u8).wrapping_mul(31) ^ (n as u8))
-        .collect();
+    let payload: Vec<u8> = (0..size).map(|n| ((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)).collect();
     std::fs::write(&path, &payload).unwrap();
-    let (sealed, identity) =
-        seal_file_with_identity(&path, Some(size as u64), &mut |_, _| {}).unwrap();
+    let (sealed, identity) = seal_file_with_identity(&path, Some(size as u64), &mut |_, _| {}).unwrap();
     let identity = identity.expect("a regular file has an identity");
     assert_eq!(identity.size, size as u64);
     let mut copy = vec![0u8; size];
     sealed.read_exact_at(&mut copy, 0).unwrap();
-    assert!(
-        copy == payload,
-        "the memfd must equal the source byte for byte"
-    );
+    assert!(copy == payload, "the memfd must equal the source byte for byte");
     assert!(fcntl_get_seals(&sealed).unwrap().contains(SEALS));
     std::fs::remove_file(path).unwrap();
 }
@@ -74,9 +54,7 @@ fn blocks_bytes(f: &File) -> u64 {
 }
 
 fn sparse_test_payload(size: usize) -> Vec<u8> {
-    (0..size)
-        .map(|n| (((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)) | 1)
-        .collect()
+    (0..size).map(|n| (((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)) | 1).collect()
 }
 
 fn sparse_test_extents() -> [Extent; 3] {
@@ -97,16 +75,10 @@ fn a_sparse_seal_copies_only_the_extents_keeps_every_offset_and_leaves_holes() {
     let extents = sparse_test_extents();
     let want: u64 = extents.iter().map(|e| e.len).sum();
     let mut calls = Vec::new();
-    let (mut sealed, identity) = seal_extents(&path, Some(size as u64), &extents, &mut |a, b| {
-        calls.push((a, b))
-    })
-    .unwrap();
+    let (mut sealed, identity) =
+        seal_extents(&path, Some(size as u64), &extents, &mut |a, b| calls.push((a, b))).unwrap();
     assert!(identity.is_some());
-    assert_eq!(
-        calls.last(),
-        Some(&(want, want)),
-        "progress counts the extent bytes"
-    );
+    assert_eq!(calls.last(), Some(&(want, want)), "progress counts the extent bytes");
     // the memfd has the archive's length and the archive's seals
     let meta = sealed.metadata().unwrap();
     assert!(meta.nlink() == 0 && meta.len() == size as u64);
@@ -116,11 +88,7 @@ fn a_sparse_seal_copies_only_the_extents_keeps_every_offset_and_leaves_holes() {
     std::fs::remove_file(path).unwrap();
 }
 
-fn check_only_the_extents_are_allocated_and_hold_the_source_bytes(
-    sealed: &File,
-    extents: &[Extent],
-    payload: &[u8],
-) {
+fn check_only_the_extents_are_allocated_and_hold_the_source_bytes(sealed: &File, extents: &[Extent], payload: &[u8]) {
     let size = payload.len();
     // only the extents were allocated: pages of data, no page for any hole
     let pages = |e: &Extent| (e.end().div_ceil(4096) - e.offset / 4096) * 4096;
@@ -130,14 +98,8 @@ fn check_only_the_extents_are_allocated_and_hold_the_source_bytes(
     let mut copy = vec![0u8; size];
     sealed.read_exact_at(&mut copy, 0).unwrap();
     for (offset, byte) in copy.iter().enumerate() {
-        let inside = extents
-            .iter()
-            .any(|e| (offset as u64) >= e.offset && (offset as u64) < e.end());
-        assert_eq!(
-            *byte,
-            if inside { payload[offset] } else { 0 },
-            "offset {offset}"
-        );
+        let inside = extents.iter().any(|e| (offset as u64) >= e.offset && (offset as u64) < e.end());
+        assert_eq!(*byte, if inside { payload[offset] } else { 0 }, "offset {offset}");
     }
     // reading the holes did not allocate them either
     assert_eq!(blocks_bytes(sealed), extents.iter().map(pages).sum::<u64>());
@@ -156,9 +118,7 @@ fn a_sparse_seal_refuses_extents_that_are_empty_unaligned_unsorted_or_outside_an
         vec![Extent::new(4 * 4096, 2 * 4096)],
         vec![Extent::new(u64::MAX - 4095, 4096)],
     ] {
-        let e = seal_extents(&path, size, &bad, &mut |_, _| {})
-            .err()
-            .unwrap_or_else(|| panic!("{bad:?} accepted"));
+        let e = seal_extents(&path, size, &bad, &mut |_, _| {}).err().unwrap_or_else(|| panic!("{bad:?} accepted"));
         assert!(e.contains("extent"), "{e}");
     }
     assert!(seal_extents(&path, Some(1), &[Extent::new(0, 4096)], &mut |_, _| {}).is_err());

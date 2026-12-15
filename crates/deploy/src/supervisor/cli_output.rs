@@ -5,20 +5,11 @@ use super::{File, Path};
 /// `model_ready` of the runtime `id` in `leleka-cli status` output; `connected` is the second value.
 pub fn parse_runtime_status(text: &str, id: &str) -> Option<(bool, bool)> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    let runtime = value
-        .get("runtimes")?
-        .as_array()?
-        .iter()
-        .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))?;
+    let runtime =
+        value.get("runtimes")?.as_array()?.iter().find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))?;
     Some((
-        runtime
-            .get("connected")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false),
-        runtime
-            .get("model_ready")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false),
+        runtime.get("connected").and_then(|v| v.as_bool()).unwrap_or(false),
+        runtime.get("model_ready").and_then(|v| v.as_bool()).unwrap_or(false),
     ))
 }
 
@@ -26,10 +17,7 @@ pub fn parse_runtime_status(text: &str, id: &str) -> Option<(bool, bool)> {
 pub fn parse_operation(text: &str) -> Option<(String, String)> {
     text.lines().find_map(|line| {
         let value: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
-        Some((
-            value.get("operation_id")?.as_str()?.to_owned(),
-            value.get("epoch")?.as_str()?.to_owned(),
-        ))
+        Some((value.get("operation_id")?.as_str()?.to_owned(), value.get("epoch")?.as_str()?.to_owned()))
     })
 }
 

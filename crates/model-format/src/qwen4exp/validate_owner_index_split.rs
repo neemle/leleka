@@ -88,31 +88,6 @@ pub(super) fn required_array(
     Ok(values)
 }
 
-/// The pinned values of the array keys of the model profile.
-const PLE_HEAD_OFFSETS: [u64; 16] = [
-    0,
-    20_000_003,
-    40_000_026,
-    60_000_059,
-    80_000_106,
-    100_000_165,
-    120_000_228,
-    140_000_297,
-    160_000_374,
-    180_000_455,
-    200_000_548,
-    220_000_655,
-    240_000_802,
-    260_000_955,
-    280_001_114,
-    300_001_275,
-];
-const PLE_HEAD_VOCAB_SIZES: [u64; 16] = [
-    20_000_003, 20_000_023, 20_000_033, 20_000_047, 20_000_059, 20_000_063, 20_000_069, 20_000_077, 20_000_081,
-    20_000_093, 20_000_107, 20_000_147, 20_000_153, 20_000_159, 20_000_161, 20_000_171,
-];
-const PLE_LAYER_MULTIPLIERS: [u64; 3] = [23_703_573_157_769, 20_109_073_645_365, 8_052_911_324_071];
-
 /// The starting value of a topology under construction: every field is replaced by `topology`, in the order of the
 /// profile's error precedence, and no blank topology is ever returned.
 const BLANK_TOPOLOGY: Qwen4ExpTopology = Qwen4ExpTopology {

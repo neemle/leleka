@@ -158,11 +158,11 @@ pub(super) fn reconfigure<'a, 'ctx>(
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
     let started = env.clock.now();
     env.shared.ready.store(false, Ordering::Release);
-    if let Some(old) = live.stack.take() {
-        if old.close().is_err() {
-            env.shared.shutdown.store(true, Ordering::Release);
-            return Err(unavailable("Original serve stack cleanup failed during reconfigure"));
-        }
+    if let Some(old) = live.stack.take()
+        && old.close().is_err()
+    {
+        env.shared.shutdown.store(true, Ordering::Release);
+        return Err(unavailable("Original serve stack cleanup failed during reconfigure"));
     }
     swap_stack(env, live, (next_options, next_context))?;
     Ok(publish_effective(env, live, started))

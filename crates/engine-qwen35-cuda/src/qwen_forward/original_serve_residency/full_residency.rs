@@ -15,6 +15,7 @@ use leleka_cuda_driver::{
     Allocation, Budget, ExpertResidency, KvSpec, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Placement, Residency,
     allocate_experts, decide,
 };
+use leleka_obs::time::{Clock, SystemClock};
 use std::time::{Duration, Instant};
 
 const MIB: usize = 1 << 20;
@@ -27,7 +28,8 @@ pub(super) struct Resident {
 
 /// Keeps a load of the mapped model file below a rate: after every expert the caller says how many bytes it read, and
 /// the pacer sleeps until the average since the start is at or below the rate.
-pub(super) struct Pacer {
+pub(super) struct Pacer<C: Clock = SystemClock> {
+    clock: C,
     bytes_per_second: f64,
     started: Instant,
     read: f64,
@@ -36,19 +38,30 @@ pub(super) struct Pacer {
 
 impl Pacer {
     pub(super) fn new(mib_per_second: u32, layer_bytes: Vec<usize>) -> Self {
+        Self::with_clock(SystemClock, mib_per_second, layer_bytes)
+    }
+}
+
+impl<C: Clock> Pacer<C> {
+    fn with_clock(clock: C, mib_per_second: u32, layer_bytes: Vec<usize>) -> Self {
         let bytes_per_second = f64::from(mib_per_second) * MIB as f64;
-        Self { bytes_per_second, started: Instant::now(), read: 0.0, layer_bytes }
+        Self { started: clock.now(), clock, bytes_per_second, read: 0.0, layer_bytes }
     }
     /// One expert of `layer` was read.
     pub(super) fn paced(&mut self, layer: usize) {
-        self.read += self.layer_bytes[layer] as f64;
-        let due = Duration::from_secs_f64(self.read / self.bytes_per_second);
-        if let Some(wait) = due.checked_sub(self.started.elapsed()).filter(|wait| *wait > Duration::from_millis(2)) {
+        if let Some(wait) = self.wait_after_reading(layer) {
             std::thread::sleep(wait);
         }
     }
+    /// How long to wait before the next read once one expert of `layer` was read: none when the average since the
+    /// start is already at or below the rate, or the shortfall is no more than 2 ms.
+    fn wait_after_reading(&mut self, layer: usize) -> Option<Duration> {
+        self.read += self.layer_bytes[layer] as f64;
+        let due = Duration::from_secs_f64(self.read / self.bytes_per_second);
+        due.checked_sub(self.clock.since(self.started)).filter(|wait| *wait > Duration::from_millis(2))
+    }
     pub(super) fn summary(&self) -> String {
-        let seconds = self.started.elapsed().as_secs_f64();
+        let seconds = self.clock.since(self.started).as_secs_f64();
         format!("{:.2} GiB in {seconds:.1} s", self.read / (MIB * 1024) as f64)
     }
 }
@@ -184,26 +197,36 @@ pub(super) fn note_warmed(filled: usize, pacer: &Pacer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leleka_obs::time::ManualClock;
 
     #[test]
     fn the_pacer_keeps_the_average_read_rate_at_or_below_the_rate() {
-        // 4 experts of 1 MiB at 100 MiB/s take at least 40 ms
-        let mut pacer = Pacer::new(100, vec![MIB]);
-        let started = Instant::now();
+        let clock = ManualClock::new();
+        let mut pacer = Pacer::with_clock(clock.clone(), 100, vec![MIB]);
+        let mut waits = Vec::new();
         for _ in 0..4 {
-            pacer.paced(0);
+            let wait = pacer.wait_after_reading(0).expect("1 MiB at 100 MiB/s is due 10 ms after the last read");
+            waits.push(wait);
+            clock.advance(wait);
         }
-        assert!(started.elapsed() >= Duration::from_millis(36), "{:?}", started.elapsed());
-        assert!(pacer.summary().starts_with("0.00 GiB in 0."));
+        assert_eq!(waits, [Duration::from_millis(10); 4]);
+        assert_eq!(pacer.summary(), "0.00 GiB in 0.0 s");
     }
 
     #[test]
-    fn a_pace_far_above_the_reads_never_sleeps() {
-        let mut pacer = Pacer::new(65_536, vec![MIB, 2 * MIB]);
-        let started = Instant::now();
+    fn a_pace_far_above_the_reads_never_waits() {
+        let clock = ManualClock::new();
+        let mut pacer = Pacer::with_clock(clock.clone(), 65_536, vec![MIB, 2 * MIB]);
         for layer in [0, 1, 0, 1] {
-            pacer.paced(layer);
+            assert_eq!(pacer.wait_after_reading(layer), None);
         }
-        assert!(started.elapsed() < Duration::from_millis(20));
+    }
+
+    #[test]
+    fn a_shortfall_of_two_milliseconds_or_less_is_not_waited() {
+        let clock = ManualClock::new();
+        let mut pacer = Pacer::with_clock(clock.clone(), 1000, vec![MIB]);
+        clock.advance(Duration::from_micros(500));
+        assert_eq!(pacer.wait_after_reading(0), None);
     }
 }

@@ -150,10 +150,10 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         Ok(())
     }
     pub(super) fn validate_original_main(&self, main: &Rc<DeviceBuffer<'ctx>>) -> Result<()> {
-        if let Some(s) = &self.physical()?.selected {
-            if !s.same_main(main) {
-                return Err(Error::InvalidQwenShape);
-            }
+        if let Some(s) = &self.physical()?.selected
+            && !s.same_main(main)
+        {
+            return Err(Error::InvalidQwenShape);
         }
         Ok(())
     }

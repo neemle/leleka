@@ -210,7 +210,7 @@ pub const fn hip_wmma_usable() -> bool {
 
 /// `scale_log2 = 1.4426950408889634f / sqrtf((float) HD)`: log2(e) in binary32 over 16.
 pub fn scale_log2() -> f32 {
-    1.442_695_040_888_963_4_f32 / (HD as f32).sqrt()
+    std::f32::consts::LOG2_E / (HD as f32).sqrt()
 }
 /// `for (q0 = 0; q0 < n_q; q0 += 65535) launch(nb = min(65535, n_q - q0))`.
 pub fn launch_slices(kernel: PromptAttnKernel, n_q: usize, n_head_kv: usize) -> Vec<LaunchSlice> {
@@ -238,7 +238,7 @@ pub fn slice_offsets(q0: usize, n_head: usize, cap: usize) -> (usize, usize, usi
 
 /// Byte offset of cell `cell`'s row in a pool: `((page_table[cell / page_size] * n_kv_heads + kvh) * page_size
 /// + cell % page_size)` rows of `HD` elements (the kernels' `r`). `None` when the page is not resident (< 0): the
-/// v1/f16 kernels do not test this, the wmma kernel does; the host model reports it.
+///   v1/f16 kernels do not test this, the wmma kernel does; the host model reports it.
 pub fn pool_row(page_table: &[i32], cell: usize, page_size: usize, n_kv_heads: usize, kvh: usize) -> Option<i64> {
     let page = i64::from(*page_table.get(cell / page_size)?);
     if page < 0 {

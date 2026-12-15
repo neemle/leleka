@@ -34,11 +34,7 @@ pub struct TaskSpec {
 }
 
 pub fn xml_escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
 /// Quote one argument for a Windows command line (`CommandLineToArgvW` rules, enough for paths).
@@ -154,9 +150,7 @@ pub fn utf16le_with_bom(text: &str) -> Vec<u8> {
 
 /// The directory part of a Windows path, whatever OS this runs on (`std::path` only knows its own separator).
 fn parent_dir(path: &str) -> String {
-    path.rfind(['\\', '/'])
-        .map(|i| path[..i].to_owned())
-        .unwrap_or_default()
+    path.rfind(['\\', '/']).map(|i| path[..i].to_owned()).unwrap_or_default()
 }
 
 /// The task that runs the native supervisor: `leleka.exe run --config CONFIG --hidden`.
@@ -164,7 +158,8 @@ pub fn native_task(leleka_exe: &str, config: &str, user: &str) -> TaskSpec {
     TaskSpec {
         name: NATIVE_TASK.into(),
         description: "Leleka runtime (engine, gateway, API) started at logon; stop it with `leleka service stop` or \
-            `leleka down`".into(),
+            `leleka down`"
+            .into(),
         command: leleka_exe.into(),
         arguments: format!("run --config {} --hidden", quote_arg(config)),
         working_dir: parent_dir(leleka_exe),
@@ -179,7 +174,8 @@ pub fn wsl_task(leleka_exe: &str, distro: &str, user: &str) -> TaskSpec {
     TaskSpec {
         name: WSL_TASK.into(),
         description: "Starts the Leleka user unit in WSL2 and keeps the WSL2 VM running (WSL2 stops its VM when no \
-            wsl.exe process is left)".into(),
+            wsl.exe process is left)"
+            .into(),
         command: leleka_exe.into(),
         arguments: format!("service hold --wsl-distro {} --hidden", quote_arg(distro)),
         working_dir: parent_dir(leleka_exe),
@@ -280,11 +276,7 @@ mod tests {
 
     #[test]
     fn paths_with_spaces_and_markup_characters_stay_valid_xml() {
-        let task = native_task(
-            r"C:\Program Files\Le & Le\leleka.exe",
-            r"D:\my state\leleka.json",
-            r"PC\o'neil <x>",
-        );
+        let task = native_task(r"C:\Program Files\Le & Le\leleka.exe", r"D:\my state\leleka.json", r"PC\o'neil <x>");
         let xml = task_xml(&task);
         assert!(balanced(&xml), "{xml}");
         assert!(xml.contains("<Command>C:\\Program Files\\Le &amp; Le\\leleka.exe</Command>"));

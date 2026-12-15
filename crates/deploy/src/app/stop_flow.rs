@@ -1,10 +1,10 @@
 //! `leleka down`: stop the service (or the foreground supervisor) and wait for the drain.
 
 #[cfg(windows)]
-use leleka_obs::time::{Clock as _, SystemClock};
+use super::supervisor;
 use super::{UnitScopeTag, UpOptions, installed_scope};
 #[cfg(windows)]
-use super::supervisor;
+use leleka_obs::time::{Clock as _, SystemClock};
 
 pub(super) async fn down(opts: UpOptions) -> i32 {
     let paths = opts.dirs.paths();

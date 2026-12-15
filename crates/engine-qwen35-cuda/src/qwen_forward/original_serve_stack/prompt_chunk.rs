@@ -21,7 +21,7 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
         };
         let caches = ChunkCaches { kar: self.kar.as_deref_mut(), moe: &mut *self.moe, arena: &mut *arena };
         let draft = ChunkDraft { session: &mut *self.draft, embedding: self.embedding, policy: self.scalar_policy };
-        let pending = self.executor.forward(target, caches, draft, || cancel());
+        let pending = self.executor.forward(target, caches, draft, &mut *cancel);
         let pending = forward_outcome(pending, cancel)?;
         crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
         let _span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::Publish, None);
@@ -51,19 +51,19 @@ pub(super) fn vram_note(context: &Context<'_>, label: &str) {
     // LELEKA_VRAM_LEDGER=1: the device allocations that appeared since the previous note, per call site (nothing when
     // off)
     context.report_vram_ledger(label);
-    if profile::enabled() {
-        if let Ok((free, total)) = context.memory_info() {
-            // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must
-            // cover
-            static LOWEST_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
-            let lowest = LOWEST_FREE.fetch_min(free, std::sync::atomic::Ordering::Relaxed).min(free);
-            eprintln!(
-                "DBG vram {label}: free {} MiB of {} MiB (lowest note so far {} MiB)",
-                free >> 20,
-                total >> 20,
-                lowest >> 20
-            );
-        }
+    if profile::enabled()
+        && let Ok((free, total)) = context.memory_info()
+    {
+        // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must
+        // cover
+        static LOWEST_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+        let lowest = LOWEST_FREE.fetch_min(free, std::sync::atomic::Ordering::Relaxed).min(free);
+        eprintln!(
+            "DBG vram {label}: free {} MiB of {} MiB (lowest note so far {} MiB)",
+            free >> 20,
+            total >> 20,
+            lowest >> 20
+        );
     }
 }
 pub(crate) fn dbg_el() -> f32 {

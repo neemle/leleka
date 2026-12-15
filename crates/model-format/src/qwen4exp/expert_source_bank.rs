@@ -83,6 +83,8 @@ pub struct ResidentExpertBankSpan {
 }
 
 mod retention_metadata_bytes;
-pub use retention_metadata_bytes::*;
+#[cfg(test)]
+pub(crate) use retention_metadata_bytes::test_resident_source_memory_admission;
+use retention_metadata_bytes::*;
 mod qwen4_exp_artifact;
 mod resident_expert_bank_lease;

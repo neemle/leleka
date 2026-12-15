@@ -284,9 +284,9 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         let api = &self.context.driver.api;
         let mut operation = Ok(());
         if let Some(targets) = launch.misses {
-            for i in 0..3 {
+            for (&target, stage) in targets.iter().zip(&launch.stages) {
                 if operation.is_ok() {
-                    operation = api.copy_from(targets[i], &launch.stages[i]);
+                    operation = api.copy_from(target, stage);
                 }
             }
             if operation.is_ok() {

@@ -3,9 +3,8 @@
 use super::contract::{Error, Result, Stage};
 use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, NativeOutputRole};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadDispatch, NativeHeadPayload, NativeHeadSampling, NativeHeadSelection,
-    OriginalGpuGraph, OriginalGpuStream, OriginalNativeEmbed, OriginalNativeHead, OriginalNativeHeadGraphResources,
-    OriginalNativeHeadRows,
+    Context, DeviceBuffer, NativeHeadDispatch, NativeHeadPayload, NativeHeadSampling, OriginalNativeEmbed,
+    OriginalNativeHead, OriginalNativeHeadRows,
 };
 use std::rc::Rc;
 mod history;
@@ -44,11 +43,6 @@ impl<'ctx> OriginalMtpNativeHead<'ctx> {
         let (kind, columns, vocabulary) = (self.kind, self.columns, self.vocabulary);
         leleka_cuda_driver::OriginalMainHead { weights, kind, columns, vocabulary }
     }
-}
-/// The native-head graph and the GPU stream it is launched on; they are always used together.
-pub(in crate::qwen_forward) struct NativeHeadLaunch<'a, 'ctx, R: OriginalNativeHeadGraphResources<'ctx>> {
-    pub(in crate::qwen_forward) graph: &'a mut OriginalGpuGraph<'ctx, R>,
-    pub(in crate::qwen_forward) stream: &'a mut OriginalGpuStream<'ctx>,
 }
 pub(in crate::qwen_forward) struct OriginalNativeOutput<'ctx> {
     binding: BindingIdentity,
@@ -160,34 +154,6 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
     pub(in crate::qwen_forward) fn embedding(&self, binding: &ModelBinding) -> Result<&OriginalNativeEmbed<'ctx>> {
         self.validate(binding, self.context)?;
         self.embed.as_ref().ok_or(Error::IdentityMismatch)
-    }
-    /// The graph is made with the REAL head row resource by the actor. `authenticate`
-    /// validates genuine current target rows before any wait/resample and after ALL
-    /// actual sampled IDs are complete. It is not a host-float readiness constructor.
-    pub(in crate::qwen_forward) fn finish_verification<R: OriginalNativeHeadGraphResources<'ctx>>(
-        &self,
-        binding: &ModelBinding,
-        launch: NativeHeadLaunch<'_, 'ctx, R>,
-        sampling: NativeHeadSampling<'_, 'ctx>,
-        mut authenticate: impl FnMut() -> Result<()>,
-    ) -> Result<NativeHeadSelection> {
-        let NativeHeadLaunch { graph, stream } = launch;
-        self.validate(binding, self.context)?;
-        authenticate()?;
-        graph.validate_native_head(self.head.as_ref().ok_or(Error::IdentityMismatch)?).map_err(driver)?;
-        let selected = graph.native_head_after_launch(stream, sampling).map_err(driver)?;
-        self.validate(binding, self.context)?;
-        authenticate()?;
-        self.check_selected(&selected, sampling.position)?;
-        Ok(selected)
-    }
-    fn check_selected(&self, selected: &NativeHeadSelection, position: u64) -> Result<()> {
-        if selected.position() != position
-            || selected.vocabulary() != self.head.as_ref().ok_or(Error::IdentityMismatch)?.vocabulary()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(())
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
         let embed = self.embed.take().map_or(Ok(()), |e| e.close().map_err(driver));

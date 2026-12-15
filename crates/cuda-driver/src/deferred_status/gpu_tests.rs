@@ -24,14 +24,14 @@ fn put(status: &mut DeviceBuffer<'_>, words: &[u32]) {
 
 /// Clean runs (the zeroing must have cleared the previous words), then more runs than slots: the ring wraps.
 fn clean_runs(context: &Context<'_>, status: &mut DeviceBuffer<'_>, run: &impl Fn(&mut DeviceBuffer<'_>, &[u32])) {
-    run(status, &vec![0; ROWS * STRIDE]);
-    run(status, &vec![0; ROWS * STRIDE]);
+    run(status, &[0; ROWS * STRIDE]);
+    run(status, &[0; ROWS * STRIDE]);
     assert_eq!(pending(), 2);
     resolve(context).expect("clean runs");
     assert_eq!(pending(), 0);
     // more runs than slots: the ring wraps and resolves its oldest entries by itself
     for _ in 0..150 {
-        run(status, &vec![0; ROWS * STRIDE]);
+        run(status, &[0; ROWS * STRIDE]);
     }
     assert!(pending() <= 64);
     resolve(context).expect("wrapped ring");

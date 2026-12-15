@@ -27,52 +27,24 @@ fn runtime_settings_become_profile_fields_with_the_engines_ranges() {
     }
     check_profile_fields(&profile);
     // the same document again changes nothing
-    assert!(
-        apply_settings(&mut profile, settings.as_object().unwrap())
-            .unwrap()
-            .is_empty()
-    );
+    assert!(apply_settings(&mut profile, settings.as_object().unwrap()).unwrap().is_empty());
     // and they reach the engine as flags and environment
     check_engine_flags(profile);
 }
 
 fn check_profile_fields(profile: &Profile) {
-    assert_eq!(
-        (
-            profile.context_tokens,
-            profile.prefill_capacity,
-            profile.kv_resident
-        ),
-        (131072, Some(4096), Some(0))
-    );
+    assert_eq!((profile.context_tokens, profile.prefill_capacity, profile.kv_resident), (131072, Some(4096), Some(0)));
     assert_eq!(profile.memory.prefix_cache_mib.as_deref(), Some("20480"));
     assert_eq!(profile.memory.prefix_cache_tail.as_deref(), Some("reply"));
-    assert_eq!(
-        (
-            profile.memory.prefix_cache_block,
-            profile.memory.prefix_retention_min
-        ),
-        (Some(4096), Some(30))
-    );
-    assert_eq!(
-        profile.engine_env.get(CPU_WORKERS_ENV).map(String::as_str),
-        Some("6")
-    );
+    assert_eq!((profile.memory.prefix_cache_block, profile.memory.prefix_retention_min), (Some(4096), Some(30)));
+    assert_eq!(profile.engine_env.get(CPU_WORKERS_ENV).map(String::as_str), Some("6"));
     assert_eq!(profile.spec_min_p, Some(0.5));
 }
 
 fn check_engine_flags(profile: Profile) {
     let config = RunConfig::new(
-        &Dirs {
-            prefix: "/p".into(),
-            state: "/s".into(),
-            assets: "/a".into(),
-        },
-        Ports {
-            api: "127.0.0.1:1".into(),
-            engine: "127.0.0.1:2".into(),
-            daemon: "127.0.0.1:3".into(),
-        },
+        &Dirs { prefix: "/p".into(), state: "/s".into(), assets: "/a".into() },
+        Ports { api: "127.0.0.1:1".into(), engine: "127.0.0.1:2".into(), daemon: "127.0.0.1:3".into() },
         0,
         profile,
         BTreeMap::new(),
@@ -83,28 +55,15 @@ fn check_engine_flags(profile: Profile) {
 
 fn check_engine_arguments(config: &RunConfig) {
     let args = config.engine_args(crate::config::KarArg::Fd).join(" ");
-    assert!(
-        args.contains("--context-tokens 131072")
-            && args.contains("--original-prefill-capacity 4096"),
-        "{args}"
-    );
-    assert!(
-        args.contains("--kv-resident 0") && args.contains("--prefix-cache-mib 20480"),
-        "{args}"
-    );
-    assert!(
-        args.contains("--prefix-cache-tail reply") && args.contains("--prefix-cache-block 4096"),
-        "{args}"
-    );
+    assert!(args.contains("--context-tokens 131072") && args.contains("--original-prefill-capacity 4096"), "{args}");
+    assert!(args.contains("--kv-resident 0") && args.contains("--prefix-cache-mib 20480"), "{args}");
+    assert!(args.contains("--prefix-cache-tail reply") && args.contains("--prefix-cache-block 4096"), "{args}");
     assert!(args.contains("--spec-min-p 0.5"), "{args}");
 }
 
 fn check_engine_environment(config: &RunConfig) {
     let env = config.engine_environment();
-    assert_eq!(
-        env.get("LELEKA_PREFIX_RETENTION_S").map(String::as_str),
-        Some("1800")
-    );
+    assert_eq!(env.get("LELEKA_PREFIX_RETENTION_S").map(String::as_str), Some("1800"));
     assert_eq!(env.get(CPU_WORKERS_ENV).map(String::as_str), Some("6"));
 }
 
@@ -122,10 +81,7 @@ fn invalid_settings_change_nothing_and_say_why() {
         (json!({"prefix_cache_tail": "always"}), "prefix_cache_tail"),
         (json!({"prefix_cache_mib": "lots"}), "prefix_cache_mib"),
         (json!({"prefix_cache_block": 300}), "multiple of 256"),
-        (
-            json!({"prefill_capacity": 4096, "prefix_cache_block": 8192}),
-            "larger than the prefill chunk",
-        ),
+        (json!({"prefill_capacity": 4096, "prefix_cache_block": 8192}), "larger than the prefill chunk"),
         (json!({"nonsense": 1}), "unknown setting"),
     ] {
         let mut profile = Profile::builtin("rtx5090-32g").unwrap();
@@ -142,30 +98,19 @@ fn the_prefix_cache_can_be_switched_off_and_a_member_alone_turns_it_on() {
     // a `ple_only` profile refuses an `auto` cache (the freed RAM would be refilled); the full form accepts it
     profile.memfd_extents = crate::profile::MemfdExtents::Full;
     profile.memory.prefix_cache_mib = None;
-    apply_settings(
-        &mut profile,
-        json!({"prefix_cache_tail": "prompt"}).as_object().unwrap(),
-    )
-    .unwrap();
+    apply_settings(&mut profile, json!({"prefix_cache_tail": "prompt"}).as_object().unwrap()).unwrap();
     assert_eq!(
         profile.memory.prefix_cache_mib.as_deref(),
         Some("auto"),
         "the engine opens an auto cache for a lone member"
     );
-    apply_settings(
-        &mut profile,
-        json!({"prefix_cache_mib": "off"}).as_object().unwrap(),
-    )
-    .unwrap();
+    apply_settings(&mut profile, json!({"prefix_cache_mib": "off"}).as_object().unwrap()).unwrap();
     assert_eq!(profile.memory.prefix_cache_mib.as_deref(), Some("0"));
     profile.memory.prefix_cache_block = Some(512);
     let mut config = server_config();
     config.profile = profile;
     let args = config.engine_args(crate::config::KarArg::Fd).join(" ");
-    assert!(
-        !args.contains("--prefix-cache-block"),
-        "a block is not passed while the cache is off: {args}"
-    );
+    assert!(!args.contains("--prefix-cache-block"), "a block is not passed while the cache is off: {args}");
 }
 
 /// The refusal `plan` gives for a request on the server configuration, the archive being resident.
@@ -180,21 +125,12 @@ fn unsafe_values_are_refused_by_the_planner() {
     check_a_busy_card_is_refused_only_once_the_engine_is_stopped();
     check_the_workstation_preset_never_shrinks_silently();
     // a bad runtime setting riding along refuses the whole request
-    assert!(
-        refused(
-            request(Some(24), None, json!({"cpu_workers": 99})),
-            &big_host()
-        )
-        .contains("cpu_workers")
-    );
+    assert!(refused(request(Some(24), None, json!({"cpu_workers": 99})), &big_host()).contains("cpu_workers"));
     // a host too small to keep the sealed archive and the preset's free memory: refused rather than switched to the
     // file form
     let small = host(32, 64, 10, vec![gpu(32607, 32100)]);
     let error = refused(request(None, Some(Preset::Workstation), json!({})), &small);
-    assert!(
-        error.contains("file-backed form") || error.contains("leleka up"),
-        "{error}"
-    );
+    assert!(error.contains("file-backed form") || error.contains("leleka up"), "{error}");
 }
 
 fn check_a_budget_beyond_the_card_is_refused() {
@@ -213,20 +149,9 @@ fn check_a_busy_card_is_refused_only_once_the_engine_is_stopped() {
     // another process holds the card (checked once the engine is stopped)
     let busy = host(32, 121, 100, vec![gpu(32607, 9000)]);
     let error = refused(request(Some(24), None, json!({})), &busy);
-    assert!(
-        error.contains("9000 MiB free") && error.contains("needs"),
-        "{error}"
-    );
+    assert!(error.contains("9000 MiB free") && error.contains("needs"), "{error}");
     // the optimistic view, used before the engine is stopped, does not charge the engine's own VRAM
-    assert!(
-        plan(
-            &server_config(),
-            &request(Some(24), None, json!({})),
-            &optimistic(&busy),
-            true
-        )
-        .is_ok()
-    );
+    assert!(plan(&server_config(), &request(Some(24), None, json!({})), &optimistic(&busy), true).is_ok());
 }
 
 fn check_the_workstation_preset_never_shrinks_silently() {
@@ -235,9 +160,6 @@ fn check_the_workstation_preset_never_shrinks_silently() {
     let error = refused(request(None, Some(Preset::Workstation), json!({})), &taken);
     assert!(error.contains("workstation preset"), "{error}");
     // an explicit budget the preset cannot give
-    let error = refused(
-        request(Some(30), Some(Preset::Workstation), json!({})),
-        &big_host(),
-    );
+    let error = refused(request(Some(30), Some(Preset::Workstation), json!({})), &big_host());
     assert!(error.contains("asks for more"), "{error}");
 }

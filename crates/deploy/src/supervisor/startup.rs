@@ -30,22 +30,13 @@ pub(super) async fn run_inner(options: Options) -> Result<(), Failure> {
     check_binaries(&paths)?;
     let addresses = parse_addresses(&config)?;
     register_secrets(&api_key, &env);
-    let log_file = open_log(&paths.logs().join("leleka.log"))
-        .map_err(|e| setup_failure(format!("cannot open the log: {e}")))?;
+    let log_file =
+        open_log(&paths.logs().join("leleka.log")).map_err(|e| setup_failure(format!("cannot open the log: {e}")))?;
 
     let (stop_tx, stop_rx) = watch::channel(false);
     spawn_signal_task(stop_tx, paths.run_dir());
-    let mut supervisor = ServiceSupervisor::assemble(
-        Assembly {
-            config,
-            paths,
-            env,
-            api_key,
-            log_file,
-            shutdown: stop_rx,
-        },
-        addresses,
-    );
+    let mut supervisor =
+        ServiceSupervisor::assemble(Assembly { config, paths, env, api_key, log_file, shutdown: stop_rx }, addresses);
     supervisor.set_phase(Phase::Starting, "starting");
     let outcome = supervisor.drive(options.kar_fd).await;
     supervisor.conclude(outcome)
@@ -61,14 +52,8 @@ fn register_secrets(api_key: &str, env: &BTreeMap<String, String>) {
 
 fn create_directories(paths: &Paths) -> Result<(), Failure> {
     let stamps_dir = paths.engine_stamps();
-    for dir in [
-        paths.logs(),
-        paths.run_dir(),
-        paths.mtp_staging(),
-        stamps_dir.clone(),
-    ] {
-        std::fs::create_dir_all(&dir)
-            .map_err(|e| setup_failure(format!("cannot create {}: {e}", dir.display())))?;
+    for dir in [paths.logs(), paths.run_dir(), paths.mtp_staging(), stamps_dir.clone()] {
+        std::fs::create_dir_all(&dir).map_err(|e| setup_failure(format!("cannot create {}: {e}", dir.display())))?;
     }
     #[cfg(unix)]
     {
@@ -82,12 +67,8 @@ fn create_directories(paths: &Paths) -> Result<(), Failure> {
 
 /// The environment file with the two service tokens, which must be valid and different.
 fn read_environment(paths: &Paths) -> Result<BTreeMap<String, String>, Failure> {
-    let env_text = std::fs::read_to_string(paths.env_file()).map_err(|e| {
-        setup_failure(format!(
-            "cannot read {}: {e}; run `leleka up`",
-            paths.env_file().display()
-        ))
-    })?;
+    let env_text = std::fs::read_to_string(paths.env_file())
+        .map_err(|e| setup_failure(format!("cannot read {}: {e}; run `leleka up`", paths.env_file().display())))?;
     let env = parse_env_file(&env_text);
     let (runtime_token, gateway_token) = (env.get(RUNTIME_TOKEN_ENV), env.get(GATEWAY_TOKEN_ENV));
     match (runtime_token, gateway_token) {
@@ -111,18 +92,9 @@ fn read_api_key(paths: &Paths) -> Result<String, Failure> {
 }
 
 fn check_binaries(paths: &Paths) -> Result<(), Failure> {
-    for name in [
-        "leleka",
-        "leleka-api",
-        "leleka-inference",
-        "leleka-daemon",
-        "leleka-cli",
-    ] {
+    for name in ["leleka", "leleka-api", "leleka-inference", "leleka-daemon", "leleka-cli"] {
         if !paths.bin(name).is_file() {
-            return Err(setup_failure(format!(
-                "{} is missing; run `leleka up`",
-                paths.bin(name).display()
-            )));
+            return Err(setup_failure(format!("{} is missing; run `leleka up`", paths.bin(name).display())));
         }
     }
     Ok(())
@@ -131,8 +103,7 @@ fn check_binaries(paths: &Paths) -> Result<(), Failure> {
 /// The API, engine and daemon addresses of the configuration.
 fn parse_addresses(config: &RunConfig) -> Result<(SocketAddr, SocketAddr, SocketAddr), Failure> {
     let parse = |label: &str, text: &str| -> Result<SocketAddr, Failure> {
-        text.parse()
-            .map_err(|_| setup_failure(format!("ports.{label} is not an ip:port")))
+        text.parse().map_err(|_| setup_failure(format!("ports.{label} is not an ip:port")))
     };
     Ok((
         crate::config::probe_address(&config.ports.api)
@@ -191,10 +162,7 @@ impl ServiceSupervisor {
                 self.log.event(
                     leleka_obs::Level::Error,
                     "fatal",
-                    &[
-                        ("code", failure.code.into()),
-                        ("msg", format!("fatal: {}", failure.message).as_str().into()),
-                    ],
+                    &[("code", failure.code.into()), ("msg", format!("fatal: {}", failure.message).as_str().into())],
                 );
                 self.set_phase(Phase::Failed, &failure.message);
                 Err(failure)

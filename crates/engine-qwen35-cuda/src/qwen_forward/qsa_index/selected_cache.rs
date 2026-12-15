@@ -126,7 +126,7 @@ fn copy_cell(page: &KvPage, offset: u8, k: &mut Vec<u8>, v: &mut Vec<u8>) -> Res
 fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
     prior.validate_extent()?;
     validate_ids(ids, prior.next_position(), prior.0.binding.bound_cells())?;
-    let mut next = old.copy_for(&prior.0.owner)?;
+    let next = old.copy_for(&prior.0.owner)?;
     let sources = plan_sources(prior, ids)?;
     let mut protected = filled(SLOTS, false)?;
     let mut selected = filled(ids.len(), u32::MAX)?;

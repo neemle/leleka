@@ -13,29 +13,16 @@ pub enum UnitScope {
 
 fn quote(path: &Path) -> Result<String, String> {
     let text = path.to_str().ok_or("path is not UTF-8")?;
-    if !text.starts_with('/')
-        || text
-            .chars()
-            .any(|c| c.is_control() || c == '"' || c == '\\' || c == '%' || c == '$')
-    {
+    if !text.starts_with('/') || text.chars().any(|c| c.is_control() || c == '"' || c == '\\' || c == '%' || c == '$') {
         return Err(format!(
             "path {text:?} cannot be used in a unit file (must be absolute without quotes, %, $ or control characters)"
         ));
     }
-    Ok(if text.contains(' ') {
-        format!("\"{text}\"")
-    } else {
-        text.to_owned()
-    })
+    Ok(if text.contains(' ') { format!("\"{text}\"") } else { text.to_owned() })
 }
 
 /// Render the unit. `user` is only used for the system scope.
-pub fn render(
-    scope: UnitScope,
-    prefix: &Path,
-    state: &Path,
-    user: Option<&str>,
-) -> Result<String, String> {
+pub fn render(scope: UnitScope, prefix: &Path, state: &Path, user: Option<&str>) -> Result<String, String> {
     let bin = quote(&prefix.join("bin/leleka"))?;
     let config = quote(&state.join("leleka.json"))?;
     let env_file = quote(&state.join("runtime.env"))?;
@@ -102,11 +89,7 @@ fn service_user_line(scope: UnitScope, user: Option<&str>) -> Result<String, Str
         return Ok(String::new());
     }
     let user = user.ok_or("a system unit needs a service user")?;
-    if user.is_empty()
-        || !user
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
-    {
+    if user.is_empty() || !user.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) {
         return Err("service user must be [A-Za-z0-9_.-]+".into());
     }
     Ok(format!("User={user}\n"))
@@ -128,11 +111,7 @@ fn limits_and_logging(scope: UnitScope) -> String {
     unit
 }
 
-pub fn unit_path(
-    scope: UnitScope,
-    home: Option<&Path>,
-    name: &str,
-) -> Result<std::path::PathBuf, String> {
+pub fn unit_path(scope: UnitScope, home: Option<&Path>, name: &str) -> Result<std::path::PathBuf, String> {
     match scope {
         UnitScope::System => Ok(Path::new("/etc/systemd/system").join(name)),
         UnitScope::User => {
@@ -150,13 +129,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn system_unit_is_complete_and_bounded() {
-        let unit = render(
-            UnitScope::System,
-            Path::new("/opt/leleka"),
-            Path::new("/var/lib/leleka/state"),
-            Some("leleka"),
-        )
-        .unwrap();
+        let unit =
+            render(UnitScope::System, Path::new("/opt/leleka"), Path::new("/var/lib/leleka/state"), Some("leleka"))
+                .unwrap();
         for needle in [
             "User=leleka",
             "EnvironmentFile=/var/lib/leleka/state/runtime.env",
@@ -205,13 +180,7 @@ mod tests {
         assert!(refused("/opt/leleka", "relative", Some("u")));
         assert!(refused("/opt/leleka", "/s", Some("a b")));
         assert!(refused("/opt/leleka", "/s", None));
-        let spaced = render(
-            UnitScope::User,
-            Path::new("/opt/my leleka"),
-            Path::new("/s"),
-            None,
-        )
-        .unwrap();
+        let spaced = render(UnitScope::User, Path::new("/opt/my leleka"), Path::new("/s"), None).unwrap();
         assert!(spaced.contains("\"/opt/my leleka/bin/leleka\""));
     }
 
@@ -239,12 +208,7 @@ mod tests {
             Path::new("/etc/systemd/system/leleka.service")
         );
         assert_eq!(
-            unit_path(
-                UnitScope::User,
-                Some(Path::new("/home/p")),
-                "leleka.service"
-            )
-            .unwrap(),
+            unit_path(UnitScope::User, Some(Path::new("/home/p")), "leleka.service").unwrap(),
             Path::new("/home/p/.config/systemd/user/leleka.service")
         );
         assert!(unit_path(UnitScope::User, None, "x").is_err());

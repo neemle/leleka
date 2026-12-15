@@ -3,8 +3,8 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    ActiveLease, BindingIdentity, Context, Error, GdnStateFiniteGuard, LayerId, Rc, Result, TargetStepOrigin,
-    TokenLayer, VerifiedRow, VerifiedRowBuffers, download, driver_error, validate_values, GdnShape,
+    ActiveLease, BindingIdentity, Context, Error, GdnShape, GdnStateFiniteGuard, LayerId, Rc, Result, TargetStepOrigin,
+    TokenLayer, VerifiedRow, VerifiedRowBuffers, download, driver_error, validate_values,
 };
 
 pub(in super::super::super) fn compute_row(

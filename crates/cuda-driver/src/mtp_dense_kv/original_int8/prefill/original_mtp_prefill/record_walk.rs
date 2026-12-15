@@ -160,7 +160,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let staged = Staged { shape: self.shape, r, r0, wh, eh, rh, rbytes, table_bytes: embedding.table.bytes };
         staged.check_ring(ring, region, region_bytes)?;
         crate::bringup_trace!("DBG prefill.record: overlap checks ok");
-        Ok(Stage::Ready(staged))
+        Ok(Stage::Ready(Box::new(staged)))
     }
     fn stage_operands(
         &self,
@@ -300,11 +300,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let mut changed = Vec::new();
         changed.try_reserve_exact(page_count - first_page).map_err(|_| Error::HostAllocation)?;
         for p in 0..page_count {
-            if p < first_page {
-                if let Some(page) = prior.0.pages.get(p) {
-                    pages.push(page.clone());
-                    continue;
-                }
+            if p < first_page
+                && let Some(page) = prior.0.pages.get(p)
+            {
+                pages.push(page.clone());
+                continue;
             }
             let runs = Self::zero_runs()?;
             if p < first_page {

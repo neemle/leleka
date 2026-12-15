@@ -3,7 +3,6 @@ name: Linux
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -14,9 +13,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Docker is part of the hosted runner image; installing the distribution's docker.io would conflict with it.
       - name: Install build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy docker.io
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Local checks
@@ -25,17 +25,14 @@ jobs:
         run: scripts/test-cuda-fixed-ptx.sh
 
   linux-static-cli:
-    permissions:
-      contents: read
-      releases: write
     needs: verify
     runs-on: ubuntu-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install musl toolchain
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy docker.io docker-buildx systemd
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy systemd
       - name: Install pinned Rust and target
         run: |
           scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
@@ -150,25 +147,24 @@ jobs:
             docker image rm "$image"
             rm "$receipt"
           fi
-      - name: Publish exact four-file CLI preview through Gitea
-        env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
-        run: |
-          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
-            --repository "$GITHUB_REPOSITORY" --profile cli \
-            --tag "cli-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" \
-            --title "CLI preview ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
-            --notes 'CLI/control-plane preview. CUDA engine and model files are not included.' --directory dist
+      - name: Check the build files against their checksums
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Keep the build files as a workflow artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-preview
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
 
   linux-cli-container:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Docker CLI and verify runner daemon
-        run: |
-          command -v docker >/dev/null 2>&1 || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io; }
-          docker version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify runner Docker daemon
+        run: docker version
       - name: Build actual CLI-only scratch image
         run: |
           set -euo pipefail
@@ -205,63 +201,3 @@ jobs:
           test "$(docker image inspect --format '{{ index .Config.Labels "io.leleka.ci.cli-check-owner" }}' "$image")" = "$CLI_CHECK_TAG"
           # No force or parent pruning: cleanup cannot remove other jobs' references or cache.
           docker image rm --no-prune "$image"
-
-  release-cli:
-    permissions:
-      contents: read
-      releases: write
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-static-cli, linux-cli-container]
-    runs-on: ubuntu-latest
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-      - name: Require the exact gated tag commit
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Install musl toolchain
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3
-      - name: Install pinned Rust and target
-        run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
-      - name: Rebuild static CLI at the exact gated tag
-        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin leleka-api
-      - name: Verify ELF and checksum
-        run: |
-          binary=control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
-          if readelf -l "$binary" | grep -q INTERP; then
-            echo 'ELF has a dynamic interpreter' >&2
-            exit 1
-          fi
-          if readelf -d "$binary" | grep -q NEEDED; then
-            echo 'ELF has a dynamic library dependency' >&2
-            exit 1
-          fi
-          "$binary" --version
-          mkdir -p dist
-          cp "$binary" dist/leleka-api-linux-x86_64-musl
-          {
-            echo "Commit: $GITHUB_SHA"
-            echo "Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            rustc --version
-            cargo --version
-            musl-gcc --version
-            readelf --version
-          } > dist/BUILD-PROVENANCE.txt
-          {
-            readelf -h "$binary"
-            readelf -l "$binary"
-            readelf -d "$binary"
-          } > dist/ELF-AUDIT.txt
-          cd dist
-          sha256sum leleka-api-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
-      - name: Publish verified tagged CLI preview through Gitea
-        env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
-        run: |
-          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
-            --repository "$GITHUB_REPOSITORY" --profile cli --tag "$GITHUB_REF_NAME" --target "$GITHUB_SHA" \
-            --title "Strata Next ${GITHUB_REF_NAME}" \
-            --notes 'CLI/control-plane preview rebuilt at the exact tag after CLI and container gates passed. CUDA engine and model files are not included.' \
-            --directory dist

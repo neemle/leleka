@@ -162,7 +162,6 @@ fn check_loan(
     let mut loan = proof.workspace.begin_columns(refs);
     loan_gate(&mut loan, proof.finite, io, &expected.0, proof.report)?;
     loan_foreign_and_up(&mut loan, proof.finite, io, &expected.1, proof.report)?;
-    drop(loan);
     proof.report.witness_errors += usize::from(context.allocated_bytes() != allocated || proof.workspace.is_failed());
     Ok(())
 }

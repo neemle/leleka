@@ -1,5 +1,6 @@
 [package]
 name = "leleka-serving-policy"
+publish = false
 version = "0.1.0"
 description = "Pure Rust ports of the Original Strata serving-layer policies: shared settings, reasoning budget, stall watchdog, CORS, idle unload, logits stride, image positions, control vectors"
 edition.workspace = true

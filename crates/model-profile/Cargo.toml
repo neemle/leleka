@@ -1,5 +1,6 @@
 [package]
 name = "leleka-model-profile"
+publish = false
 version = "0.1.0"
 description = "Model profiles: compiled kernel sets and their shapes, and strict loading of external profile files"
 edition.workspace = true

@@ -3,8 +3,8 @@
 
 use super::{
     CompletedMtpAttention, CompletedMtpKvReplay, Context, DeviceBuffer, Error, MtpInt8OwnerId, MtpInt8Snapshot,
-    MtpOriginalMixed, MtpOriginalQuery, MtpOriginalRingResources, Origin, PAGES_PER_CHUNK, Page, Pages, PhysicalRing,
-    Rc, Result, Snapshot, checked, rows_range,
+    MtpOriginalMixed, MtpOriginalQuery, MtpOriginalRingResources, Origin, PAGES_PER_CHUNK, Page, Pages, Rc, Result,
+    Snapshot,
 };
 
 impl MtpInt8OwnerId {
@@ -34,7 +34,7 @@ impl Pages {
         let mut chunks: Vec<Rc<Vec<Rc<Page>>>> = Vec::with_capacity(whole + 1 + tail.len() / PAGES_PER_CHUNK);
         chunks.extend(self.chunks[..whole].iter().cloned());
         let mut open: Vec<Rc<Page>> = Vec::with_capacity(PAGES_PER_CHUNK);
-        if keep % PAGES_PER_CHUNK != 0 {
+        if !keep.is_multiple_of(PAGES_PER_CHUNK) {
             open.extend(self.chunks[whole][..keep % PAGES_PER_CHUNK].iter().cloned());
         }
         let len = keep + tail.len();
@@ -81,16 +81,6 @@ impl MtpInt8Snapshot {
     }
 }
 impl<'loan, 'buffers> MtpOriginalMixed<'loan, 'buffers> {
-    pub(crate) fn from_completed_gr(
-        c: &Context<'_>,
-        mixed: &'loan DeviceBuffer<'buffers>,
-        first: usize,
-        rows: usize,
-    ) -> Result<Self> {
-        rows_range(first, rows, 8)?;
-        checked(c, mixed, rows * c.serving().draft_shape().n * 4)?;
-        Ok(Self { mixed, first, rows })
-    }
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -98,12 +88,7 @@ impl<'loan, 'buffers> MtpOriginalMixed<'loan, 'buffers> {
         self.first
     }
 }
-impl<'loan, 'buffers> MtpOriginalQuery<'loan, 'buffers> {
-    pub(crate) fn from_completed_native(c: &Context<'_>, query: &'loan DeviceBuffer<'buffers>) -> Result<Self> {
-        checked(c, query, c.serving().draft_shape().attention_width() * 4)?;
-        Ok(Self { query })
-    }
-}
+impl<'loan, 'buffers> MtpOriginalQuery<'loan, 'buffers> {}
 impl CompletedMtpKvReplay<'_, '_, '_, '_> {
     pub fn rows(&self) -> usize {
         self.rows
@@ -139,8 +124,8 @@ impl CompletedMtpAttention<'_, '_, '_> {
         let bytes = self.owner.buffer(11)?.copy_to_owned(width * 4)?;
         let mut out = Vec::new();
         out.try_reserve_exact(width).map_err(|_| Error::HostAllocation)?;
-        for x in bytes.chunks_exact(4) {
-            out.push(f32::from_le_bytes(x.try_into().map_err(|_| Error::InvalidSize)?));
+        for x in bytes.as_chunks::<4>().0.iter() {
+            out.push(f32::from_le_bytes(*x));
         }
         Ok(out.into_boxed_slice())
     }
@@ -153,15 +138,5 @@ impl Clone for MtpOriginalRingResources<'_> {
 impl MtpOriginalRingResources<'_> {
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         self.physical.validate_context(c)
-    }
-    pub fn owner_id(&self) -> MtpInt8OwnerId {
-        MtpInt8OwnerId(self.physical.origin.clone())
-    }
-    pub fn allocated_bytes(&self) -> usize {
-        self.physical.buffers.iter().flatten().map(|b| b.bytes).sum::<usize>()
-            + self.physical.selected.as_ref().map_or(0, |s| s.unique_bytes())
-    }
-    pub fn metadata_bytes(&self) -> usize {
-        std::mem::size_of::<PhysicalRing<'_>>() + 2 * std::mem::size_of::<usize>() + std::mem::size_of::<Self>()
     }
 }

@@ -60,7 +60,6 @@ pub(in crate::qwen_forward) struct PromptDeviceFinal {
 // head and does not download its final row. This variant is an affine physical
 // phase descriptor, never a certificate for host float values.
 enum FinalProduct {
-    Host(Box<[f32]>),
     DeviceConditioning { known_next: TokenId },
 }
 /// One actual layer-one prior and end-only history owner. This cannot construct

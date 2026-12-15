@@ -5,7 +5,7 @@
 //! `tools/chain-probe/chain_probe.cpp`). They are OFF unless selected, so the default window is the Original's:
 //!
 //! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on except `qsa` (measured slower, section 6);
-//! a comma list (`glue,ab,gr,qsa`) selects some; `LELEKA_CHAIN_<GROUP>=0|1` overrides one
+//!   a comma list (`glue,ab,gr,qsa`) selects some; `LELEKA_CHAIN_<GROUP>=0|1` overrides one
 //!   group (`GLUE`, `AB`, `GR`, `QSA`, `TINY`, `HEAD`, `MTP`).
 //! * With neither `LELEKA_CHAIN` nor `LELEKA_CHAIN_GR` set, the served model's `decode.chain_gr` decides `gr` on a
 //!   12.x card (Qwen4: on, Flash-Next: off).

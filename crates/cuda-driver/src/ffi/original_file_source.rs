@@ -48,8 +48,8 @@ pub(crate) struct Copy {
 #[path = "../original_file_expert_source_ffi/tests.rs"]
 mod tests;
 
-mod check;
 mod arena;
+mod check;
 pub(crate) use arena::copy_parts_record;
 pub(crate) use arena::copy_parts_to;
 pub(crate) use arena::partial_pin_cap;

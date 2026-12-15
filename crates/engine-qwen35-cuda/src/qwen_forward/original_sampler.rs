@@ -1,12 +1,16 @@
 //! Literal Original sampler host histories and absolute coupled draw positions.
 //! These are metadata helpers, never model/session/commit capabilities. The
 //! caller must pass the actual consumed tail and genuine current verify window.
+#[cfg(test)]
 use super::contract::{Error, Result};
+#[cfg(test)]
 use leleka_cuda_driver::SamplerParams;
+#[cfg(test)]
 pub(crate) const PENALTY_WINDOW_CAP: usize = 4096;
 
 /// Original serve's seed==0 fallback takes the actual steady clock tick supplied
 /// by the operator adapter. It is resolved once, never per draft or GPU row.
+#[cfg(test)]
 pub(crate) fn request_params(params: SamplerParams, steady_clock_tick: u64) -> Result<SamplerParams> {
     let mut p = params.for_request().map_err(|_| Error::InvalidDimension)?;
     if p.seed == 0 {
@@ -17,6 +21,7 @@ pub(crate) fn request_params(params: SamplerParams, steady_clock_tick: u64) -> R
 }
 
 /// Target verifier counter is pos0 + t. One immutable parameter record per call.
+#[cfg(test)]
 pub(crate) fn target_params(mut p: SamplerParams, pos0: usize, rows: usize) -> Result<SamplerParams> {
     if rows == 0 || rows > 64 {
         return Err(Error::InvalidDimension);
@@ -26,6 +31,7 @@ pub(crate) fn target_params(mut p: SamplerParams, pos0: usize, rows: usize) -> R
     Ok(p)
 }
 
+#[cfg(test)]
 pub(crate) fn penalty_rows(tail: &[i32], window: &[i32], h: usize) -> Result<Box<[i32]>> {
     if window.is_empty() || window.len() > 64 || h > PENALTY_WINDOW_CAP {
         return Err(Error::InvalidDimension);
@@ -45,9 +51,11 @@ pub(crate) fn penalty_rows(tail: &[i32], window: &[i32], h: usize) -> Result<Box
     Ok(out.into_boxed_slice())
 }
 
+#[cfg(test)]
 pub(crate) fn coupled_hist_len(penalty_last_n: i32) -> usize {
     if penalty_last_n <= 0 { 0 } else { (penalty_last_n as usize).min(PENALTY_WINDOW_CAP) }
 }
+#[cfg(test)]
 pub(crate) fn coupled_hist_base(tail: &[i32], next: i32, penalty_last_n: i32) -> Result<[i32; PENALTY_WINDOW_CAP]> {
     let h = coupled_hist_len(penalty_last_n);
     let mut base = [-1; PENALTY_WINDOW_CAP];
@@ -59,17 +67,20 @@ pub(crate) fn coupled_hist_base(tail: &[i32], next: i32, penalty_last_n: i32) ->
 }
 /// The original cell pairs residual c with token c+1; it predicts c+2.
 /// The verifying target draw for that draft is exactly counter c+1.
+#[cfg(test)]
 pub(crate) fn coupled_draft_cell(p: usize, accepted: usize, j: usize) -> Result<i32> {
     p.checked_add(accepted).and_then(|n| n.checked_add(j)).and_then(|n| i32::try_from(n).ok()).ok_or(Error::Overflow)
 }
 /// `(uint64_t)(cell + 1)`. Cell -1 is real: `draft_first` for a window at p = 0 drafts from
 /// cell p - 1, whose verifying row draws counter 0. Anything below -1 has no Original meaning.
+#[cfg(test)]
 pub(crate) fn coupled_draft_counter(cell: i32) -> Result<u64> {
     if cell < -1 {
         return Err(Error::InvalidDimension);
     }
     Ok((i64::from(cell) + 1) as u64)
 }
+#[cfg(test)]
 pub(crate) fn coupled_hist_start(j: usize, h: usize) -> Result<usize> {
     if j >= 8 || h > PENALTY_WINDOW_CAP {
         return Err(Error::InvalidDimension);

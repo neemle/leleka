@@ -8,6 +8,9 @@ use super::{
 };
 use crate::model_binding::weight_binding::RoutedShape;
 
+/// The (score, expert) candidates or victims of one layer.
+type ScoredExperts = Vec<(f32, usize)>;
+
 /// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged,
 /// the share
 /// is still `nmiss * pcie_num >> 8` of ALL the misses but capped by the number that are eligible, and it is the last
@@ -202,10 +205,6 @@ fn assign_kinds(
     (kinds, plan, pcie_experts)
 }
 
-/// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages
-/// `pin_resident` locked may
-/// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
-
 /// generate.cpp `adapt`'s ranking over `usage[l * experts + e]` (`shape` the model's): per layer the non-resident
 /// experts routed at least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer
@@ -256,7 +255,7 @@ fn partition_layer(
     layer: usize,
     resident: &impl Fn(usize, usize) -> bool,
     min_count: f32,
-    (cand, vict): (&mut Vec<(f32, usize)>, &mut Vec<(f32, usize)>),
+    (cand, vict): (&mut ScoredExperts, &mut ScoredExperts),
 ) {
     for (e, &value) in u.iter().enumerate() {
         if !resident(layer, e) {

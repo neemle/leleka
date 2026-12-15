@@ -108,7 +108,9 @@ impl<'a> GuardRig<'a> {
             checks.push(is_finite_words(&expected).eq(is_finite_words(&actual)));
             checks.push(
                 actual
-                    .chunks_exact(2560)
+                    .as_chunks::<2560>()
+                    .0
+                    .iter()
                     .all(|column| !f32::from_le_bytes(column[2556..].try_into().unwrap()).is_finite()),
             );
         }

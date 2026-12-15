@@ -180,18 +180,20 @@ mod native_head_model;
 pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};
 
 mod stream_buffer_bytes;
-pub use stream_buffer_bytes::*;
-mod verified_gguf_file;
+#[cfg(test)]
+pub(crate) use stream_buffer_bytes::with_test_stream_buffer;
+use stream_buffer_bytes::*;
 mod parse_artifact_digest;
+mod verified_gguf_file;
 pub use parse_artifact_digest::*;
 mod read_metadata_snapshot_with_architecture;
 pub use read_metadata_snapshot_with_architecture::*;
 mod open_regular;
-pub use open_regular::*;
+use open_regular::*;
 mod index_parse;
-pub use index_parse::*;
+use index_parse::*;
 mod read_index_file;
 pub use read_index_file::*;
 mod cursor;
 mod value_width;
-pub use value_width::*;
+use value_width::*;

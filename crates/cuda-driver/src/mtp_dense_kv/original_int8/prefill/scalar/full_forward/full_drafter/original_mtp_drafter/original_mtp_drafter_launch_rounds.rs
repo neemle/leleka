@@ -8,6 +8,9 @@ use super::{
     OriginalMtpFullPolicy, OriginalMtpScalarPrefill, OriginalVerifyWindow, Rc, Result, RoundMode, SamplerParams,
 };
 
+/// The coupled sampler parameters and the penalty history window a draft round samples with.
+type CoupledSampling<'a> = (SamplerParams, &'a [i32; 4096]);
+
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Admits the request, records the round graph and enqueues it; the draft is finished by `finish_inner`.
     pub(in super::super) fn launch_inner(
@@ -82,7 +85,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         target: &mut DraftTarget<'_, 'ctx>,
         key: OriginalGraphKey,
         stage: (&Rc<OriginalVerifyWindow<'ctx>>, &mut Option<NativeHeadSelection>, usize),
-        flow: (bool, Option<(SamplerParams, &[i32; 4096])>, Option<&mut OriginalGpuEvent<'ctx>>),
+        flow: (bool, Option<CoupledSampling<'_>>, Option<&mut OriginalGpuEvent<'ctx>>),
     ) -> Result<u64> {
         let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
         let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
@@ -244,11 +247,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         graph: &mut crate::original_gpu_schedule::OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>>,
         stream: &mut OriginalGpuStream<'ctx>,
         (window, selection, a): (&Rc<OriginalVerifyWindow<'ctx>>, &mut Option<NativeHeadSelection>, usize),
-        (first_rows, coupled, after): (
-            bool,
-            Option<(SamplerParams, &[i32; 4096])>,
-            Option<&mut OriginalGpuEvent<'ctx>>,
-        ),
+        (first_rows, coupled, after): (bool, Option<CoupledSampling<'_>>, Option<&mut OriginalGpuEvent<'ctx>>),
     ) -> Result<()> {
         // generate.cpp enqueues the draft on the commit's stream: here the draft stream waits the verifier's
         // commit event before its first command, so the GPU orders them without a host wait.

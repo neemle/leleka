@@ -58,8 +58,8 @@ impl PleBatchQueue<'_> {
     fn read_row(&mut self, streams: BufferHandle, history: BufferHandle) -> Result<(Vec<f32>, Vec<f32>)> {
         let mut sb = staging(40960)?;
         let mut hb = staging(368640)?;
-        let mut sv = float_owner(10240)?;
-        let mut hv = float_owner(92160)?;
+        let sv = float_owner(10240)?;
+        let hv = float_owner(92160)?;
         let context = self.context;
         let guard = context.enter()?;
         let operation =
@@ -88,7 +88,7 @@ impl PleBatchQueue<'_> {
             self.context.retain_driver();
             // Those genuine owners were retained, so no later statement may
             // borrow them even if a compiler cannot infer the failed drain.
-            return combine(combine(operation, sync), pop).and_then(|()| Err(Error::ContextPoisoned));
+            return combine(combine(operation, sync), pop).and(Err(Error::ContextPoisoned));
         }
         combine(combine(operation, sync), pop)?;
         Ok(bufs)

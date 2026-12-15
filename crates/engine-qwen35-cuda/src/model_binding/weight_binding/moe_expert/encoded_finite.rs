@@ -195,51 +195,62 @@ mod tests {
         bytes.chunks_exact(row_bytes).try_for_each(|row| validate_row(kind, row, values))
     }
 
+    /// (kind, block bytes, values per row): every encoded kind, Flash-Next and Qwen4 row widths.
+    const WHOLE_MATRIX_SHAPES: [(u32, usize, usize); 11] = [
+        (18, 98, 2560),
+        (21, 110, 2560),
+        (22, 82, 2560),
+        (23, 136, 2560),
+        (20, 18, 640),
+        (42, 18, 640),
+        (16, 66, 2048),
+        (17, 74, 2048),
+        (29, 56, 2048),
+        (18, 98, 512),
+        (21, 110, 512),
+    ];
+
+    /// Six rows and half a block of tail, with a finite scale in every block (IQ1_M: the top nibbles of the sub-scales
+    /// cleared).
+    fn finite_matrix(kind: u32, (row_bytes, block_bytes): (usize, usize)) -> Vec<u8> {
+        let mut matrix: Vec<u8> = (0..6 * row_bytes + block_bytes / 2).map(|i| (i * 37 % 251) as u8).collect();
+        for block in matrix.chunks_exact_mut(block_bytes) {
+            if kind == 29 {
+                (0..4).for_each(|i| block[49 + 2 * i] &= 0x0f);
+            } else {
+                block[1] &= 0x3b;
+            }
+        }
+        matrix
+    }
+
+    /// `matrix` with a nonfinite scale in block `at`, or in the unread tail when the block is past the six rows.
+    fn with_nonfinite_scale(kind: u32, matrix: &[u8], (row_bytes, block_bytes): (usize, usize), at: usize) -> Vec<u8> {
+        let mut bad = matrix.to_vec();
+        let start = at * block_bytes;
+        if start + block_bytes > bad.len() {
+            bad[6 * row_bytes..].iter_mut().for_each(|b| *b = 0xff);
+        } else if kind == 29 {
+            (0..4).for_each(|i| bad[start + 49 + 2 * i] |= 0xf0);
+        } else {
+            bad[start + 1] = 0x7c;
+        }
+        bad
+    }
+
     #[test]
     fn the_whole_matrix_scan_answers_as_the_per_row_scan() {
-        // (kind, block bytes, values per row): every encoded kind, Flash-Next and Qwen4 row widths
-        let shapes = [
-            (18, 98, 2560),
-            (21, 110, 2560),
-            (22, 82, 2560),
-            (23, 136, 2560),
-            (20, 18, 640),
-            (42, 18, 640),
-            (16, 66, 2048),
-            (17, 74, 2048),
-            (29, 56, 2048),
-            (18, 98, 512),
-            (21, 110, 512),
-        ];
-        for (kind, block_bytes, values) in shapes {
+        for (kind, block_bytes, values) in WHOLE_MATRIX_SHAPES {
             let row_bytes = decode::row_bytes(kind, values).unwrap();
             let blocks = row_bytes / block_bytes;
-            let mut matrix: Vec<u8> = (0..6 * row_bytes + block_bytes / 2).map(|i| (i * 37 % 251) as u8).collect();
-            // finite scales everywhere (IQ1_M: clear the top nibbles of the sub-scales)
-            for block in matrix.chunks_exact_mut(block_bytes) {
-                if kind == 29 {
-                    (0..4).for_each(|i| block[49 + 2 * i] &= 0x0f);
-                } else {
-                    block[1] &= 0x3b;
-                }
-            }
+            let matrix = finite_matrix(kind, (row_bytes, block_bytes));
             let shape = (row_bytes, values);
             assert_eq!(validate_rows(kind, &matrix, shape), Ok(()), "kind {kind}");
             assert_eq!(validate_rows(kind, &matrix, shape), per_row(kind, &matrix, shape));
-            // a nonfinite scale in the first, a middle and the last whole block, and in the unread tail
             for at in [0, 3 * blocks + 1, 6 * blocks - 1, 6 * blocks] {
-                let mut bad = matrix.clone();
-                let start = at * block_bytes;
-                if start + block_bytes > bad.len() {
-                    bad[6 * row_bytes..].iter_mut().for_each(|b| *b = 0xff);
-                } else if kind == 29 {
-                    (0..4).for_each(|i| bad[start + 49 + 2 * i] |= 0xf0);
-                } else {
-                    bad[start + 1] = 0x7c;
-                }
+                let bad = with_nonfinite_scale(kind, &matrix, (row_bytes, block_bytes), at);
                 assert_eq!(validate_rows(kind, &bad, shape), per_row(kind, &bad, shape), "kind {kind} block {at}");
             }
-            // rows of the wrong length, no whole row, and an unknown kind
             for shape in [(row_bytes - 1, values), (row_bytes, values + 1), (matrix.len() + 1, values)] {
                 assert_eq!(validate_rows(kind, &matrix, shape), per_row(kind, &matrix, shape), "kind {kind} {shape:?}");
             }

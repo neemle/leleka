@@ -127,9 +127,7 @@ mod tests;
 
 mod provisioning;
 mod tier_report;
-pub use provisioning::{
-    embedded_for, expected_digest, file_state, provision, sha256_hex, short_digest, tier_report,
-};
+pub use provisioning::{embedded_for, expected_digest, file_state, provision, sha256_hex, short_digest, tier_report};
 pub use tier_report::{start_environment, tier_report_with};
 
 #[cfg(test)]

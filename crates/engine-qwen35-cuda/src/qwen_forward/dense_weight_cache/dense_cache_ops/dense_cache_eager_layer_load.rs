@@ -2,10 +2,10 @@
 //! of a binding into the slab allocator and adds the scratch owners.
 
 use super::{
-    BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, Error, GdnInputScratch,
-    GdnMatrixKind, GdnMatrixRole, GdnResident, GdnStateMirror, GrRole, GrScratch, ModelBinding, QsaIndexKeyCache,
-    QsaInputScratch, QsaMatrixKind, QsaMatrixRole, QsaResident, QsaSelectedCache, Rc, RefCell, Result, SlabAllocator,
-    Workspaces, binding_error, dense_slab_policy, driver_error,
+    BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, Error, GdnInputScratch, GdnMatrixKind,
+    GdnMatrixRole, GdnResident, GdnStateMirror, GrRole, GrScratch, ModelBinding, QsaIndexKeyCache, QsaInputScratch,
+    QsaMatrixKind, QsaMatrixRole, QsaResident, QsaSelectedCache, Rc, RefCell, Result, SlabAllocator, Workspaces,
+    binding_error, dense_slab_policy, driver_error,
 };
 
 /// The refusal of one eager-load step, named on stderr: the startup collapses them into one error class.

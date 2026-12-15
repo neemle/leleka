@@ -223,7 +223,9 @@ impl Vision {
         Ok(encoded)
     }
 
-    /// One `ENC` line and its reply (`""` when the encoder's output ended).
+    /// One `ENC` line and its reply (`""` when the encoder's output ended). A closed output is read before the
+    /// kernel makes the exit of its process visible to `try_wait`, so the process is killed and reaped here:
+    /// `alive` is false from the moment this returns, whatever the load of the machine.
     pub(super) async fn exchange(inner: &mut Inner, image: &Path, out: &Path) -> Result<String, VisionError> {
         let proc =
             inner.proc.as_mut().ok_or_else(|| VisionError::Failed("the vision encoder is not running".into()))?;
@@ -235,7 +237,10 @@ impl Vision {
         proc.stdin.flush().await.map_err(|e| VisionError::Failed(format!("the vision encoder is gone: {e}")))?;
         match proc.lines.next_line().await {
             Ok(Some(reply)) => Ok(reply.trim().to_owned()),
-            Ok(None) => Ok(String::new()),
+            Ok(None) => {
+                let _ = proc.child.kill().await;
+                Ok(String::new())
+            }
             Err(e) => Err(VisionError::Failed(format!("the vision encoder is gone: {e}"))),
         }
     }

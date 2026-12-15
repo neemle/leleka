@@ -137,7 +137,7 @@ pub(super) fn group_shift_of(group: i32) -> i32 {
     s
 }
 pub(super) fn check_tpr(who: &'static str, tpr: i32) -> Result<(), Error> {
-    if tpr < 1 || tpr > 1024 || (tpr & (tpr - 1)) != 0 {
+    if !(1..=1024).contains(&tpr) || (tpr & (tpr - 1)) != 0 {
         Err(Error::ThreadsPerRow { who, threads: tpr })
     } else {
         Ok(())

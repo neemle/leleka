@@ -8,16 +8,10 @@ use super::{
 #[test]
 fn only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized() {
     for profile in Profile::builtins() {
-        let want = if profile.name == "rtx5090-32g" {
-            MemfdExtents::PleOnly
-        } else {
-            MemfdExtents::Full
-        };
+        let want = if profile.name == "rtx5090-32g" { MemfdExtents::PleOnly } else { MemfdExtents::Full };
         assert_eq!(profile.memfd_extents, want, "{}", profile.name);
         assert_eq!(
-            serde_json::to_string(&profile)
-                .unwrap()
-                .contains("\"memfd_extents\":"),
+            serde_json::to_string(&profile).unwrap().contains("\"memfd_extents\":"),
             want == MemfdExtents::PleOnly,
             "{}",
             profile.name
@@ -29,19 +23,13 @@ fn only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized() {
 fn check_serialization_round_trip() {
     let mut full = sparse_server();
     full.memfd_extents = MemfdExtents::Full;
-    assert!(
-        !serde_json::to_string(&full)
-            .unwrap()
-            .contains("\"memfd_extents\":")
-    );
+    assert!(!serde_json::to_string(&full).unwrap().contains("\"memfd_extents\":"));
     let text = serde_json::to_string(&sparse_server()).unwrap();
     assert!(text.contains("\"memfd_extents\":\"ple_only\""), "{text}");
     let back: Profile = serde_json::from_str(&text).unwrap();
     assert_eq!(back, sparse_server());
-    let mut value: serde_json::Value = serde_json::from_str(
-        &serde_json::to_string(&Profile::builtin("rtx5090-32g").unwrap()).unwrap(),
-    )
-    .unwrap();
+    let mut value: serde_json::Value =
+        serde_json::from_str(&serde_json::to_string(&Profile::builtin("rtx5090-32g").unwrap()).unwrap()).unwrap();
     value["memfd_extents"] = "everything".into();
     assert!(serde_json::from_value::<Profile>(value).is_err());
 }
@@ -57,17 +45,11 @@ fn a_sparse_memfd_profile_needs_a_memfd_and_an_explicit_prefix_cap() {
     }
     let mut profile = sparse_server();
     profile.memory.prefix_cache_mib = None;
-    assert!(
-        profile.validate().is_ok(),
-        "no cache at all cannot refill anything"
-    );
+    assert!(profile.validate().is_ok(), "no cache at all cannot refill anything");
     let mut file_backed = sparse_server();
     file_backed.kar_source = KarSource::File;
     let error = file_backed.validate().unwrap_err();
-    assert!(
-        error.contains("ple_only") && error.contains("memfd"),
-        "{error}"
-    );
+    assert!(error.contains("ple_only") && error.contains("memfd"), "{error}");
     // the same profile in the full form validates with `auto`
     let mut full = Profile::builtin("rtx5090-32g").unwrap();
     full.memfd_extents = MemfdExtents::Full;
@@ -83,25 +65,15 @@ fn a_sparse_memfd_holds_a_third_of_the_archive_and_lowers_the_ram_the_profile_as
     assert_eq!(full.memfd_bytes(), ARCHIVE_BYTES);
     assert_eq!(sparse.memfd_bytes(), SPARSE_MEMFD_BYTES_ESTIMATE);
     // 320,001,536 rows x 50 B = 16,000,076,800 B are the floor of what the serve path reads
-    const {
-        assert!(
-            SPARSE_MEMFD_BYTES_ESTIMATE > 16_000_076_800
-                && SPARSE_MEMFD_BYTES_ESTIMATE < ARCHIVE_BYTES / 3
-        )
-    };
+    const { assert!(SPARSE_MEMFD_BYTES_ESTIMATE > 16_000_076_800 && SPARSE_MEMFD_BYTES_ESTIMATE < ARCHIVE_BYTES / 3) };
     assert_eq!(full.min_ram_available(), full.min_ram_available_bytes);
     assert_eq!(
         sparse.min_ram_available(),
         full.min_ram_available_bytes - (ARCHIVE_BYTES - SPARSE_MEMFD_BYTES_ESTIMATE)
     );
-    assert!(
-        sparse.min_ram_available() > 70_000_000_000 && sparse.min_ram_available() < 80_000_000_000
-    );
+    assert!(sparse.min_ram_available() > 70_000_000_000 && sparse.min_ram_available() < 80_000_000_000);
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
-    assert_eq!(
-        (laptop.memfd_bytes(), laptop.min_ram_available()),
-        (0, laptop.min_ram_available_bytes)
-    );
+    assert_eq!((laptop.memfd_bytes(), laptop.min_ram_available()), (0, laptop.min_ram_available_bytes));
 }
 
 #[test]
@@ -123,16 +95,9 @@ fn check_an_unmeasured_pin_needs_an_explicit_value() {
     // not measured yet: the sparse form refuses to start without an explicit value, and says how to get one
     let with = pin_environment;
     let error = extents_sha256(crate::env_settings::nothing).unwrap_err();
-    assert!(
-        error.contains("kar_census") && error.contains("--hash-extents"),
-        "{error}"
-    );
+    assert!(error.contains("kar_census") && error.contains("--hash-extents"), "{error}");
     assert!(extents_sha256(with("zz")).unwrap_err().contains("64 hex"));
-    assert!(
-        extents_sha256(with("abcd"))
-            .unwrap_err()
-            .contains("64 hex")
-    );
+    assert!(extents_sha256(with("abcd")).unwrap_err().contains("64 hex"));
     let zeros = "00".repeat(32);
     assert!(extents_sha256(with(&zeros)).unwrap_err().contains("zero"));
     let (pin, source) = extents_sha256(with(&"ab".repeat(32))).unwrap();
@@ -141,12 +106,6 @@ fn check_an_unmeasured_pin_needs_an_explicit_value() {
 
 fn check_a_measured_pin_wins_over_the_environment(compiled: [u8; 32]) {
     // measured: the binary's value wins and an environment value cannot override it
-    assert_eq!(
-        extents_sha256(crate::env_settings::nothing).unwrap(),
-        (compiled, PinSource::Compiled)
-    );
-    assert_eq!(
-        extents_sha256(pin_environment(&"ab".repeat(32))).unwrap(),
-        (compiled, PinSource::Compiled)
-    );
+    assert_eq!(extents_sha256(crate::env_settings::nothing).unwrap(), (compiled, PinSource::Compiled));
+    assert_eq!(extents_sha256(pin_environment(&"ab".repeat(32))).unwrap(), (compiled, PinSource::Compiled));
 }

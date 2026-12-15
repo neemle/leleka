@@ -68,18 +68,18 @@ struct Held<'ctx, 'f> {
 impl Held<'_, '_> {
     fn release(&mut self) -> Result<()> {
         let mut primary_cleanup = None;
-        if let Some(owner) = self.workspace.take() {
-            if let Err(error) = owner.close() {
-                primary_cleanup = Some(error);
-            }
+        if let Some(owner) = self.workspace.take()
+            && let Err(error) = owner.close()
+        {
+            primary_cleanup = Some(error);
         }
         if let Err(error) = close_all(&mut self.buffers) {
             primary_cleanup.get_or_insert(error);
         }
-        if let Some(buffer) = self.foreign.take() {
-            if let Err(error) = buffer.release() {
-                primary_cleanup.get_or_insert(map_driver_error(error));
-            }
+        if let Some(buffer) = self.foreign.take()
+            && let Err(error) = buffer.release()
+        {
+            primary_cleanup.get_or_insert(map_driver_error(error));
         }
         primary_cleanup.map_or(Ok(()), Err)
     }

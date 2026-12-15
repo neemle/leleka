@@ -1,9 +1,9 @@
 //! STRA-338 size: the phases of `OriginalMoePromptDevice::prepare`, extracted in call order.
 
 use super::{
-    A, BufferHandle, Command, DeviceBuffer, Error, GdnNativeFormat, GemmOperands, GemmSize, KernelArguments,
+    A, BufferHandle, Command, DeviceBuffer, Error, GdnNativeFormat, GemmOperands, GemmSize, KernelArguments, MoeWidths,
     NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer, OriginalPromptRows,
-    MoeWidths, Result, RoutePlan, S, ScanTarget, blank, combine, common, dequant_index, gemm, kernel, phase,
+    Result, RoutePlan, S, ScanTarget, blank, combine, common, dequant_index, gemm, kernel, phase,
 };
 
 pub(super) const MOE_NAMES: [&str; 8] =
@@ -28,11 +28,8 @@ impl MoeSpans {
         let high = common(rows, S::MixedHigh, m.n * 2)?;
         let half = common(rows, S::MixedHalf, m.n * 2)?;
         let low = if low { Some(common(rows, S::MixedLow, m.n * 2)?) } else { None };
-        let (logits, ids, w) = (
-            phase(rows, "logits", m.experts * 4)?,
-            phase(rows, "ids", m.used * 4)?,
-            phase(rows, "w", m.used * 4)?,
-        );
+        let (logits, ids, w) =
+            (phase(rows, "logits", m.experts * 4)?, phase(rows, "ids", m.used * 4)?, phase(rows, "w", m.used * 4)?);
         let shared = shared_spans(rows, m)?;
         Ok(Self { high, half, low, logits, ids, w, shared: shared.0, h: shared.1, sg: shared.2 })
     }
@@ -123,8 +120,8 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let mut commands = Vec::new();
         commands.try_reserve_exact(32).map_err(|_| Error::HostAllocation)?;
         self.push_route(&mut commands, (sp, mw), t)?;
-        for index in 0..3 {
-            self.push_shared(&mut commands, (sp, mw), SharedStage { index, format: formats[index], scratch }, t)?;
+        for (index, &format) in formats.iter().enumerate() {
+            self.push_shared(&mut commands, (sp, mw), SharedStage { index, format, scratch }, t)?;
         }
         let scalar = GemmSize { tokens: t, outputs: 1, depth: self.widths.n };
         push_mixed_gemm(&mut commands, sp, mw.scalar, (sp.sg, scalar))?;

@@ -38,11 +38,11 @@ fn check_owned(context: &Context<'_>, buffers: &[&DeviceBuffer<'_>]) -> Result<(
     Ok(())
 }
 /// The sealed asset and the layout of a request, once the operand count and the epsilon fit.
-fn admitted_layout<'asset>(
+fn admitted_layout(
     count: usize,
-    (operation, asset, layout): (Operation, Option<&'asset Asset>, Result<qwen_ffi::Layout>),
+    (operation, asset, layout): (Operation, Option<&Asset>, Result<qwen_ffi::Layout>),
     epsilon: f32,
-) -> Result<(&'asset Asset, qwen_ffi::Layout)> {
+) -> Result<(&Asset, qwen_ffi::Layout)> {
     let asset = asset.ok_or(Error::UnsupportedQwenOperation)?;
     asset.validate(operation)?;
     let layout = layout?;

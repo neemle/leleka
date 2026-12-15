@@ -31,7 +31,7 @@ impl PrefixConfig {
     }
     pub(crate) fn validate(&self, capacity: usize) -> Result<(), Error> {
         let block = self.resolved_block(capacity);
-        if block % 256 != 0 || block == 0 || block > capacity || self.max_nodes == 0 {
+        if !block.is_multiple_of(256) || block == 0 || block > capacity || self.max_nodes == 0 {
             return Err(Error::InvalidDimension);
         }
         Ok(())
@@ -67,7 +67,7 @@ pub(super) fn admission_reading(
 ) -> Option<u64> {
     let needed = additional.saturating_add(floor);
     // unknown telemetry stays closed
-    let Some(have) = reading else { return None };
+    let have = reading?;
     if have >= needed {
         return reading;
     }

@@ -47,7 +47,7 @@ fn blob_sizes_are_whole_sixteen_byte_units_and_track_the_maxima() {
     assert_eq!(sizes.max_blob(), sizes.blob_bytes(47).unwrap());
     assert_eq!(sizes.gate_up_max(), 700_000 + 4096 * 47 + 700_000);
     assert_eq!(sizes.down_max(), 900_000);
-    assert!((0..48).all(|l| sizes.blob_bytes(l).unwrap() % 16 == 0));
+    assert!((0..48).all(|l| sizes.blob_bytes(l).unwrap().is_multiple_of(16)));
     assert!(sizes.layout().is_ok());
     let mut zero = vec![[1usize; 3]; 48];
     zero[3][0] = 0;

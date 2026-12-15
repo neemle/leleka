@@ -11,10 +11,7 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     if platform::check_platform(facts, &mut checks) {
         run_checks(facts, profile, needs, &mut checks);
     }
-    Report {
-        profile: profile.name.clone(),
-        checks,
-    }
+    Report { profile: profile.name.clone(), checks }
 }
 
 fn run_checks(facts: &Facts, profile: &Profile, needs: &Needs, checks: &mut Vec<Check>) {

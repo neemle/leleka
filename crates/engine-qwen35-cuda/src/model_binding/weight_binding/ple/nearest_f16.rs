@@ -8,7 +8,7 @@ pub(super) fn nearest_f16(word: u16) -> Option<u16> {
     if exponent >= 113 {
         // at least 2^-14: a normal F16 value
         let biased = exponent - 112;
-        return (biased < 31).then(|| sign | ((biased as u16) << 10) | ((word & 0x7f) << 3));
+        return (biased < 31).then_some(sign | ((biased as u16) << 10) | ((word & 0x7f) << 3));
     }
     let significand = u32::from(word & 0x7f) | if exponent == 0 { 0 } else { 0x80 };
     // the subnormal F16 unit is 2^-24

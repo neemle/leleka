@@ -22,7 +22,7 @@ impl OriginalMtpFullForward<'_> {
         )
     }
     pub(in super::super) fn q8_tail(&self, v: &mut Vec<FullCommand>, x: u64, n: usize, slot: usize) -> Result<()> {
-        if slot >= TAIL_FLAGS || n == 0 || n % 32 != 0 {
+        if slot >= TAIL_FLAGS || n == 0 || !n.is_multiple_of(32) {
             return Err(Error::InvalidSize);
         }
         push(

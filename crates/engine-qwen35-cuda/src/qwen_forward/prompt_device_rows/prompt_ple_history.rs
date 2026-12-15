@@ -26,17 +26,9 @@ impl<'ctx> PromptPleHistory<'ctx> {
         let count = self.completed_rows.ok_or(Error::IdentityMismatch)?;
         let result = self.device.final_values().map_err(micro_driver_error);
         let close = self.device.close().map_err(micro_driver_error);
-        let values = match result {
-            Err(e) => return Err(e),
-            Ok(v) => {
-                close?;
-                v
-            }
-        };
+        let values = result?;
+        close?;
         Ok((self.prior, count, values))
-    }
-    pub(in crate::qwen_forward) fn close(self) -> Result<()> {
-        self.device.close().map_err(micro_driver_error)
     }
 }
 

@@ -28,7 +28,7 @@ pub(crate) fn mmvq_asset(kind: u32) -> &'static AssetSpec {
 
 /// `native_quantize_q8_1(x, xq, n_in, rows)`: one launch over all `rows * n_in` elements.
 pub(crate) fn plan_quantize_q8_1(x: u64, xq: u64, n_in: usize, rows: usize) -> Result<Launch> {
-    if n_in == 0 || n_in % 32 != 0 || !(1..=8).contains(&rows) {
+    if n_in == 0 || !n_in.is_multiple_of(32) || !(1..=8).contains(&rows) {
         return Err(Error::InvalidQwenShape);
     }
     let total = n_in * rows;
@@ -118,7 +118,7 @@ pub(crate) fn plan_mmvq(
 
 /// The shape check of `plan_mmvq` and the `i32` kernel extents `(n_in, n_out)`.
 fn mmvq_extents(n_in: usize, n_out: usize, rows: usize) -> Result<(i32, i32)> {
-    if n_in == 0 || n_in % 32 != 0 || n_out == 0 || !(1..=8).contains(&rows) {
+    if n_in == 0 || !n_in.is_multiple_of(32) || n_out == 0 || !(1..=8).contains(&rows) {
         return Err(Error::InvalidQwenShape);
     }
     Ok((i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, i32::try_from(n_out).map_err(|_| Error::InvalidSize)?))
@@ -149,7 +149,7 @@ pub(super) fn single_entry(block: u32) -> Result<&'static str> {
 }
 
 fn bf16_gemv_shape_ok(x: u64, ldx: usize, (n_in, n_out): (usize, usize), n_tok: usize) -> bool {
-    (1..=8).contains(&n_tok) && n_in != 0 && n_in % 2 == 0 && n_out != 0 && ldx % 2 == 0 && x % 8 == 0
+    (1..=8).contains(&n_tok) && n_in != 0 && n_in % 2 == 0 && n_out != 0 && ldx.is_multiple_of(2) && x.is_multiple_of(8)
 }
 
 /// `bf16_gemv_fp32_mmvf_multi(x, ldx, w, y, ldy, n_in, n_out, n_tok)` (1..=8 rows; one row with

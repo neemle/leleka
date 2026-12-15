@@ -97,7 +97,7 @@ impl Core {
             x ^= x >> 7;
             x ^= x << 17;
             self.jitter.store(x, Ordering::Relaxed);
-            if x % 5 == 0 {
+            if x.is_multiple_of(5) {
                 std::thread::sleep(Duration::from_micros(x >> 8 & 0x3ff));
             }
         }

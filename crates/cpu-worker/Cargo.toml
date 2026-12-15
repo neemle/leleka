@@ -1,5 +1,6 @@
 [package]
 name = "leleka-cpu-worker"
+publish = false
 version = "0.1.0"
 description = "Leleka CPU (AVX2 / AVX-VNNI) inference worker: serves the control plane's line protocol on stdin/stdout"
 edition.workspace = true

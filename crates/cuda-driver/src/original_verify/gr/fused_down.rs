@@ -18,8 +18,8 @@ use super::super::chain;
 use super::super::sm120::Sm120Switches;
 use super::plan_hc_read::{hc_read_rows, hc_read_up};
 use super::{
-    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, AssetSpec, GrConfig, GrVariant, OriginalHcShape,
-    GrWindow, HcAddrs, HcHalf, Launch, LaunchExtent, OriginalVerifyGdnJournal, Result, Rows, THREADS, check_rows,
+    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, AssetSpec, GrConfig, GrVariant, GrWindow, HcAddrs,
+    HcHalf, Launch, LaunchExtent, OriginalHcShape, OriginalVerifyGdnJournal, Result, Rows, THREADS, check_rows,
     multi_words, plan_hc_read,
 };
 

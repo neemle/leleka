@@ -80,7 +80,7 @@ pub(super) fn selection_scores(rng: &mut Rng, max_blocks: usize, (p0, rows, styl
         for b in 0..=n_bid.min(max_blocks - 1) {
             let v = match style {
                 0 => (rng.next() % 1_000_003) as f32 / 1000.0,
-                1 => ((rng.next() % 16) as f32) * 0.5 * ((rng.next() % 3 != 0) as u32 as f32),
+                1 => ((rng.next() % 16) as f32) * 0.5 * (!rng.next().is_multiple_of(3) as u32 as f32),
                 _ => 0.0,
             };
             scores[r * max_blocks + b] = v;

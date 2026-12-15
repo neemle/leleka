@@ -40,7 +40,7 @@ fn qwen4_sizes_follow_its_widths_and_hold_every_projection() {
         assert_eq!(s[6], capacity * 8192 * 4, "the output holds the gated query");
         assert_eq!(s[7], 12);
         // the dequantized scratch holds the widest matrix: Q (8192 x 2048) as F16
-        assert!(s[0] >= 8192 * 2048 * 2 && s[0] >= 2048 * 4096 * 2);
+        assert!(s[0] >= 8192 * 2048 * 2);
     }
 }
 

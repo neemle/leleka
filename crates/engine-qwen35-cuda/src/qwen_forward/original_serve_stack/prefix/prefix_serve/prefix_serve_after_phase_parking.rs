@@ -51,7 +51,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let Some(req) = self.req.as_ref() else { return ControlFlow::Break(ChunkOutcome::Nothing) };
         let (limit, last_grid) = (req.limit, req.last_grid);
         self.note = None;
-        if end == 0 || end % g != 0 || end > limit {
+        if end == 0 || end.rem_euclid(g) != 0 || end > limit {
             return ControlFlow::Break(ChunkOutcome::Nothing);
         }
         let (est_state, est_block) = self.estimate_blocks(device);
@@ -234,7 +234,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let g = self.block_tokens;
         // a grid point is a pure checkpoint of its own (and a node below one block has no blocks to hang on)
         let position = device.position()?;
-        if tokens.len() <= g || tokens.len() % g == 0 || position != tokens.len() as u64 {
+        if tokens.len() <= g || tokens.len().rem_euclid(g) == 0 || position != tokens.len() as u64 {
             self.note = Some(format!(
                 "not a tail position: {} tokens, grid {g}, the session stands at {position}",
                 tokens.len()

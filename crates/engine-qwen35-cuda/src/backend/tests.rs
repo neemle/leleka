@@ -108,7 +108,7 @@ fn explicit_kar_selection_requires_source_and_binds_actual_digests() {
 #[cfg(feature = "preview-path")]
 fn configured_context_admission_preserves_verified_position_identity() {
     let constants = InputConstants::test_fixture();
-    let model_bound = Dimension::new(u64::from(constants.context_length())).unwrap();
+    let model_bound = Dimension::new(u64::from(constants.serving_context_cells())).unwrap();
     let configured_bound = Dimension::new(128).unwrap();
     for value in [0, 127] {
         let position = native_position(&constants, 128, value).unwrap();
@@ -117,7 +117,7 @@ fn configured_context_admission_preserves_verified_position_identity() {
     }
     assert_eq!(native_position(&constants, 128, 128).unwrap_err().code, ErrorCode::ResourceExhausted);
     assert!(native_position(&constants, 0, 0).is_err());
-    assert!(native_position(&constants, constants.context_length() + 1, 0).is_err());
+    assert!(native_position(&constants, constants.serving_context_cells() + 1, 0).is_err());
 }
 
 #[test]

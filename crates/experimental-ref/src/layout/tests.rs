@@ -58,10 +58,7 @@ fn block_bytes_follow_kv_stream_cu() {
     for fmt in [KvFormat::Fp16, KvFormat::Int8, KvFormat::Q4_0, KvFormat::Int8Keyless] {
         let sf = StreamFormat::of(fmt).unwrap();
         assert_eq!(kv_block_bytes(&S, sf), 4 * fmt.bytes_per_cell(&S), "{fmt:?}");
-        assert_eq!(
-            stream_runs(&S, sf).iter().map(|r| r.1).sum::<u64>(),
-            kv_block_bytes(&S, sf)
-        );
+        assert_eq!(stream_runs(&S, sf).iter().map(|r| r.1).sum::<u64>(), kv_block_bytes(&S, sf));
     }
     assert_eq!(kv_block_bytes(&S, StreamFormat::Int8), 4224); // the "4,224 B in int8" of kv_stream.hpp
     assert!(StreamFormat::of(KvFormat::K8V4).is_none());
@@ -75,14 +72,7 @@ fn stream_run_lengths_are_multiples_of_16_for_the_uint4_copy() {
 }
 
 fn req(kv: &'static str) -> KvRequest<'static> {
-    KvRequest {
-        kv,
-        kv_rot: false,
-        keyless_routing: false,
-        kv_resident: 0,
-        gpu_stages: false,
-        diagnostic_dumps: false,
-    }
+    KvRequest { kv, kv_rot: false, keyless_routing: false, kv_resident: 0, gpu_stages: false, diagnostic_dumps: false }
 }
 
 #[test]
@@ -92,10 +82,7 @@ fn selection_rules_are_those_of_generate_cpp() {
     assert_eq!(select_format(&req("q4_0")), Ok(KvFormat::Q4_0));
     assert_eq!(select_format(&req("k8v4")), Ok(KvFormat::K8V4));
     assert_eq!(select_format(&req("bf16")), Err(KvSelectionError::UnknownFormat));
-    assert_eq!(
-        select_format(&KvRequest { kv_rot: true, ..req("int8") }),
-        Ok(KvFormat::Int8Rotated)
-    );
+    assert_eq!(select_format(&KvRequest { kv_rot: true, ..req("int8") }), Ok(KvFormat::Int8Rotated));
     assert_keyless_selection_rules();
     assert_resident_selection_rules();
 }
@@ -115,18 +102,12 @@ fn assert_keyless_selection_rules() {
 }
 
 fn assert_resident_selection_rules() {
-    assert_eq!(
-        select_format(&KvRequest { kv_resident: -1, ..req("int8") }),
-        Err(KvSelectionError::NegativeResident)
-    );
+    assert_eq!(select_format(&KvRequest { kv_resident: -1, ..req("int8") }), Err(KvSelectionError::NegativeResident));
     assert_eq!(
         select_format(&KvRequest { kv_resident: 20480, ..req("k8v4") }),
         Err(KvSelectionError::K8V4NotStreamable)
     );
-    assert_eq!(
-        select_format(&KvRequest { kv_resident: 20480, ..req("q4_0") }),
-        Ok(KvFormat::Q4_0)
-    );
+    assert_eq!(select_format(&KvRequest { kv_resident: 20480, ..req("q4_0") }), Ok(KvFormat::Q4_0));
 }
 
 #[test]

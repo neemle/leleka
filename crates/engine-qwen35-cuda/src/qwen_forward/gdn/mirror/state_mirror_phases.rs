@@ -2,9 +2,9 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror,
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnShape, GdnStateKey, GdnStateMirror,
     MirrorAuthority, MirrorNext, MirrorReadout, PendingContents, Rc, RecurrenceOperands, Result, StepBuffers,
-    TokenLayer, allocate, download, driver_error, preflight_budget, upload_checked, validate_values, GdnShape,
+    TokenLayer, allocate, download, driver_error, preflight_budget, upload_checked, validate_values,
 };
 
 mod mirror_compute;

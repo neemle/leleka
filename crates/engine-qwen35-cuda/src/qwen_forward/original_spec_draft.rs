@@ -92,6 +92,7 @@ pub(crate) struct VerifiedWindow<'a> {
 
 /// Where a first draft seed sits: its cell and the target token there.
 #[derive(Clone, Copy)]
+#[cfg(test)]
 pub(crate) struct FirstSeedPoint {
     pub(crate) cell: i64,
     pub(crate) token: i32,
@@ -216,12 +217,10 @@ fn drain_after(result: Result<DraftBatch>, drain: Result<()>) -> Result<DraftBat
     }
 }
 
-mod prefill_records;
-pub(crate) use prefill_records::{PrefillRecords, PrefillSchedule};
-
 /// Literal draft_first for the CLI/current-residual entry. This is separate
 /// from serve's first T1 verify window; a prompt receipt never relabels a
 /// speculative catch-up residual as a committed first seed.
+#[cfg(test)]
 pub(crate) trait OriginalFirstDraftEngine<Seed> {
     /// Retain the authentic current target seed and stage it T times exactly
     /// like draft_first; repeated rows write only cells the next round replaces.
@@ -231,7 +230,8 @@ pub(crate) trait OriginalFirstDraftEngine<Seed> {
     fn drain_first_seed(&mut self) -> Result<()>;
 }
 impl DraftPreparation {
-    pub(crate) fn from_committed_seed<S, E: OriginalFirstDraftEngine<S>>(
+    #[cfg(test)]
+    pub(crate) fn draft_from_committed_seed<S, E: OriginalFirstDraftEngine<S>>(
         &self,
         engine: &mut E,
         seed: &S,
@@ -251,6 +251,7 @@ impl DraftPreparation {
         let drain = engine.drain_first_seed();
         drain_after(result, drain)
     }
+    #[cfg(test)]
     fn first_seed_and_chain<S, E: OriginalFirstDraftEngine<S>>(
         &self,
         engine: &mut E,
@@ -265,42 +266,5 @@ impl DraftPreparation {
         batch.push(engine.full_first_seed(seed, cell, token, coupled)?, self.vocabulary)?;
         self.chain(&mut batch, cell, min_p, |next, j, previous| engine.first_chain_step(next, j, previous, coupled))?;
         Ok(batch)
-    }
-}
-
-/// Executes Original E-4 batched prompt K/V warming schedule: one complete
-/// input-record upload, K/V-only graphs in original order, single final drain.
-/// The adapter loans genuine whole prompt residuals and validated next tokens;
-/// this scheduler cannot mint or advance target/session causal metadata.
-pub(crate) trait OriginalPrefillDraftEngine<Prompt> {
-    fn upload_prefill_records(&mut self, prompt: &Prompt, records: &PrefillRecords) -> Result<()>;
-    fn append_prefill_group(
-        &mut self,
-        prompt: &Prompt,
-        records: &PrefillRecords,
-        first: usize,
-        rows: usize,
-    ) -> Result<()>;
-    fn drain_prefill(&mut self) -> Result<()>;
-}
-/// Runs the batched draft prefill of `prompt`: the records uploaded once, then every group of `schedule` appended.
-pub(crate) fn prefill_draft<P, E: OriginalPrefillDraftEngine<P>>(
-    engine: &mut E,
-    prompt: &P,
-    records: &PrefillRecords,
-    schedule: PrefillSchedule,
-) -> Result<()> {
-    let groups = records.groups(schedule)?;
-    let result = (|| {
-        engine.upload_prefill_records(prompt, records)?;
-        for (first, rows) in groups {
-            engine.append_prefill_group(prompt, records, first, rows)?;
-        }
-        Ok(())
-    })();
-    let drain = engine.drain_prefill();
-    match result {
-        Err(e) => Err(e),
-        Ok(()) => drain,
     }
 }

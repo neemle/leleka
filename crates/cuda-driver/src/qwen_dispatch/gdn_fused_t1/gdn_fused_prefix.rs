@@ -2,9 +2,9 @@
 //! submodules split it into the binding/early stages and the step-norm stage with its fenced drain.
 
 use super::{
-    C, Command, DeviceBuffer, Drained, Error, F16, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnAbBuffers,
-    GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage, GdnStream, HISTORY_WORDS, HV, N_EMBD, Result, Role, S,
-    STATE_WORDS, STATUS_BYTES, Step, combine, decode_statuses, ffi, linear, staging, words,
+    C, CandidateWords, Command, DeviceBuffer, Drained, Error, F16, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES,
+    GdnAbBuffers, GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage, GdnStream, HISTORY_WORDS, HV, N_EMBD, Result,
+    Role, S, STATE_WORDS, STATUS_BYTES, Step, combine, decode_statuses, ffi, linear, staging, words,
 };
 
 mod fused_stage_binding;

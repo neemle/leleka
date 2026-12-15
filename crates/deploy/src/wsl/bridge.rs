@@ -15,10 +15,7 @@ pub fn parse_wslconfig(text: &str) -> WslConfig {
             continue;
         }
         if line.starts_with('[') {
-            in_wsl2 = line
-                .trim_matches(['[', ']'])
-                .trim()
-                .eq_ignore_ascii_case("wsl2");
+            in_wsl2 = line.trim_matches(['[', ']']).trim().eq_ignore_ascii_case("wsl2");
             continue;
         }
         if !in_wsl2 {
@@ -58,11 +55,7 @@ pub fn wslconfig_advice(config: &WslConfig, host_total: u64, wanted_gib: u32) ->
          In {}\\.wslconfig put:\n[wsl2]\nmemory={wanted}GB\nswap=8GB\nthen run `wsl --shutdown` \
          and start the distribution again.",
         have as f64 / GIB as f64,
-        if config.memory_bytes.is_some() {
-            " (set in .wslconfig)"
-        } else {
-            " (the default: half)"
-        },
+        if config.memory_bytes.is_some() { " (set in .wslconfig)" } else { " (the default: half)" },
         "%UserProfile%",
     );
     if have / GIB >= wanted {
@@ -85,8 +78,7 @@ impl BridgeState {
     pub fn write(&self, local_app_data: &Path) -> Result<(), String> {
         let path = Self::path(local_app_data);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
         }
         let mut text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         text.push('\n');
@@ -100,9 +92,7 @@ impl BridgeState {
 /// Locations of `wsl.exe` to try after `PATH`.
 pub fn wsl_exe() -> Option<PathBuf> {
     let from_path = crate::env_settings::search_path().and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join("wsl.exe"))
-            .find(|candidate| candidate.is_file())
+        std::env::split_paths(&paths).map(|dir| dir.join("wsl.exe")).find(|candidate| candidate.is_file())
     });
     from_path.or_else(|| {
         let root = crate::env_settings::system_root()?;
@@ -132,11 +122,7 @@ impl Bridge {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
             let stderr = decode_console_text(&output.stderr);
-            Err(format!(
-                "{program} failed in {}: {}",
-                self.distro,
-                stderr.lines().next().unwrap_or("no output").trim()
-            ))
+            Err(format!("{program} failed in {}: {}", self.distro, stderr.lines().next().unwrap_or("no output").trim()))
         }
     }
 
@@ -174,9 +160,7 @@ pub fn list_distros(wsl: &Path) -> Result<Vec<Distro>, String> {
         .map_err(|e| format!("cannot run {}: {e}", wsl.display()))?;
     let list = parse_distro_list(&decode_console_text(&output.stdout));
     if list.is_empty() {
-        return Err(
-            "`wsl -l -v` lists no distribution; install one with `wsl --install -d Ubuntu`".into(),
-        );
+        return Err("`wsl -l -v` lists no distribution; install one with `wsl --install -d Ubuntu`".into());
     }
     Ok(list)
 }

@@ -31,10 +31,9 @@
 use crate::original_sampler::SamplerParams;
 
 pub(crate) const HISTORY_CAPACITY: usize = 4096;
+#[cfg(test)]
 pub(crate) const MAX_DRAFT_ROWS: usize = 8;
 pub(crate) const MAX_COUPLED_VOCABULARY: usize = 262_144;
-pub(crate) const SETUP_ALLOCATION_ERROR: &str = "mtp: the coupled draft sampler's buffers do not fit";
-pub(crate) const SETUP_TOKEN_MAP_ERROR: &str = "mtp: the coupled draft sampler's token map does not fit";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoupledError {
@@ -95,17 +94,20 @@ pub(crate) fn setup_disposition(
 
 /// Literal valid-domain arithmetic; checked signed overflow is a Rust boundary
 /// refusal, not a new wraparound position. No window/source authority is minted.
+#[cfg(test)]
 pub(crate) fn draft_cell(position: i64, accepted: i32, step: i32) -> PolicyResult<i64> {
     position.checked_add(i64::from(accepted)).and_then(|v| v.checked_add(i64::from(step))).ok_or(CoupledError::Overflow)
 }
 /// Counter is cell+1, NOT the staged params.counter. This includes first-draft
 /// cell p-1. The CUDA kernel reads actual step_rec[0] on every graph replay.
+#[cfg(test)]
 pub(crate) fn draft_counter(cell: i64) -> PolicyResult<u64> {
     Ok(cell.checked_add(1).ok_or(CoupledError::Overflow)? as u64)
 }
 /// Literal coupled_merge_kernel local copy. Seed/chain remain the actual request
 /// values; only the counter comes from its real step-record cell. No CPU Philox
 /// draw or substitute sample is produced here; the existing GPU kernel owns it.
+#[cfg(test)]
 pub(crate) fn params_at_cell(params: &SamplerParams, cell: i64) -> PolicyResult<SamplerParams> {
     let mut copy = *params;
     copy.counter = draft_counter(cell)?;
@@ -114,6 +116,7 @@ pub(crate) fn params_at_cell(params: &SamplerParams, cell: i64) -> PolicyResult<
 pub(crate) fn history_length(penalty_last_n: i32) -> usize {
     if penalty_last_n <= 0 { 0 } else { (penalty_last_n as usize).min(HISTORY_CAPACITY) }
 }
+#[cfg(test)]
 pub(crate) fn history_start(step: usize, history_len: usize) -> PolicyResult<usize> {
     if step >= MAX_DRAFT_ROWS || history_len > HISTORY_CAPACITY {
         return Err(CoupledError::InvalidGeometry);
@@ -202,6 +205,7 @@ impl CoupledDraftHost {
     pub fn arm(&mut self, _receipt: CoupledSetupReceipt) {
         self.coupled_ok = true;
     }
+    #[cfg(test)]
     pub fn is_ready(&self) -> bool {
         self.coupled_ok
     }

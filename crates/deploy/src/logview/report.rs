@@ -94,8 +94,7 @@ pub fn gather_report(opts: &UpOptions, last: usize) -> (ReportInputs, Option<Str
 }
 
 fn expert_tier_value(c: &crate::config::RunConfig) -> Value {
-    serde_json::to_value(crate::expert_profile::tier_report(c, &c.dirs().assets))
-        .unwrap_or(Value::Null)
+    serde_json::to_value(crate::expert_profile::tier_report(c, &c.dirs().assets)).unwrap_or(Value::Null)
 }
 
 /// The home directory, which the report replaces by `~`.
@@ -105,14 +104,7 @@ fn home_directory() -> Option<String> {
 
 /// The newest 50 warning and error entries of the logs.
 fn recent_warnings(logs_dir: &Path) -> Vec<Entry> {
-    collect(
-        logs_dir,
-        &Filter {
-            min_level: Level::Warn,
-            tail: 50,
-            ..Filter::default()
-        },
-    )
+    collect(logs_dir, &Filter { min_level: Level::Warn, tail: 50, ..Filter::default() })
 }
 
 /// The names and sizes of the files in the log directory, sorted.
@@ -136,10 +128,7 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
     let (inputs, home) = gather_report(opts, args.last);
     let report = build_report(&inputs, home.as_deref());
     let text = serde_json::to_string_pretty(&report).unwrap_or_default() + "\n";
-    let stamp = format_utc_ms(inputs.now_ms)
-        .replace([':', '.'], "")
-        .replace("T", "-")
-        .replace('Z', "");
+    let stamp = format_utc_ms(inputs.now_ms).replace([':', '.'], "").replace("T", "-").replace('Z', "");
     let destination = report_destination(args, &paths, &stamp);
     if !args.yes {
         print_preview(args, &inputs, &text, destination.as_deref());
@@ -156,42 +145,23 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
 
 /// Where the report goes: `-` is standard output, a path is a file, and the default is a stamped file in the state
 /// directory.
-fn report_destination(
-    args: &ReportArgs,
-    paths: &crate::layout::Paths,
-    stamp: &str,
-) -> Option<PathBuf> {
+fn report_destination(args: &ReportArgs, paths: &crate::layout::Paths, stamp: &str) -> Option<PathBuf> {
     match args.out.as_deref() {
         Some("-") => None,
         Some(path) => Some(PathBuf::from(path)),
-        None => Some(
-            paths
-                .dirs
-                .state
-                .join("reports")
-                .join(format!("leleka-report-{stamp}.json")),
-        ),
+        None => Some(paths.dirs.state.join("reports").join(format!("leleka-report-{stamp}.json"))),
     }
 }
 
 /// What a report would contain, without writing anything (the answer to a `leleka report` without `--yes`).
 fn print_preview(args: &ReportArgs, inputs: &ReportInputs, text: &str, destination: Option<&Path>) {
     println!("leleka report: nothing has been written or sent. A report would contain:");
-    println!(
-        "  build         {} lines (version, commit, Strata pin, target)",
-        inputs.version.lines().count()
-    );
-    println!(
-        "  install       profile, preset, model digest, expert tier ON/OFF with the table's digest"
-    );
+    println!("  build         {} lines (version, commit, Strata pin, target)", inputs.version.lines().count());
+    println!("  install       profile, preset, model digest, expert tier ON/OFF with the table's digest");
     println!("  host          OS, CPU cores, RAM, GPU names and VRAM");
-    println!(
-        "  service       phase, uptime, engine restarts and the last restart's reason, health"
-    );
+    println!("  service       phase, uptime, engine restarts and the last restart's reason, health");
     print_record_counts(args, inputs);
-    println!(
-        "  never         prompts, model output, tool arguments, the API key, tokens, host name"
-    );
+    println!("  never         prompts, model output, tool arguments, the API key, tokens, host name");
     println!("  size          {} bytes", text.len());
     match destination {
         Some(path) => println!("  would write   {}", path.display()),
@@ -246,19 +216,10 @@ pub(super) fn write_report(path: &Path, text: &str) -> std::io::Result<()> {
         #[cfg(unix)]
         let mut file = {
             use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&temp)?
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?
         };
         #[cfg(not(unix))]
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temp)?;
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&temp)?;
         file.write_all(text.as_bytes())?;
         file.flush()?;
     }

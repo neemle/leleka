@@ -2,7 +2,7 @@
 //! lifetime, with per-role hit, fill and eviction counters. Also the two sizing rules that leave the rest of the main
 //! tier to the learned LRU: what remains after the shared bytes and the upper bound of routed slots. No device state.
 
-use super::{Error, LAYERS, MoeWeightDescriptor, Result, RoleTraffic, SHARED_MAX_BYTES, SharedPermanentPool};
+use super::{Error, MoeWeightDescriptor, Result, RoleTraffic, SHARED_MAX_BYTES, SharedPermanentPool};
 
 impl SharedPermanentPool {
     pub(in super::super) fn new(

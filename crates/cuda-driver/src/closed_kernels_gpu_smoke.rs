@@ -34,8 +34,8 @@ fn closed_gpu_poison_fills_the_nan_pattern_and_nothing_else() {
                 &mut want,
                 &device_arena::poison_launches((floats * 4) as u64, device_arena::POISON_MAX_BLOCKS)[0],
             );
-            for (i, word) in got.chunks_exact(4).enumerate() {
-                assert_eq!(u32::from_le_bytes(word.try_into().unwrap()), want[i], "float {i} of {floats}");
+            for (i, word) in got.as_chunks::<4>().0.iter().enumerate() {
+                assert_eq!(u32::from_le_bytes(*word), want[i], "float {i} of {floats}");
             }
         }
         gpu.close().unwrap();

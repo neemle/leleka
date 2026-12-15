@@ -40,7 +40,7 @@ pub(super) fn initial_slots(
         .and_then(|n| n.checked_add(pending_mtp_bind_bytes))
         .ok_or(Error::Overflow)?;
     let slots = free.saturating_sub(reserved) / geometry.max_blob;
-    Ok(profile.filter(|p| !p.is_empty()).map_or(slots, |profile| slots.min(profile.pairs.len())))
+    Ok(profile.filter(|p| !p.is_empty()).map_or(slots, |profile| slots.min(profile.pairs().len())))
 }
 
 /// Row "5090 gap to vanilla": the per-layer cache took `slots` slots of the LARGEST layer blob (2.54 MiB; 8,702 slots
@@ -77,9 +77,9 @@ fn size_by_profile(
     let (geometry, slots, reserve) = state;
     let free = room(context)?;
     let cap = slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
-    plan.sizes.try_reserve_exact(profile.pairs.len()).map_err(|_| Error::InputAllocation)?;
+    plan.sizes.try_reserve_exact(profile.pairs().len()).map_err(|_| Error::InputAllocation)?;
     let mut used = 0usize;
-    for &(layer, _) in &profile.pairs {
+    for &(layer, _) in profile.pairs() {
         let bytes = geometry.layer_bytes[usize::from(layer)];
         let next = used.checked_add(align(bytes)?).ok_or(Error::Overflow)?;
         if next > cap {
@@ -158,7 +158,7 @@ impl Retry {
 
 /// What a freshly opened cache decided: keep it, or it was closed and the plan shrunk (`None`: nothing fits).
 enum Settled<'ctx> {
-    Keep(OriginalExpertCache<'ctx>),
+    Keep(Box<OriginalExpertCache<'ctx>>),
     Retry,
     Nothing,
 }
@@ -221,7 +221,7 @@ impl<'ctx> Settled<'ctx> {
     /// `Some(result)` ends the retry; `None` goes round again with the shrunk plan.
     fn finish(self, retry: &Retry) -> Option<Option<OriginalExpertCache<'ctx>>> {
         match self {
-            Settled::Keep(cache) => Some(Some(keep(cache, retry))),
+            Settled::Keep(cache) => Some(Some(keep(*cache, retry))),
             Settled::Retry => None,
             Settled::Nothing => Some(None),
         }
@@ -246,7 +246,7 @@ fn squeeze<'ctx>(
     let free =
         usable_room(cache.zero_written_free_info().map_err(driver)?, context.budget_bytes(), context.allocated_bytes());
     if free >= retry.reserve.saturating_sub(64 << 20) {
-        return Ok(Settled::Keep(cache));
+        return Ok(Settled::Keep(Box::new(cache)));
     }
     let mut give = retry.reserve.saturating_sub(free).checked_add(64 << 20).ok_or(Error::Overflow)?;
     if free < 16 << 20 {

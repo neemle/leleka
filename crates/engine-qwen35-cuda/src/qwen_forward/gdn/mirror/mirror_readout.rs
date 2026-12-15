@@ -2,7 +2,7 @@
 //! Only the recurrence producer can pair the buffer with its readback; dropping it frees the device buffer.
 use crate::qwen_forward::gdn::shape_of;
 
-use super::{DeviceBuffer, Error, MirrorReadout, Rc, ReadoutClaim, Result, driver_error, validate_values, GdnShape};
+use super::{DeviceBuffer, Error, MirrorReadout, Rc, ReadoutClaim, Result, driver_error, validate_values};
 
 impl<'ctx> MirrorReadout<'ctx> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

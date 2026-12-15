@@ -1,8 +1,8 @@
 //! `leleka up`: run the plan, then print or serialize the summary of the installed service.
 
 use super::{
-    Context, Mode, Step, StepState, UnitScopeTag, UpOptions, Value, gather, gather_fs, json, json_plan,
-    plan_steps, print_report, render_plan, say, steps, supervisor,
+    Context, Mode, Step, StepState, UnitScopeTag, UpOptions, Value, gather, gather_fs, json, json_plan, plan_steps,
+    print_report, render_plan, say, steps, supervisor,
 };
 
 pub async fn up(opts: UpOptions) -> i32 {
@@ -11,10 +11,7 @@ pub async fn up(opts: UpOptions) -> i32 {
         eprintln!("leleka: {message}");
         return 1;
     }
-    let report = ctx
-        .report
-        .as_ref()
-        .expect("report exists when the profile does");
+    let report = ctx.report.as_ref().expect("report exists when the profile does");
     print_report(report);
     if let Some(resources) = &ctx.needs.resources {
         eprint!("{}", resources.render(&ctx.facts));
@@ -38,9 +35,7 @@ pub async fn up(opts: UpOptions) -> i32 {
 
 /// A step other than the preflight that cannot run.
 fn has_blocked_step(steps: &[Step]) -> bool {
-    steps
-        .iter()
-        .any(|s| matches!(s.state, StepState::Blocked(_)) && s.id != "preflight")
+    steps.iter().any(|s| matches!(s.state, StepState::Blocked(_)) && s.id != "preflight")
 }
 
 fn finish_up(result: Result<i32, String>) -> i32 {
@@ -58,16 +53,10 @@ fn finish_up(result: Result<i32, String>) -> i32 {
 
 fn print_dry_run(ctx: &Context, steps: &[Step]) {
     if ctx.opts.json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json_plan(ctx, steps)).expect("serializable")
-        );
+        println!("{}", serde_json::to_string_pretty(&json_plan(ctx, steps)).expect("serializable"));
     } else {
         print!("{}", render_plan(ctx, steps));
-        println!(
-            "mode: {}; nothing was changed (--dry-run)",
-            ctx.mode.label()
-        );
+        println!("mode: {}; nothing was changed (--dry-run)", ctx.mode.label());
     }
 }
 
@@ -126,10 +115,7 @@ async fn run_foreground(ctx: &Context, config: &crate::config::RunConfig) -> Res
 
 /// The supervisor runs here; its exit code ends the call, and the summary is printed once the service answers.
 async fn serve_until_exit(ctx: &Context, config: &crate::config::RunConfig) -> i32 {
-    let options = supervisor::Options {
-        config: ctx.paths.run_config(),
-        kar_fd: ctx.opts.kar_fd,
-    };
+    let options = supervisor::Options { config: ctx.paths.run_config(), kar_fd: ctx.opts.kar_fd };
     let run = supervisor::run(options);
     tokio::pin!(run);
     let mut printed = false;
@@ -148,10 +134,7 @@ async fn serve_until_exit(ctx: &Context, config: &crate::config::RunConfig) -> i
 }
 
 /// A descriptor passed with `--kar-fd` must suit the profile and be what the engine accepts.
-fn check_inherited_descriptor(
-    ctx: &Context,
-    config: &crate::config::RunConfig,
-) -> Result<(), String> {
+fn check_inherited_descriptor(ctx: &Context, config: &crate::config::RunConfig) -> Result<(), String> {
     let Some(fd) = ctx.opts.kar_fd else {
         return Ok(());
     };
@@ -198,10 +181,7 @@ fn gib(bytes: u64) -> String {
 
 pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
     if ctx.opts.json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&summary_json(ctx, config)).expect("serializable")
-        );
+        println!("{}", serde_json::to_string_pretty(&summary_json(ctx, config)).expect("serializable"));
         return;
     }
     let key_file = ctx.paths.api_key().display().to_string();
@@ -219,13 +199,8 @@ fn endpoint_lines(ctx: &Context, config: &crate::config::RunConfig, key_file: &s
         "  endpoint   http://{}   (loopback only; reach it from elsewhere through an SSH tunnel)\n",
         ctx.opts.ports.api
     );
-    text.push_str(&format!(
-        "  model      {}  {}\n",
-        config.model_id, config.model_digest
-    ));
-    text.push_str(&format!(
-        "  api key    in {key_file}  (send it as `Authorization: Bearer ...`)\n"
-    ));
+    text.push_str(&format!("  model      {}  {}\n", config.model_id, config.model_digest));
+    text.push_str(&format!("  api key    in {key_file}  (send it as `Authorization: Bearer ...`)\n"));
     if let Some(gpu) = gpu {
         text.push_str(&format!(
             "  gpu        {} (GPU {}, sm_{}, {} MiB, driver {})\n",
@@ -297,10 +272,7 @@ fn host_lines(ctx: &Context, config: &crate::config::RunConfig) -> String {
 /// The command that sends one request: PowerShell on Windows, `curl` elsewhere.
 fn try_line(ctx: &Context, config: &crate::config::RunConfig, key_file: &str) -> String {
     if ctx.facts.os == "windows" {
-        return format!(
-            "  try        {}\n",
-            powershell_try(key_file, &ctx.opts.ports.api, &config.model_id)
-        );
+        return format!("  try        {}\n", powershell_try(key_file, &ctx.opts.ports.api, &config.model_id));
     }
     format!(
         "  try        curl -s -H \"Authorization: Bearer $(cat {key_file})\" -H 'content-type: application/json' \

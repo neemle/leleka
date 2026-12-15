@@ -24,7 +24,7 @@ fn blob_key_identity_ok(key: &MoeWeightDescriptor, layer: u32, expert: u32, role
 fn blob_key_shape_ok(key: &MoeWeightDescriptor, role: usize) -> bool {
     let (rows, columns) = if role == 2 { (2560, 640) } else { (640, 2560) };
     let kind_ok = if role == 2 { matches!(key.raw_kind, 20 | 42) } else { matches!(key.raw_kind, 18 | 21 | 22 | 23) };
-    (key.rows, key.columns) == (rows, columns) && key.bytes != 0 && key.bytes % 256 == 0 && kind_ok
+    (key.rows, key.columns) == (rows, columns) && key.bytes != 0 && key.bytes.is_multiple_of(256) && kind_ok
 }
 pub(super) fn blob_bytes(keys: &[MoeWeightDescriptor; 3]) -> Result<usize> {
     let layer = keys[0].layer;

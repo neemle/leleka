@@ -71,13 +71,13 @@ fn row_format(kind: u32) -> Option<(usize, usize)> {
 }
 pub fn native_head_row_bytes(kind: u32, n: usize) -> Result<usize> {
     let (block, bytes) = row_format(kind).ok_or(Error::UnsupportedQwenOperation)?;
-    if n == 0 || n % block != 0 {
+    if n == 0 || !n.is_multiple_of(block) {
         return Err(Error::InvalidQwenShape);
     }
     (n / block).checked_mul(bytes).ok_or(Error::InvalidSize)
 }
 pub(super) fn geometry(n: usize, v: usize) -> Result<()> {
-    if n == 0 || v == 0 || n > i32::MAX as usize || v > i32::MAX as usize || n % 256 != 0 {
+    if n == 0 || v == 0 || n > i32::MAX as usize || v > i32::MAX as usize || !n.is_multiple_of(256) {
         Err(Error::InvalidQwenShape)
     } else {
         Ok(())

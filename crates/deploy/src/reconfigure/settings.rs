@@ -15,9 +15,7 @@ impl Request {
 // ---------------------------------------------------------------------------------------------------------- settings
 
 pub(super) fn whole(value: &Value, name: &str) -> Result<u64, String> {
-    value
-        .as_u64()
-        .ok_or_else(|| format!("{name} must be a whole number"))
+    value.as_u64().ok_or_else(|| format!("{name} must be a whole number"))
 }
 
 /// The prefix-cache members imply the cache: the engine opens an `auto` cache when one of them is set while it is off.
@@ -29,17 +27,11 @@ pub(super) fn enable_prefix_cache(profile: &mut Profile) {
 
 /// Apply runtime `settings` to a profile the way the engine's `Tuning::apply` does (same members, same ranges); returns
 /// the names that changed value. The profile is left untouched on error.
-pub fn apply_settings(
-    profile: &mut Profile,
-    settings: &Map<String, Value>,
-) -> Result<Vec<String>, String> {
+pub fn apply_settings(profile: &mut Profile, settings: &Map<String, Value>) -> Result<Vec<String>, String> {
     let mut next = profile.clone();
     for key in settings.keys() {
         if !SETTINGS.contains(&key.as_str()) {
-            return Err(format!(
-                "unknown setting {key} (members: {})",
-                SETTINGS.join(", ")
-            ));
+            return Err(format!("unknown setting {key} (members: {})", SETTINGS.join(", ")));
         }
     }
     for (name, value) in settings {
@@ -49,10 +41,7 @@ pub fn apply_settings(
     next.validate()?;
     let changed = SETTINGS
         .iter()
-        .filter(|name| {
-            settings.contains_key(**name)
-                && setting_view(&next, name) != setting_view(profile, name)
-        })
+        .filter(|name| settings.contains_key(**name) && setting_view(&next, name) != setting_view(profile, name))
         .map(|name| (*name).to_owned())
         .collect();
     *profile = next;
@@ -92,9 +81,7 @@ fn set_context_tokens(next: &mut Profile, value: &Value, name: &str) -> Result<(
 fn set_prefill_capacity(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
     let chunk = whole(value, name)?;
     if !PREFILL_CAPACITIES.contains(&chunk) {
-        return Err(format!(
-            "prefill_capacity must be one of {PREFILL_CAPACITIES:?}"
-        ));
+        return Err(format!("prefill_capacity must be one of {PREFILL_CAPACITIES:?}"));
     }
     next.prefill_capacity = Some(chunk as u32);
     Ok(())
@@ -131,13 +118,8 @@ fn set_prefix_cache_mib(next: &mut Profile, value: &Value) -> Result<(), String>
 }
 
 fn set_prefix_cache_tail(next: &mut Profile, value: &Value) -> Result<(), String> {
-    let tail = value
-        .as_str()
-        .filter(|t| matches!(*t, "off" | "prompt" | "reply"));
-    next.memory.prefix_cache_tail = Some(
-        tail.ok_or("prefix_cache_tail must be off, prompt or reply")?
-            .to_owned(),
-    );
+    let tail = value.as_str().filter(|t| matches!(*t, "off" | "prompt" | "reply"));
+    next.memory.prefix_cache_tail = Some(tail.ok_or("prefix_cache_tail must be off, prompt or reply")?.to_owned());
     enable_prefix_cache(next);
     Ok(())
 }
@@ -145,10 +127,7 @@ fn set_prefix_cache_tail(next: &mut Profile, value: &Value) -> Result<(), String
 fn set_prefix_cache_block(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
     let block = whole(value, name)?;
     if block % 256 != 0 || block > 8192 {
-        return Err(
-            "prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)"
-                .into(),
-        );
+        return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
     }
     next.memory.prefix_cache_block = Some(block as u32);
     enable_prefix_cache(next);
@@ -160,15 +139,12 @@ fn set_cpu_workers(next: &mut Profile, value: &Value, name: &str) -> Result<(), 
     if !(1..=64).contains(&workers) {
         return Err("cpu_workers must be 1..=64".into());
     }
-    next.engine_env
-        .insert(CPU_WORKERS_ENV.to_owned(), workers.to_string());
+    next.engine_env.insert(CPU_WORKERS_ENV.to_owned(), workers.to_string());
     Ok(())
 }
 
 fn set_spec_min_p(next: &mut Profile, value: &Value) -> Result<(), String> {
-    let p = value
-        .as_f64()
-        .filter(|p| p.is_finite() && (0.0..=1.0).contains(p));
+    let p = value.as_f64().filter(|p| p.is_finite() && (0.0..=1.0).contains(p));
     next.spec_min_p = Some(p.ok_or("spec_min_p must be within 0..=1")?);
     Ok(())
 }
@@ -180,9 +156,7 @@ fn check_block_fits_chunk(next: &Profile) -> Result<(), String> {
         && let Some(block) = next.memory.prefix_cache_block
         && block > chunk
     {
-        return Err(format!(
-            "prefix_cache_block {block} is larger than the prefill chunk {chunk}"
-        ));
+        return Err(format!("prefix_cache_block {block} is larger than the prefill chunk {chunk}"));
     }
     Ok(())
 }
@@ -207,28 +181,16 @@ pub(super) fn setting_view(profile: &Profile, name: &str) -> Value {
 pub fn effective(config: &RunConfig) -> Value {
     let env = config.engine_environment();
     let mut out = Map::new();
-    out.insert(
-        "gpu_budget_gib".into(),
-        json!(config.profile.gpu_budget_bytes as f64 / GIB as f64),
-    );
+    out.insert("gpu_budget_gib".into(), json!(config.profile.gpu_budget_bytes as f64 / GIB as f64));
     out.insert("preset".into(), json!(config.preset.as_str()));
-    out.insert(
-        "cpu_workers".into(),
-        json!(env.get(CPU_WORKERS_ENV).and_then(|w| w.parse::<u32>().ok())),
-    );
-    out.insert(
-        "expert_source".into(),
-        json!(config.profile.expert_source.as_str()),
-    );
+    out.insert("cpu_workers".into(), json!(env.get(CPU_WORKERS_ENV).and_then(|w| w.parse::<u32>().ok())));
+    out.insert("expert_source".into(), json!(config.profile.expert_source.as_str()));
     for name in SETTINGS.iter().filter(|name| **name != "cpu_workers") {
         out.insert((*name).to_owned(), setting_view(&config.profile, name));
     }
     out.insert(
         "ram_floors_mib".into(),
-        json!([
-            config.profile.memory.soft_floor_mib,
-            config.profile.memory.hard_floor_mib
-        ]),
+        json!([config.profile.memory.soft_floor_mib, config.profile.memory.hard_floor_mib]),
     );
     Value::Object(out)
 }

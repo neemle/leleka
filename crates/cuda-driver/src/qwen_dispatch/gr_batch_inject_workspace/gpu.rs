@@ -14,7 +14,7 @@ fn bytes(values: &[f32]) -> Vec<u8> {
 }
 /// Signed zeros alternating by index.
 fn alternating(i: usize, even: f32, odd: f32) -> f32 {
-    if i % 2 == 0 { even } else { odd }
+    if i.is_multiple_of(2) { even } else { odd }
 }
 fn inputs(tokens: usize, pattern: usize) -> [Vec<f32>; 3] {
     let streams = (0..10240 * tokens)

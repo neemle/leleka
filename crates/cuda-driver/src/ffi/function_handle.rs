@@ -2,9 +2,9 @@
 //! Q5 / Q6 / dense projection, GR read guard): self-referential parameter arrays built once and freed by Drop.
 
 use super::{
-    ArgumentStorage, BufferHandle, LaunchArguments, MatvecArguments,
-    MatvecStorage, ProjectionArguments, ProjectionStorage, Q5ProjectionArguments, Q5ProjectionStorage,
-    Q6ProjectionArguments, Q6ProjectionStorage, Q8QuantizeArguments, Q8QuantizeStorage,
+    ArgumentStorage, BufferHandle, LaunchArguments, MatvecArguments, MatvecStorage, ProjectionArguments,
+    ProjectionStorage, Q5ProjectionArguments, Q5ProjectionStorage, Q6ProjectionArguments, Q6ProjectionStorage,
+    Q8QuantizeArguments, Q8QuantizeStorage,
 };
 // used only with some cargo features or targets of this crate
 use super::{Error, FunctionHandle, Result};

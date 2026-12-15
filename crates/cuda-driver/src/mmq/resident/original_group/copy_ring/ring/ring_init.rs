@@ -2,7 +2,7 @@
 //! order and error handling; `Ring::init` runs them in the order the former closure ran them.
 
 use super::{
-    COMMAND_CAP, Context, DeviceBuffer, Error, FORMATS, GroupArena, HostStage, Job, MmqFormat, OriginalEventKind,
+    COMMAND_CAP, Context, DeviceBuffer, Error, GroupArena, HostStage, Job, MmqFormat, OriginalEventKind,
     OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan, Result, Ring, Slot, Source, TMP, TensorRole, ffi, host_stage,
     kind,
 };

@@ -1,5 +1,6 @@
 ﻿[package]
 name = "leleka-cpu-sys"
+publish = false
 version = "0.1.0"
 description = "AVX2 and AVX-VNNI kernels of the Leleka CPU runtime behind checked safe functions (the only unsafe code of that runtime)"
 edition.workspace = true

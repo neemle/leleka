@@ -113,8 +113,8 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             // re-prove that every retained allocation still belongs to this context.
             WeightSource::RtDirectory => {
                 if self.experts.len() != binding.serving().draft_shape().expert_bank_bytes()
-                    || self.dense.iter().any(|entry| entry.buffer.len() == 0)
-                    || self.extras.iter().any(|buffer| buffer.len() == 0)
+                    || self.dense.iter().any(|entry| entry.buffer.is_empty())
+                    || self.extras.iter().any(|buffer| buffer.is_empty())
                 {
                     return Err(Error::InvalidDimension);
                 }
@@ -247,13 +247,6 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             Some(draft) => (draft.rows(), draft.count(), Some(draft.subset_pair())),
             None => (heads.native.weights(), heads.native.vocabulary(), None),
         }
-    }
-    pub(in crate::qwen_forward) fn metadata_bytes(&self) -> Result<usize> {
-        self.dense
-            .capacity()
-            .checked_mul(std::mem::size_of::<RetainedDense<'ctx>>())
-            .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
-            .ok_or(Error::Overflow)
     }
 }
 

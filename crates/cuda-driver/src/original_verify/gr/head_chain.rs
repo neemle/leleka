@@ -20,9 +20,9 @@
 //! the asset is sm_120 only (`Sm120Switches`: a card below 12.x never takes it) and loaded only when it is on.
 use super::super::sm120::Sm120Switches;
 use super::{
-    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, ArenaMap, AssetSpec, Bf16GemvExtents, EPS, GR_POST,
-    GrConfig, HC, HeadAddrs, Launch, LaunchExtent, OriginalHcShape, OriginalVerifyGdnJournal, OriginalVerifyGeometry,
-    QUARTER, Result, Rows, StridedRows, THREADS, plan_bf16_gemv,
+    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, ArenaMap, AssetSpec, Bf16GemvExtents, EPS,
+    GR_POST, GrConfig, HC, HeadAddrs, Launch, LaunchExtent, OriginalHcShape, OriginalVerifyGdnJournal,
+    OriginalVerifyGeometry, QUARTER, Result, Rows, StridedRows, THREADS, plan_bf16_gemv,
 };
 
 pub(crate) const E_FINAL_WRITE_ROWS: &str = "leleka_verify_final_write_rows";
@@ -71,11 +71,7 @@ impl GrConfig {
 
 /// The residual write of the rows `rows` as one launch: `mtp_full_native_write` of every row in place, the row as
 /// grid.y. The caller checked the rows and `cfg.native_mmvf`.
-pub(super) fn final_write_rows(
-    arena: &(impl ArenaMap + ?Sized),
-    shape: OriginalHcShape,
-    rows: Rows,
-) -> Result<Launch> {
+pub(super) fn final_write_rows(arena: &(impl ArenaMap + ?Sized), shape: OriginalHcShape, rows: Rows) -> Result<Launch> {
     let (n, d) = (shape.n(), shape.d());
     let count = rows.len();
     let span = |name: &str, row_bytes: usize| arena.span(name, rows.begin * row_bytes, count * row_bytes);

@@ -1,7 +1,7 @@
 //! Invocation-local PLE transport. Key and Value use selected native F32-input MMVF.
 use super::{
-    Bf16ProjectionShape, Context, DeviceBuffer, Error, PleCandidate, Result, ple_budget, ple_download, ple_driver_error,
-    ple_values,
+    Bf16ProjectionShape, Context, DeviceBuffer, Error, PleCandidate, Result, ple_budget, ple_download,
+    ple_driver_error, ple_values,
 };
 use std::{cell::Cell, rc::Rc};
 

@@ -1,11 +1,10 @@
 //! Resident-mirror support for the in-place fused T1 recurrence (STRA-169). Child of the mirror module: it needs the
 //! private resident buffer, key and candidate constructor, and adds no new authority. The canonical immutable host
 //! prior stays canonical; the candidate it returns is exactly the `MirrorNext` the unchanged `publish` consumes.
-use crate::qwen_forward::gdn::shape_of;
 use super::{
     DeviceBuffer, Error, GdnPrior, GdnStateMirror, MirrorNext, Result, allocate, driver_error, validate_values,
-    GdnShape,
 };
+use crate::qwen_forward::gdn::shape_of;
 
 impl<'ctx> GdnStateMirror<'ctx> {
     /// Allocate the candidate state buffer, seed it from the prior, run `run` (the fused program, which updates the

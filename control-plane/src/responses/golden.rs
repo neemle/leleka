@@ -6,8 +6,7 @@
 #[cfg(test)]
 use super::tests;
 use super::{
-    ChatDialect, CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json,
-    render_request,
+    ChatDialect, CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json, render_request,
 };
 use std::{fs, path::PathBuf};
 

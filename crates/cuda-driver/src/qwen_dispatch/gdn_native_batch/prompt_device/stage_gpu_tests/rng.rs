@@ -41,8 +41,11 @@ pub(super) fn download(b: &DeviceBuffer<'_>, n: usize) -> Vec<u8> {
 pub(super) fn words(b: &DeviceBuffer<'_>, n: usize) -> Vec<u32> {
     download(b, n * 4).chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
 }
+/// One kernel launch of the reference side: the kernel, its grid and block, and its arguments.
+pub(super) type OldLaunch = (Kernel, [u32; 3], [u32; 3], Vec<ffi::KernelArg>);
+
 impl Old<'_> {
-    pub(super) fn run(&self, launches: Vec<(Kernel, [u32; 3], [u32; 3], Vec<ffi::KernelArg>)>) {
+    pub(super) fn run(&self, launches: Vec<OldLaunch>) {
         let guard = self.context.enter().expect("enter");
         for (kernel, grid, block, args) in launches {
             let mut args = ffi::GdnPrefillArguments::new(&args).expect("args");

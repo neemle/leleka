@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gpu-npu-worker"
+publish = false
 version = "0.1.0"
 description = "Leleka inference worker that prefills one long prompt on the integrated GPU and the NPU at the same time: the CPU worker's decoder, the GPU prefill and the NPU service client (experimental)"
 edition.workspace = true

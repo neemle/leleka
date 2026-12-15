@@ -1,11 +1,11 @@
 //! STRA-338 size: the phases of `QsaPromptIndexWorkspace::run`, extracted without reordering any call.
 
+use super::query_rows::QueryRows;
 use super::run_launches::{push_norm_rope, push_scan};
 use super::{
     A, Arguments, CAP, Error, IndexProgramSpans, Launch, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior,
     QsaPromptIndexWorkspace, Result, encode, ffi,
 };
-use super::query_rows::QueryRows;
 use crate::ple_batch_ffi::Blas;
 use leleka_cuda_model::serving_context::ServingContext;
 

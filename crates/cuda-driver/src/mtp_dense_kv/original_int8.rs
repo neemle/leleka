@@ -125,7 +125,8 @@ enum Command {
 /// Only bounded CPU mapped-page accesses take short exclusive mapped borrows.
 struct PhysicalRing<'ctx> {
     context: &'ctx Context<'ctx>,
-    origin: Rc<Origin>,
+    /// Keeps the owner of the ring's origin alive for as long as the ring.
+    _origin: Rc<Origin>,
     sizes: [usize; 15],
     buffers: [Option<DeviceBuffer<'ctx>>; 15],
     modules: [Option<Module>; 3],
@@ -171,8 +172,8 @@ mod pages_tests {
             let pages = Pages::from_vec(v.clone());
             assert_eq!(pages.len(), n);
             assert_eq!(tags(&pages), (0..n).map(|i| i as u8).collect::<Vec<_>>());
-            for i in 0..n {
-                assert!(Rc::ptr_eq(pages.get(i).unwrap(), &v[i]));
+            for (i, page) in v.iter().enumerate() {
+                assert!(Rc::ptr_eq(pages.get(i).unwrap(), page));
             }
             assert!(pages.get(n).is_none());
         }
@@ -186,8 +187,8 @@ mod pages_tests {
             let tail: Vec<Rc<Page>> = (0..5).map(|i| page(200 + i)).collect();
             let next = base.with_tail(keep, tail.clone());
             assert_eq!(next.len(), keep + 5);
-            for i in 0..keep {
-                assert!(Rc::ptr_eq(next.get(i).unwrap(), &v[i]), "keep {keep} page {i}");
+            for (i, page) in v.iter().enumerate().take(keep) {
+                assert!(Rc::ptr_eq(next.get(i).unwrap(), page), "keep {keep} page {i}");
             }
             for (i, t) in tail.iter().enumerate() {
                 assert!(Rc::ptr_eq(next.get(keep + i).unwrap(), t));

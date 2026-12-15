@@ -18,10 +18,9 @@ use super::{
     DeviceBuffer, Error, OriginalGdnShape, OriginalVerifyBank, OriginalVerifyLayout, Physical, Result,
     check_canonical_lengths, combine, handle, poison, transport,
 };
-use leleka_model_profile::KERNEL_SETS;
 #[cfg(test)]
 use super::{kernels, profile_stamp_words};
-
+use leleka_model_profile::KERNEL_SETS;
 
 /// The seed of the next request: the session's recurrent priors in the canonical image's layout, and its PLE history.
 #[derive(Clone, Copy)]

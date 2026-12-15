@@ -1,11 +1,11 @@
 //! FNV-1a hash, the shared arena file header and its create-or-reuse admission, the pin-registration plan (env
 //! cap, uniform slices, sliced registration notes, lock switch) and LoadStats throughput accessors.
 
-use std::fmt::Write as _;
 use super::{
     FNV_PRIME, LoadStats, PinDecision, SHARED_ARENA_HEADER_BYTES, SHARED_ARENA_HEADER_STRUCT_BYTES, SHARED_ARENA_MAGIC,
     SHARED_NOTE_MAPPED, SharedArenaHeader, SharedFileAction, SliceLimit, SlicedPin,
 };
+use std::fmt::Write as _;
 
 pub fn fnv1a64(bytes: &[u8], seed: u64) -> u64 {
     bytes.iter().fold(seed, |h, b| (h ^ u64::from(*b)).wrapping_mul(FNV_PRIME))

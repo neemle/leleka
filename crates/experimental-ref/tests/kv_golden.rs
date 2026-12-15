@@ -48,11 +48,7 @@ fn fwht_rows_are_bit_identical_to_the_host_reference() {
         let mut kernel = [0.0; 256];
         fwht::fwht256(&input, &mut kernel);
         assert_eq!(kernel.map(f32::to_bits), want.map(f32::to_bits), "kernel order row {i}");
-        assert_eq!(
-            fwht::fwht256_warp_model(&input).map(f32::to_bits),
-            want.map(f32::to_bits),
-            "warp model row {i}"
-        );
+        assert_eq!(fwht::fwht256_warp_model(&input).map(f32::to_bits), want.map(f32::to_bits), "warp model row {i}");
     }
 }
 

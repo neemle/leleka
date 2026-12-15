@@ -7,12 +7,11 @@
 #   scripts/check-local.sh --product what ships: the CI coverage gate, a build of every default-member,
 #                                     the release build of the six product binaries (leleka, leleka-api, leleka-inference,
 #                                     leleka-daemon, leleka-cli, leleka-seal-exec), the tests of the product crates, the
-#                                     type-check of the CUDA-feature crates, Clippy and rustfmt (known debt is reported)
+#                                     type-check of the CUDA-feature crates, Clippy and rustfmt (every step blocks)
 #   scripts/check-local.sh --clippy-limits  opt-in, slow: ratchet of the Clippy length/complexity/argument lints (STRA-367,
 #                                     scripts/check-clippy-limits.sh); alone it runs only that, next to a mode it runs last
 #
 # Environment:
-#   STRICT_DEBT=1               fail on the known format/Clippy debt listed below instead of warning
 #   SKIP_LINUX_TYPECHECK=1      skip the x86_64-unknown-linux-gnu type-check (needs `rustup target add` otherwise)
 #   LELEKA_LINUX_TESTS=1        also run scripts/linux-tests/run.sh (Docker Linux harness, branch claude/port-linux-tests)
 #
@@ -38,17 +37,6 @@ if [[ -z "${mode}" ]]; then
   if ((clippy_limits)); then mode=clippy-limits; else mode=full; fi
 fi
 
-# Known debt on the port branch: these crates are not rustfmt/Clippy clean (other agents own the sources, so the gate
-# reports them instead of reformatting). New debt-free crates must be added to strict_crates below, not here.
-debt() {
-  if "$@"; then return 0; fi
-  if [[ "${STRICT_DEBT:-0}" == 1 ]]; then
-    echo "FAILED (STRICT_DEBT=1): $*" >&2
-    return 1
-  fi
-  echo "WARNING: known debt, not failing: $*" >&2
-}
-
 host_os="$(uname -s)"
 
 # Crates that build natively on macOS and Linux and are fmt-, Clippy- and test-clean.
@@ -60,10 +48,10 @@ fast_path() {
   cargo fmt "${strict_args[@]}" --check
   cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked "${strict_args[@]}" --all-targets --no-deps -- -D warnings
   cargo test --manifest-path "${repo_root}/Cargo.toml" --locked "${strict_args[@]}"
-  # Host-buildable crates with known debt: tests and Clippy still run; formatting is reported only.
-  debt cargo fmt -p leleka-model-format -p leleka-experimental-ref --check
+  # Host-buildable crates with their own tests: rustfmt, Clippy and tests all block.
+  cargo fmt -p leleka-model-format -p leleka-experimental-ref --check
   cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref --all-targets --no-deps -- -D warnings
-  debt cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-model-format --all-targets --no-deps -- -D warnings
+  cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-model-format --all-targets --no-deps -- -D warnings
   cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref -p leleka-model-format
 }
 
@@ -141,12 +129,10 @@ product_path() {
   # independent of the machine (a CI host has no GPU, a workstation has a busy one). LELEKA_REAL_NVIDIA_SMI=1 keeps the real tool.
   local smi_path="${PATH}"
   [[ "${LELEKA_REAL_NVIDIA_SMI:-0}" == 1 ]] || smi_path="${repo_root}/scripts/ci:${PATH}"
-  # Two end-to-end tests depend on the class of the host GPU, on >= 142 GiB free disk and on the default loopback ports, and expect
-  # opposite GPUs (dry_run wants a 5090-class host, a_failing_preflight wants one that cannot hold the 5090 profile): they cannot both
-  # pass on one stand-in. They are reported as debt until the tests carry their own nvidia-smi.
-  local host_tests=(dry_run_prints_the_plan_and_changes_nothing a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it)
-  PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes --     --skip "${host_tests[0]}" --skip "${host_tests[1]}"
-  PATH="${smi_path}" gate debt cargo test "${manifest[@]}" -p leleka-deploy --features test-fakes --test e2e -- "${host_tests[@]}"
+  # The two end-to-end tests whose outcome depends on the class of the host (dry_run_prints_the_plan_and_changes_nothing wants a
+  # 5090-class host, a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it one that cannot hold the 5090 profile) state
+  # their host themselves (LELEKA_TEST_HOST), so they pass on any machine and need no stand-in.
+  PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-memory-os -p leleka-host-power -p leleka-runtime-client -p leleka-gateway-text -p leleka-gateway-domain -p leleka-worker-protocol -p leleka-engine-core -p leleka-engine-fake -p leleka-control-plane -p leleka-engine-host
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-model
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-driver --features cuda-driver
@@ -157,17 +143,16 @@ product_path() {
     -p leleka-shm -p leleka-openvino -p leleka-npu-service -p leleka-gptoss-npu -p leleka-npu-worker \
     -p leleka-gpu-npu-worker -p leleka-model-format -p leleka-obs
   echo "== product: rustfmt and Clippy on the shipped crates"
-  # Clean today, so they are hard gates: the control plane, the desktop-core binaries and the runtime client for rustfmt; these plus the
-  # memory governor and the deploy tool for Clippy (-D warnings).
-  gate cargo fmt -p leleka-control-plane -p leleka-engine-host -p leleka-runtime-client --check
+  # All hard gates: rustfmt on the control plane, the engine host, the runtime client, the deploy tool, the memory governor and the
+  # CUDA crates; Clippy (-D warnings) on the shipped crates and on the two CUDA crates that carry the engine.
+  gate cargo fmt -p leleka-control-plane -p leleka-engine-host -p leleka-runtime-client -p leleka-deploy -p leleka-memory \
+    -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
   local crate
   for crate in leleka-memory leleka-memory-os leleka-host-power leleka-runtime-client leleka-control-plane leleka-engine-host leleka-deploy; do
     gate cargo clippy "${manifest[@]}" -p "${crate}" --all-targets --no-deps -- -D warnings
   done
-  # Known debt (lists the counts); STRICT_DEBT=1 makes it fatal. Other agents own these sources.
-  gate debt cargo fmt -p leleka-deploy -p leleka-memory -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
-  gate debt cargo clippy "${manifest[@]}" -p leleka-cuda-driver --all-targets --all-features --no-deps -- -D warnings
-  gate debt cargo clippy "${manifest[@]}" -p leleka-engine-qwen35-cuda --all-targets --no-deps -- -D warnings
+  gate cargo clippy "${manifest[@]}" -p leleka-cuda-driver --all-targets --all-features --no-deps -- -D warnings
+  gate cargo clippy "${manifest[@]}" -p leleka-engine-qwen35-cuda --all-targets --no-deps -- -D warnings
   if ((clippy_limits)); then
     echo "== product: Clippy limits ratchet (opt-in, slow; STRA-367)"
     gate "${repo_root}/scripts/check-clippy-limits.sh"
@@ -201,18 +186,15 @@ python3 "${repo_root}/scripts/test-static-cuda-elf.py"
 python3 "${repo_root}/scripts/test-linux-package.py"
 python3 "${repo_root}/scripts/test-runtime-image.py"
 python3 "${repo_root}/scripts/test-ple-config-parity.py"
-python3 "${repo_root}/scripts/test-gitea-release.py"
 
 # leleka-cuda-driver and leleka-runtime build only for Linux; on other hosts the type-check above is the check.
 if [[ "${host_os}" == Linux ]]; then
-  debt cargo fmt -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
-  debt cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-driver --all-targets --all-features -- -D warnings
+  cargo fmt -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
+  cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-driver --all-targets --all-features -- -D warnings
   # the crate does not compile without its `cuda-driver` feature (lib.rs gates only part of the modules); leleka-runtime always enables it
   cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver
-  # Stale since leleka-cuda-driver gained path dependencies (leleka-context, -model-format, -experimental-ref): the script builds a
-  # synthetic workspace of the crate alone (cargo metadata fails) and also runs `cargo fmt --check` / Clippy `-D warnings` on it, which
-  # carry the debt of finding 9. scripts/linux-tests/run.sh --mocks runs the same mock-ELF gates on the real tree.
-  debt "${repo_root}/scripts/test-cuda-driver-bootstrap.sh"
+  # The fake-libcuda ELF matrices and the compile-refusal gates run on the real tree in scripts/linux-tests/run.sh --mocks
+  # (Docker; the port workflow job port-linux-tests).
 else
   echo "== Linux-only crate tests skipped on ${host_os}"
 fi

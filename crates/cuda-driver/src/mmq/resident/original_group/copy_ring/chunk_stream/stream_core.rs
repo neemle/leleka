@@ -2,9 +2,12 @@
 //! feeding the ring slots, the shared Core and timing Stats, the issuer-thread setup and issue depth; Drop stops it.
 
 use super::{
-    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error,
-    LAYER_BOUNDS, MAX_EXPERTS, MAX_LAYERS, Ordering, Result, Stats,
+    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error, LAYER_BOUNDS,
+    MAX_EXPERTS, MAX_LAYERS, Ordering, Result, Stats,
 };
+
+/// The device buffer an entry copies into and the byte count it holds.
+type CopyTarget = (BufferHandle, usize);
 
 fn env_number(name: &str) -> Option<usize> {
     crate::settings::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok())
@@ -80,7 +83,7 @@ impl ChunkStream {
     }
     fn check_shapes(
         first: u8,
-        (targets, copied, used, starts): (&[(BufferHandle, usize)], &[usize], &[usize], &[usize]),
+        (targets, copied, used, starts): (&[CopyTarget], &[usize], &[usize], &[usize]),
     ) -> Result<()> {
         if targets.is_empty()
             || copied.len() != targets.len()
@@ -253,9 +256,6 @@ impl ChunkStream {
             if stream_ms > 0.0 { bytes as f64 / (stream_ms * 1e6) } else { 0.0 },
             crate::compute_drain::take_blocking_report()
         );
-    }
-    pub(in super::super) fn api(&self) -> &Api {
-        &self.core.api
     }
 }
 impl Drop for ChunkStream {

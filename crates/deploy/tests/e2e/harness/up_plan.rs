@@ -11,20 +11,10 @@ use std::path::{Path, PathBuf};
 
 /// `up` options of the 3080 profile with the expert tier switched off on purpose: the flow tests must not download
 /// the real table. The tier itself is covered by `up_installs_the_expert_profile_offline_and_reports_it`.
-pub(crate) fn up_options(
-    fixture: &Fixture,
-    bin_src: &Path,
-    cublas: &Path,
-    mtp: &Path,
-    extra: &[&str],
-) -> UpOptions {
+pub(crate) fn up_options(fixture: &Fixture, bin_src: &Path, cublas: &Path, mtp: &Path, extra: &[&str]) -> UpOptions {
     let mut all = vec!["--no-expert-tier"];
     all.extend_from_slice(extra);
-    let sources = UpSources {
-        bin_src,
-        cublas,
-        mtp,
-    };
+    let sources = UpSources { bin_src, cublas, mtp };
     up_options_with(fixture, sources, "rtx3080-16g", &all)
 }
 
@@ -36,21 +26,12 @@ pub(crate) struct UpSources<'a> {
     pub(crate) mtp: &'a Path,
 }
 
-pub(crate) fn up_options_with(
-    fixture: &Fixture,
-    sources: UpSources<'_>,
-    profile: &str,
-    extra: &[&str],
-) -> UpOptions {
+pub(crate) fn up_options_with(fixture: &Fixture, sources: UpSources<'_>, profile: &str, extra: &[&str]) -> UpOptions {
     let mut args = up_arguments(fixture, sources, profile);
     args.extend(extra.iter().map(|s| s.to_string()));
     match parse(
         &args,
-        &Environment {
-            root: false,
-            home: Some(fixture.root.clone()),
-            var: leleka_deploy::env_settings::nothing,
-        },
+        &Environment { root: false, home: Some(fixture.root.clone()), var: leleka_deploy::env_settings::nothing },
     )
     .unwrap()
     {
@@ -105,11 +86,7 @@ pub(crate) fn healthy_context(opts: &UpOptions) -> Context {
     ctx.needs.binary_has_sm86 = Some(true);
     let profile = ctx.profile.as_ref().unwrap().clone();
     ctx.report = Some(evaluate(&ctx.facts, &profile, &ctx.needs));
-    assert!(
-        !ctx.report.as_ref().unwrap().failed(),
-        "{}",
-        ctx.report.as_ref().unwrap().render()
-    );
+    assert!(!ctx.report.as_ref().unwrap().failed(), "{}", ctx.report.as_ref().unwrap().render());
     ctx
 }
 
@@ -117,26 +94,15 @@ fn set_healthy_facts(ctx: &mut Context, gpu: Gpu) {
     ctx.facts.os = "linux".into();
     ctx.facts.arch = "x86_64".into();
     ctx.facts.gpus = vec![gpu];
-    ctx.facts.memory = Memory {
-        total: 39 << 30,
-        available: 37 << 30,
-        swap_total: 0,
-    };
+    ctx.facts.memory = Memory { total: 39 << 30, available: 37 << 30, swap_total: 0 };
     ctx.facts.proc_fd = true;
     ctx.facts.memfd_ok = true;
     ctx.facts.busy_ports.clear();
-    ctx.facts.libs.insert(
-        "libcuda.so.1".into(),
-        Some("/usr/lib/wsl/lib/libcuda.so.1".into()),
-    );
+    ctx.facts.libs.insert("libcuda.so.1".into(), Some("/usr/lib/wsl/lib/libcuda.so.1".into()));
     for key in ["assets", "state", "prefix"] {
         ctx.facts.dirs.insert(
             key.into(),
-            DirFact {
-                path: PathBuf::from("/x"),
-                free_bytes: Some(2 << 40),
-                fs_type: Some("ext4".into()),
-            },
+            DirFact { path: PathBuf::from("/x"), free_bytes: Some(2 << 40), fs_type: Some("ext4".into()) },
         );
     }
 }

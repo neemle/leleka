@@ -26,7 +26,7 @@ impl<'ctx> KarPleCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         self.verified += 1;
-        if self.verified == 1 || self.verified % 500 == 0 {
+        if self.verified == 1 || self.verified.is_multiple_of(500) {
             eprintln!("leleka-ple-on-chain: verified {} window rows equal to a direct gather", self.verified);
         }
         Ok(())

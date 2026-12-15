@@ -33,10 +33,6 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         self.validate(binding, context, max_t)?;
         self.actor.as_mut().ok_or(Error::IdentityMismatch)
     }
-    /// Read-only view for `device()`, `vram_bytes()`, `first_needed()`, plans.
-    pub(in crate::qwen_forward) fn actor(&self) -> Result<&OriginalMtpActor<'ctx>> {
-        self.actor.as_ref().ok_or(Error::IdentityMismatch)
-    }
 
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
         self.close_inner()

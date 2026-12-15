@@ -90,6 +90,7 @@ impl Packer {
     }
 
     /// Bytes handed out (with alignment padding) and the slab count.
+    #[cfg(test)]
     pub(crate) fn totals(&self) -> (usize, usize) {
         (self.used.iter().sum(), self.used.len())
     }

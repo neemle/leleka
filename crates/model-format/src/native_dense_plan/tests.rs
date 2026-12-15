@@ -2,6 +2,7 @@
 //! two-shard upload plan, the Original's refusal messages, and that an unquantized PLE key is skipped, not refused.
 
 use super::*;
+use std::slice::from_ref;
 
 fn row(name: &str, kind: u32, shape: &[u64], offset: u64) -> TensorRow {
     TensorRow { name: name.into(), shape: shape.to_vec(), kind, offset }
@@ -57,7 +58,7 @@ fn eligibility_matches_the_name_and_type_rules() {
         row("blk.1.ple_key.weight", 23, &[256, 2], 16000),
         row("blk.2.attn_k.weight", 1, &[4, 2], 20000),
     ]);
-    assert_eq!(served_names(&[s.clone()], false).into_iter().collect::<Vec<_>>(), vec!["blk.0.attn_qkv.weight"]);
+    assert_eq!(served_names(from_ref(&s), false).into_iter().collect::<Vec<_>>(), vec!["blk.0.attn_qkv.weight"]);
     assert_eq!(served_names(&[s], true).len(), 2);
     let mut skip = BTreeSet::from(["blk.1.ple_key.weight".to_string(), "x".to_string()]);
     keep_unquantized_ple_key(&mut skip, Some(4));

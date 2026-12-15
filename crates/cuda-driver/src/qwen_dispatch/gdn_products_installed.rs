@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::{Device, Driver, GdnGates, GdnQkv, GdnStepProducts, GdnStepResult};
+/// The expected output of the last pattern with the qk and h inputs it ran on.
+type LastPattern = ([Vec<u8>; 2], Vec<u8>, Vec<u8>);
 fn encode(values: impl Iterator<Item = f32>) -> Vec<u8> {
     values.flat_map(f32::to_le_bytes).collect()
 }
@@ -17,7 +19,9 @@ fn count_difference(expected: &[Vec<u8>; 2], actual: &[Vec<u8>; 2]) -> u64 {
     expected
         .iter()
         .zip(actual)
-        .map(|(x, y)| x.chunks_exact(4).zip(y.chunks_exact(4)).filter(|(a, b)| a != b).count() as u64)
+        .map(|(x, y)| {
+            x.as_chunks::<4>().0.iter().zip(y.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count() as u64
+        })
         .sum()
 }
 /// Allocate one buffer per size, in order; a failure drops the ones allocated so far.
@@ -29,7 +33,7 @@ fn allocate_all<'a, const N: usize>(context: &'a Context<'_>, sizes: [usize; N])
     buffers.try_into().map_err(|_| Error::InvalidQwenShape)
 }
 fn signed_zero(i: usize) -> f32 {
-    if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
+    if i.is_multiple_of(2) { 0.0f32 } else { -0.0f32 }
 }
 /// The host inputs of one pattern: the state, the Q/K and H products, the gate and beta.
 struct Host {
@@ -68,8 +72,7 @@ impl Host {
     }
 }
 fn has_nonfinite(pair: &[Vec<u8>; 2]) -> bool {
-    pair.iter()
-        .any(|bytes| bytes.chunks_exact(4).any(|b| !f32::from_le_bytes(b.try_into().expect("four bytes")).is_finite()))
+    pair.iter().any(|bytes| bytes.as_chunks::<4>().0.iter().any(|b| !f32::from_le_bytes(*b).is_finite()))
 }
 /// The operands of the boundary and the tally of its checks.
 struct Rig<'a> {
@@ -127,7 +130,7 @@ impl<'a> Rig<'a> {
         read_pair(&self.outputs[2], &self.outputs[3])
     }
     /// Two patterns, each against the old step; the expected output and products of the last one.
-    fn patterns(&mut self, context: &Context<'_>) -> Result<([Vec<u8>; 2], Vec<u8>, Vec<u8>)> {
+    fn patterns(&mut self, context: &Context<'_>) -> Result<LastPattern> {
         let mut last = None;
         for pattern in 0..2usize {
             let host = Host::pattern(pattern);
@@ -141,12 +144,12 @@ impl<'a> Rig<'a> {
     }
     /// Only unused portions are poisoned. The same original old
     /// expected output proves exact fixed subrange association.
-    fn poisoned_tails(&mut self, context: &Context<'_>, last: ([Vec<u8>; 2], Vec<u8>, Vec<u8>)) -> Result<()> {
+    fn poisoned_tails(&mut self, context: &Context<'_>, last: LastPattern) -> Result<()> {
         let (expected, mut qk, mut h) = last;
-        for bytes in qk[16384..].chunks_exact_mut(4) {
+        for bytes in qk[16384..].as_chunks_mut::<4>().0.iter_mut() {
             bytes.copy_from_slice(&f32::NAN.to_le_bytes());
         }
-        for bytes in h[..16384].chunks_exact_mut(4) {
+        for bytes in h[..16384].as_chunks_mut::<4>().0.iter_mut() {
             bytes.copy_from_slice(&f32::INFINITY.to_le_bytes());
         }
         self.inputs[1].copy_from(&qk)?;

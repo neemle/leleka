@@ -4,9 +4,8 @@
 
 use super::{
     Context, DenseWeightCache, Error, FinalProduct, GrRole, ModelBinding, OriginalDeviceResidual, OriginalPromptDevice,
-    OriginalPromptPhase, OriginalPromptRows, OriginalPromptTxn, Position, PromptDeviceFinal, PromptDeviceRows,
-    PromptDeviceSource, PromptWeights, QwenStepTxn, Rc, Result, RowsUpload, Sources, TokenId, TokenLayer,
-    micro_driver_error, run_transfer,
+    OriginalPromptPhase, OriginalPromptTxn, Position, PromptDeviceFinal, PromptDeviceRows, PromptDeviceSource,
+    PromptWeights, Rc, Result, RowsUpload, Sources, TokenId, micro_driver_error, run_transfer,
 };
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
@@ -55,31 +54,6 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
             lease_identity,
         })
     }
-    /// Read the real head row while retaining all physical R rows for MTP.
-    /// The resulting final product is tied to this actual arena lease.
-    pub(in crate::qwen_forward) fn preview_final(
-        &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
-    ) -> Result<PromptDeviceFinal> {
-        let (phase, token, position) = self.final_point(binding, cache, txn)?;
-        let lease_identity = self.device.lease_identity();
-        let streams = self.device.read_prompt_row(txn.len() - 1).map_err(micro_driver_error)?;
-        self.sources.validate(binding, cache)?;
-        if !lease_identity.same_lease(&self.device.lease_identity()) {
-            return Err(Error::IdentityMismatch);
-        }
-        phase.seal_final()?;
-        Ok(PromptDeviceFinal {
-            binding: binding.identity(),
-            phase,
-            token,
-            position,
-            product: FinalProduct::Host(streams),
-            lease_identity,
-        })
-    }
     /// Only the actual final-phase owner can lend the retained all-row R to
     /// the genuine MTP producer. No host reconstruction substitutes for it.
     pub(in crate::qwen_forward) fn with_final_residual<R>(
@@ -123,38 +97,6 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         self.validate_preview(binding, cache, txn, completed)?;
         self.device.finish_after_preview().map_err(micro_driver_error)?;
         txn.validate_final(completed)
-    }
-    pub(in crate::qwen_forward) fn finish_after_preview_rows(
-        self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
-        completed: &PromptDeviceFinal,
-    ) -> Result<OriginalPromptRows<'arena, 'loan, 'ctx>> {
-        self.validate_preview(binding, cache, txn, completed)?;
-        let rows = self.device.into_rows_after_preview().map_err(micro_driver_error)?;
-        txn.validate_final(completed)?;
-        Ok(rows)
-    }
-    pub(in crate::qwen_forward) fn finish(
-        self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
-    ) -> Result<PromptDeviceFinal> {
-        let (phase, token, position) = self.final_point(binding, cache, txn)?;
-        let lease_identity = self.device.lease_identity();
-        let streams = self.device.finish_prompt_row(txn.len() - 1).map_err(micro_driver_error)?;
-        self.sources.validate(binding, cache)?;
-        phase.seal_final()?;
-        Ok(PromptDeviceFinal {
-            binding: binding.identity(),
-            phase,
-            token,
-            position,
-            product: FinalProduct::Host(streams),
-            lease_identity,
-        })
     }
     pub(in crate::qwen_forward) fn initialize(
         weights: PromptWeights<'_, 'ctx>,
@@ -207,19 +149,5 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         cache: &DenseWeightCache<'_>,
     ) -> Result<()> {
         self.sources.original_all(binding, cache, false)
-    }
-    pub(in crate::qwen_forward) fn validate_row(
-        &mut self,
-        weights: PromptWeights<'_, '_>,
-        txn: &QwenStepTxn<'_, '_>,
-        index: usize,
-        role: GrRole,
-    ) -> Result<TokenLayer> {
-        if index != self.sources.validated {
-            return Err(Error::IdentityMismatch);
-        }
-        let id = self.sources.current(weights, txn, index, role)?;
-        self.sources.validated += 1;
-        Ok(id)
     }
 }

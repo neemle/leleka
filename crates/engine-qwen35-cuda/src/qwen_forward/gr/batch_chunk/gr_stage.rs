@@ -97,9 +97,9 @@ impl GrStage {
         }
         let batch = collect_micro_batch(binding, &inputs)?;
         let (resident, weights) = micro_weights(cache, binding, batch.role)?;
-        let mut device = GrMicroDevice::Legacy(
+        let mut device = GrMicroDevice::Legacy(Box::new(
             context.gr_microbatch_read(inputs.len(), &batch.streams).map_err(micro_driver_error)?,
-        );
+        ));
         let env = GrBatchScope { binding, cache, context };
         let result = (|| {
             let weights = ready_micro_weights(weights)?;
@@ -241,14 +241,14 @@ fn open_native_micro_device<'ctx>(
 ) -> Result<GrMicroDevice<'ctx>> {
     // Actual owned baseline config39b9 selects Original HighOnly.
     // Hi+low must use a separately identity-bound factory, not env inference.
-    Ok(GrMicroDevice::Native(
+    Ok(GrMicroDevice::Native(Box::new(
         if cache.native_prompt_capacity(binding, context)? == 64 {
             context.gr_native_batch(rows, streams, leleka_cuda_driver::GrNativeProfile::HighOnly)
         } else {
             context.gr_native_prompt_batch(rows, streams, leleka_cuda_driver::GrNativeProfile::HighOnly)
         }
         .map_err(micro_driver_error)?,
-    ))
+    )))
 }
 impl<'a, 'ctx> GrBatchScope<'a, 'ctx> {
     fn detach_rows(

@@ -24,8 +24,8 @@ use super::super::{
     moe_weight_cache::{MoeWeightCache, RetainedOriginalMtpWeights},
 };
 use super::{
-    BindingIdentity, BoundLayerKind, Dimension, Error, InputStage, KarPleCache, LayerId, ModelBinding, QwenSession,
-    Result, Stage, TargetStepOrigin, TokenId,
+    BindingIdentity, BoundLayerKind, Error, InputStage, KarPleCache, LayerId, ModelBinding, QwenSession, Result, Stage,
+    TargetStepOrigin, TokenId,
 };
 pub(in crate::qwen_forward) mod embedding;
 use super::super::input::StagedInput;

@@ -207,8 +207,8 @@ fn load_moe<'ctx>(
 }
 
 /// The prompt executor with its MTP drafter: from the RT directory, or the full MTP owner over the pinned pack.
-pub(super) fn open_executor<'a, 'ctx>(
-    binding: &'a ModelBinding,
+pub(super) fn open_executor<'ctx>(
+    binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     opening: &ExecutorOpening<'_>,
     weights: &Weights<'ctx>,
@@ -234,8 +234,8 @@ pub(super) fn open_executor<'a, 'ctx>(
 }
 
 /// The executor over the pinned pack's cache with the full MTP owner installed.
-fn open_full_mtp_executor<'a, 'ctx>(
-    binding: &'a ModelBinding,
+fn open_full_mtp_executor<'ctx>(
+    binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     session: &mut QwenSession<'ctx>,
     weights: &Weights<'ctx>,
@@ -263,18 +263,19 @@ pub(super) fn share_rt_dense_roles<'ctx>(
     moe: &mut MoeWeightCache<'ctx>,
     settings: &crate::settings::Settings,
 ) -> std::result::Result<(), ServeFailure> {
-    if config.rt_directory.is_some() && !super::super::super::original_serve_config::legacy_footprint(settings) {
-        if let Some(retained) = executor.retained_mtp_weights() {
-            let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
-            operator_note(&format!(
-                "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), \
+    if config.rt_directory.is_some()
+        && !super::super::super::original_serve_config::legacy_footprint(settings)
+        && let Some(retained) = executor.retained_mtp_weights()
+    {
+        let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
+        operator_note(&format!(
+            "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), \
                  {:.1} MiB released",
-                share.shared,
-                share.kept,
-                share.differing,
-                share.released_bytes as f64 / f64::from(1u32 << 20)
-            ));
-        }
+            share.shared,
+            share.kept,
+            share.differing,
+            share.released_bytes as f64 / f64::from(1u32 << 20)
+        ));
     }
     Ok(())
 }

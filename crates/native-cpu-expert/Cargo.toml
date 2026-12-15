@@ -1,5 +1,6 @@
 [package]
 name = "leleka-native-cpu-expert"
+publish = false
 version = "0.1.0"
 description = "Closed native CPU routed-miss numerical owner"
 edition.workspace = true

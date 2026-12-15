@@ -3,9 +3,9 @@
 
 #[cfg(test)]
 use super::CandidateFixture;
-use super::{DriverError, Error, Result, Stage};
+use super::{DriverError, Error, Stage};
 #[cfg(test)]
-use super::{TokenLayer, validate_values};
+use super::{Result, TokenLayer, validate_values};
 
 pub(in super::super) fn driver_error(error: DriverError) -> Error {
     if crate::driver_errors_traced() {

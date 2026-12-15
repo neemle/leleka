@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gptoss-igpu"
+publish = false
 version = "0.1.0"
 description = "Integrated-GPU prefill for the Leleka gpt-oss decoder: runs the prompt through all layers on the GPU and hands the KV cache to the CPU decoder"
 edition.workspace = true

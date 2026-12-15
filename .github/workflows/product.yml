@@ -11,14 +11,13 @@ name: Product
 #     leleka-cli, leleka-seal-exec
 #   - cargo check of the CUDA-feature crates (leleka-cuda-driver --features cuda-driver, leleka-runtime)
 #   - cargo test of the product crates; the deploy end-to-end tests run against scripts/ci/nvidia-smi, a hermetic stand-in
-#   - rustfmt and Clippy -D warnings on the shipped crates; the known debt is reported (STRICT_DEBT=1 makes it fatal)
+#   - rustfmt and Clippy -D warnings on the shipped crates and the CUDA crates; every one of these steps blocks
 # No GPU, model weights or token is used. A green run proves the product compiles, links and passes its CPU-side tests; it does not
 # prove any GPU kernel, model quality or speed.
 
 on:
   push:
     branches: [main, 'claude/ci-*']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -33,15 +32,20 @@ jobs:
   product:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # The limits gate diffs against main, so the checkout needs the history and origin/main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Install build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake pkg-config python3 curl
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake pkg-config python3 curl
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Build, test and lint the shipped product
-        # STRICT_DEBT=1 would turn the reported rustfmt/Clippy debt (leleka-cuda-driver, leleka-runtime, ...) into failures.
-        run: scripts/check-local.sh --product
-      - name: Release binaries (digests; publishing stays with scripts/package-release.py)
+        # The CPU expert pool refuses a soft stack limit above 8 MiB; the hosted runner starts with a larger one.
+        run: |
+          ulimit -s 8192
+          scripts/check-local.sh --product
+      - name: Release binaries (digests; packaging stays with scripts/package-release.py)
         run: |
           cd target/release
           sha256sum leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec

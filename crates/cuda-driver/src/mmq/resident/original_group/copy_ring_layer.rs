@@ -1,11 +1,11 @@
 //! Copy-ring execution of an `OriginalMmqLayer`: preflight, stage-ahead, gather and the enqueue of each group's
 //! kernels while the ring streams the experts in (projection launches and status words: `copy_ring_projection`).
 
-use crate::combine;
 use super::{
-    D, GU, Error, GatherDest, GroupArena, GroupWidths, H, HQ, MmqFormat, OriginalMmqCopySchedule, OriginalMmqLayer,
+    D, Error, GU, GatherDest, GroupArena, GroupWidths, H, HQ, MmqFormat, OriginalMmqCopySchedule, OriginalMmqLayer,
     ProjectSlots, ProjectSpec, Result, RingExperts, TMP, WD, WG, XQ, copy_ring, ffi, layout,
 };
+use crate::combine;
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     /// Execute the actual ascending expert layer through Original's copy ring.

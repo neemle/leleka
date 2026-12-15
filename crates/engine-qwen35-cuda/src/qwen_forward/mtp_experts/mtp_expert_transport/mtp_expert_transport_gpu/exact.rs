@@ -87,13 +87,16 @@ pub(super) fn original_project(
     release([x, out]).unwrap();
     result
 }
+/// The gate/up, hidden and down stage values of one expert, each read back.
+type ExpertStages = (Box<[f32]>, Box<[f32]>, Box<[f32]>);
+
 /// One expert's original S2 chain: gate/up, swiglu, hidden quantizer, down; each stage read back.
 fn routed_expert(
     ctx: &Context<'_>,
     bank: &DeviceBuffer<'_>,
     expert: u32,
     (q, scales): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
-) -> (Box<[f32]>, Box<[f32]>, Box<[f32]>) {
+) -> ExpertStages {
     let mut gu = allocate(ctx, 2 * FF).unwrap();
     let selected = leleka_cuda_driver::MtpS2SelectedExpert { bank, expert };
     ctx.mtp_s2_gate_up_full(selected, leleka_cuda_driver::MtpQuantizedInput { values: q, scales }, &mut gu).unwrap();
@@ -114,11 +117,10 @@ fn routed_expert(
     release([hq, hs, down]).unwrap();
     (gu_values, hidden_values, down_values)
 }
-fn routed_originals(
-    ctx: &Context<'_>,
-    bank: &DeviceBuffer<'_>,
-    x: &DeviceBuffer<'_>,
-) -> (Vec<Box<[f32]>>, Vec<Box<[f32]>>, Vec<Box<[f32]>>) {
+/// The gate/up, hidden and down stage values of every routed expert, each read back.
+type RoutedStages = (Vec<Box<[f32]>>, Vec<Box<[f32]>>, Vec<Box<[f32]>>);
+
+fn routed_originals(ctx: &Context<'_>, bank: &DeviceBuffer<'_>, x: &DeviceBuffer<'_>) -> RoutedStages {
     let mut q = ctx.allocate(2720).unwrap();
     let mut scales = allocate(ctx, 80).unwrap();
     ctx.mtp_quantize_scaled_2560(x, &mut q, &mut scales).unwrap();

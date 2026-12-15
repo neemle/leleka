@@ -3,71 +3,9 @@
 use super::contract::{Error, Result};
 use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole, RoutedShape};
 use leleka_cuda_driver::{Context, OriginalExpertCache};
-use std::{fs::File, io::Read, path::Path};
 
-pub(crate) struct OriginalRankedExperts {
-    pairs: Vec<(u16, u16)>,
-    requested_slots: u32,
-}
-impl OriginalRankedExperts {
-    /// Original ignores the version and trailing bytes, and preserves order
-    /// and duplicate pairs. A different topology is refused before any fill.
-    pub(crate) fn read(path: &Path, binding: &ModelBinding) -> Result<Self> {
-        let mut file = File::open(path).map_err(|_| Error::InputRead)?;
-        let (layers, experts, want, count) = read_header(&mut file, binding)?;
-        let mut pairs = Vec::new();
-        pairs.try_reserve_exact(count as usize).map_err(|_| Error::InputAllocation)?;
-        for _ in 0..count {
-            pairs.push(read_pair(&mut file, layers, experts)?);
-        }
-        Ok(Self { pairs, requested_slots: want })
-    }
-    pub(crate) fn pairs(&self) -> &[(u16, u16)] {
-        &self.pairs
-    }
-    pub(crate) fn requested_slots(&self) -> u32 {
-        self.requested_slots
-    }
-    pub(crate) fn is_empty(&self) -> bool {
-        self.pairs.is_empty()
-    }
-    /// Every routed expert of the model, layer by layer in expert order: the rank of a placement that keeps them all
-    /// (the order follows the file, so the load reads it forwards).
-    pub(crate) fn all(shape: RoutedShape) -> Self {
-        Self::first(shape, shape.layers * shape.experts)
-    }
-    /// The first `resident` experts of the computed placement order (`leleka_model_profile::placement_order`): all of
-    /// them layer by layer, else one expert of every layer in turn so each layer keeps an equal share.
-    pub(crate) fn first(shape: RoutedShape, resident: usize) -> Self {
-        let pairs = leleka_cuda_driver::placement_order(shape.layers, shape.experts, resident);
-        let requested_slots = pairs.len() as u32;
-        Self { pairs, requested_slots }
-    }
-}
-
-// (layers, experts, requested slots, pair count) of a STRP header that matches the binding.
-fn read_header(file: &mut File, binding: &ModelBinding) -> Result<(u32, u32, u32, u32)> {
-    let mut header = [0u8; 24];
-    file.read_exact(&mut header).map_err(|_| Error::InputRead)?;
-    if &header[..4] != b"STRP" {
-        return Err(Error::IdentityMismatch);
-    }
-    let word = |at| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
-    let (layers, experts, want, count) = (word(8), word(12), word(16), word(20));
-    if layers != binding.layer_count() || experts as usize != binding.routed_shape().experts || count > want {
-        return Err(Error::InvalidDimension);
-    }
-    Ok((layers, experts, want, count))
-}
-fn read_pair(file: &mut File, layers: u32, experts: u32) -> Result<(u16, u16)> {
-    let mut raw = [0u8; 4];
-    file.read_exact(&mut raw).map_err(|_| Error::InputRead)?;
-    let pair = (u16::from_le_bytes([raw[0], raw[1]]), u16::from_le_bytes([raw[2], raw[3]]));
-    if u32::from(pair.0) >= layers || u32::from(pair.1) >= experts {
-        return Err(Error::InvalidDimension);
-    }
-    Ok(pair)
-}
+mod ranked_experts;
+pub(crate) use ranked_experts::OriginalRankedExperts;
 
 #[derive(Clone, Copy)]
 pub(crate) struct OriginalCacheOptions {
@@ -112,7 +50,8 @@ impl Geometry {
     }
     /// The bytes of every routed expert of the model, each in a slot of its own layer's size.
     pub(crate) fn experts_bytes(&self) -> Result<usize> {
-        let layers = self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
+        let layers =
+            self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
         layers.checked_mul(self.shape.experts).ok_or(Error::Overflow)
     }
     /// The aligned slot bytes of one expert of each layer, in layer order.
@@ -131,6 +70,7 @@ impl Geometry {
 /// Per-arm override of `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED` for paired passes in one process (-1: none, 0: uniform
 /// slots, 1: each layer's own blob size).
 static SIZED_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+#[cfg(test)]
 pub(crate) fn set_sized_override(value: i8) {
     SIZED_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
@@ -348,8 +288,8 @@ mod per_layer_plan_tests {
         assert_eq!(plan.slots, q * 48);
         assert!(q < quota && q > 0);
         assert!(plan.bytes().unwrap() <= before / 4 * 3);
-        for layer in 0..48 {
-            assert!(plan.sizes[layer * q..(layer + 1) * q].iter().all(|&s| s == lb[layer]));
+        for (layer, &bytes) in lb.iter().enumerate() {
+            assert!(plan.sizes[layer * q..(layer + 1) * q].iter().all(|&s| s == bytes));
         }
         assert!(!plan.shrink_to(0).unwrap());
     }

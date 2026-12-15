@@ -1,5 +1,6 @@
 [package]
 name = "leleka-deploy"
+publish = false
 version = "0.1.0"
 description = "One-command deployment of the Leleka runtime: preflight, model assets, install, supervision and readiness (no Python)"
 edition.workspace = true
@@ -33,7 +34,7 @@ leleka-model-format = { path = "../model-format" }
 tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "time", "sync", "net", "signal", "fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.5", features = ["fs", "process", "stdio"] }
+rustix = { version = "=1.1.6", features = ["fs", "process", "stdio"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }

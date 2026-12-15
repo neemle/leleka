@@ -5,7 +5,7 @@ use crate::qwen_forward::gdn::shape_of;
 
 use super::{
     ActiveLease, DeviceBuffer, Error, GdnPrior, GdnStateFiniteGuard, PoolRow, Rc, ReplaySeal, Result, Stage,
-    VerifiedRow, VerifiedRowBuffers, Weak, Workspace, chain, compute_row, counts, download, driver_error, GdnShape,
+    VerifiedRow, VerifiedRowBuffers, Weak, Workspace, chain, compute_row, counts, download, driver_error,
 };
 
 impl<'ctx> Workspace<'ctx> {

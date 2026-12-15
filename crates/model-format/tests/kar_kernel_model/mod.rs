@@ -149,7 +149,7 @@ fn fixture(rng: &mut Rng, name: &str, dims: &[u64], nesting: Nesting) -> Fixture
 fn oracle_geometry_is_valid(group: usize, planes: &[&[u32]], book: &[u16]) -> bool {
     !(group == 0
         || group > 1024
-        || group % 32 != 0
+        || !group.is_multiple_of(32)
         || !(1..=16).contains(&planes.len())
         || book.len() != 1usize << planes.len())
 }

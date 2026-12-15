@@ -92,13 +92,16 @@ fn experimental_gpu_fwht256_matches_cpu() {
     }
     ctx.close().unwrap();
 }
+/// The cells appended to the pools: each cell's position with its key and value rows.
+type AppendedCells = Vec<(i32, Vec<f32>, Vec<f32>)>;
+
 /// Appends 13 cells through `q4_append_step`; returns the device pools and the cells for the CPU model.
 fn append_cells<'c>(
     ctx: &'c Context<'c>,
     gpu: &Experimental<'c>,
     p: &Paged,
     table_b: &DeviceBuffer<'_>,
-) -> (DeviceBuffer<'c>, DeviceBuffer<'c>, Vec<(i32, Vec<f32>, Vec<f32>)>) {
+) -> (DeviceBuffer<'c>, DeviceBuffer<'c>, AppendedCells) {
     let mut rng = Rng(0x57a7_0002);
     let n = 2 * 256;
     let mut cells = Vec::new();

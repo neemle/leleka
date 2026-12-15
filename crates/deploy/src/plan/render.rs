@@ -7,13 +7,7 @@ pub fn render_plan(ctx: &Context, steps: &[Step]) -> String {
     let mut out = String::new();
     out.push_str("plan:\n");
     for (index, step) in steps.iter().enumerate() {
-        out.push_str(&format!(
-            "  {:>2}. [{:7}] {} - {}\n",
-            index + 1,
-            step.state.tag(),
-            step.title,
-            step.state.why()
-        ));
+        out.push_str(&format!("  {:>2}. [{:7}] {} - {}\n", index + 1, step.state.tag(), step.title, step.state.why()));
         if matches!(step.state, StepState::Todo(_) | StepState::Blocked(_)) {
             for command in &step.commands {
                 out.push_str(&format!("                   $ {command}\n"));
@@ -49,10 +43,7 @@ fn engine_command_text(ctx: &Context, config: &RunConfig) -> String {
     if !env.is_empty() {
         out.push_str(&format!(
             "  engine environment: {}\n",
-            env.iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join(" ")
+            env.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
         ));
     }
     out

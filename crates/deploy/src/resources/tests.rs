@@ -19,11 +19,7 @@ fn gpu(total: u64, free: u64) -> Gpu {
 fn host(cores: u32, ram_gib: u64, avail_gib: u64) -> Facts {
     Facts {
         cpu_cores: cores,
-        memory: Memory {
-            total: ram_gib * GIB,
-            available: avail_gib * GIB,
-            swap_total: 0,
-        },
+        memory: Memory { total: ram_gib * GIB, available: avail_gib * GIB, swap_total: 0 },
         ..Facts::default()
     }
 }

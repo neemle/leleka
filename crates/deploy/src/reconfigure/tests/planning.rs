@@ -10,19 +10,8 @@ fn a_budget_change_is_planned_against_the_host_and_keeps_everything_else() {
     let planned = plan_on_big_host(&config, Some(24), None).unwrap();
     assert!(!planned.unchanged);
     assert_eq!(planned.config.profile.gpu_budget_bytes, 24 * GIB);
-    assert_eq!(
-        planned
-            .config
-            .base_profile
-            .as_ref()
-            .unwrap()
-            .gpu_budget_bytes,
-        24 * GIB
-    );
-    assert_eq!(
-        planned.config.profile.context_tokens,
-        config.profile.context_tokens
-    );
+    assert_eq!(planned.config.base_profile.as_ref().unwrap().gpu_budget_bytes, 24 * GIB);
+    assert_eq!(planned.config.profile.context_tokens, config.profile.context_tokens);
     assert_eq!(planned.config.preset, Preset::Dedicated);
     check_the_budget_reaches_the_engine_args(&planned.config);
     check_same_budget_is_a_noop(&planned.config);
@@ -30,10 +19,7 @@ fn a_budget_change_is_planned_against_the_host_and_keeps_everything_else() {
 
 fn check_the_budget_reaches_the_engine_args(planned: &RunConfig) {
     let args = planned.engine_args(crate::config::KarArg::Fd).join(" ");
-    assert!(
-        args.contains(&format!("--gpu-budget {}", 24 * GIB)),
-        "{args}"
-    );
+    assert!(args.contains(&format!("--gpu-budget {}", 24 * GIB)), "{args}");
 }
 
 /// The same budget again is a no-op, not a five-minute restart
@@ -50,16 +36,9 @@ fn the_workstation_preset_applies_and_dedicated_undoes_it() {
     let to_workstation = plan_on_big_host(&config, None, Some(Preset::Workstation)).unwrap();
     let ws = &to_workstation.config;
     assert_eq!(ws.preset, Preset::Workstation);
-    assert_eq!(
-        ws.profile.gpu_budget_bytes,
-        29 * GIB,
-        "32100 MiB free minus the 2 GiB left to the desktop"
-    );
+    assert_eq!(ws.profile.gpu_budget_bytes, 29 * GIB, "32100 MiB free minus the 2 GiB left to the desktop");
     assert_eq!(ws.profile.memory.soft_floor_mib, Some(16384));
-    assert_eq!(
-        ws.engine_env.get(CPU_WORKERS_ENV).map(String::as_str),
-        Some("15")
-    );
+    assert_eq!(ws.engine_env.get(CPU_WORKERS_ENV).map(String::as_str), Some("15"));
     // back: the unmodified profile is restored from the recorded base
     let back = plan_on_big_host(ws, None, Some(Preset::Dedicated)).unwrap();
     assert_eq!(back.config.profile, config.profile);
@@ -94,25 +73,13 @@ fn the_resident_archive_is_not_charged_twice_to_the_host() {
     // dedicated preset
     let config = server_config();
     assert!(
-        plan(
-            &config,
-            &request(Some(20), None, json!({})),
-            &host(32, 121, 66, vec![gpu(32607, 32100)]),
-            true
-        )
-        .is_ok()
+        plan(&config, &request(Some(20), None, json!({})), &host(32, 121, 66, vec![gpu(32607, 32100)]), true).is_ok()
     );
     // a profile that reads the archive from a file keeps charging it to the planner as before
     let mut file = server_config();
     file.profile.kar_source = KarSource::File;
     file.base_profile = Some(file.profile.clone());
     assert!(
-        plan(
-            &file,
-            &request(Some(20), None, json!({})),
-            &host(32, 121, 40, vec![gpu(32607, 32100)]),
-            false
-        )
-        .is_ok()
+        plan(&file, &request(Some(20), None, json!({})), &host(32, 121, 40, vec![gpu(32607, 32100)]), false).is_ok()
     );
 }

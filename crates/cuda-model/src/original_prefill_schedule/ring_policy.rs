@@ -175,8 +175,8 @@ impl StreamSequence {
         let mut entries = Vec::new();
         let mut jobs = Vec::new();
         let mut seq_start = vec![0usize; src.n_layers + 1];
-        for l in lb..le {
-            seq_start[l] = entries.len();
+        for (l, start) in seq_start.iter_mut().enumerate().take(le).skip(lb) {
+            *start = entries.len();
             for e in 0..src.n_expert {
                 if src.is_resident(l, e) {
                     continue;
@@ -193,8 +193,8 @@ impl StreamSequence {
                 entries.push(StreamEntry { layer: l, expert: e, job });
             }
         }
-        for l in le..=src.n_layers {
-            seq_start[l] = entries.len();
+        for start in seq_start.iter_mut().skip(le) {
+            *start = entries.len();
         }
         Self { entries, seq_start, jobs }
     }

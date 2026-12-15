@@ -25,11 +25,7 @@ fn kept_entries(dir: &Path, filter: &Filter, source: &str) -> VecDeque<Entry> {
     // a time-less line takes the time of the line before it, so that it sorts next to its neighbours
     let mut last_ts: Option<u64> = None;
     for path in generations(dir, source) {
-        let limit = if filter.request.is_some() {
-            None
-        } else {
-            Some(TAIL_SCAN_BYTES)
-        };
+        let limit = if filter.request.is_some() { None } else { Some(TAIL_SCAN_BYTES) };
         let _ = for_each_line(&path, limit, |line| {
             let mut entry = parse_line(line, source);
             match entry.ts_ms {
@@ -65,10 +61,7 @@ pub(super) fn merge_fields(base: &mut Map<String, Value>, engine: &Map<String, V
 /// The API record of a request joined with the engine's own line of the same request (matched by id): one object.
 pub fn join_requests(entries: &[Entry]) -> Vec<Value> {
     let mut joined: Vec<(String, Map<String, Value>)> = Vec::new();
-    for entry in entries
-        .iter()
-        .filter(|e| e.comp == "api" && e.ev == "request")
-    {
+    for entry in entries.iter().filter(|e| e.comp == "api" && e.ev == "request") {
         if let Some(rid) = entry.fields.get("rid").and_then(Value::as_str) {
             let mut object = entry.fields.clone();
             if let Some(ts) = entry.ts_ms {
@@ -77,20 +70,14 @@ pub fn join_requests(entries: &[Entry]) -> Vec<Value> {
             joined.push((rid.to_owned(), object));
         }
     }
-    for entry in entries
-        .iter()
-        .filter(|e| e.comp == "engine" && e.ev == "request")
-    {
+    for entry in entries.iter().filter(|e| e.comp == "engine" && e.ev == "request") {
         if let Some(rid) = entry.fields.get("rid").and_then(Value::as_str)
             && let Some((_, object)) = joined.iter_mut().find(|(id, _)| id == rid)
         {
             merge_fields(object, &entry.fields);
         }
     }
-    joined
-        .into_iter()
-        .map(|(_, object)| Value::Object(object))
-        .collect()
+    joined.into_iter().map(|(_, object)| Value::Object(object)).collect()
 }
 
 /// The newest `last` joined request records of `dir` (oldest first). Reads the end of `requests.log` and `engine.log`
@@ -128,10 +115,7 @@ pub(super) fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
 }
 
 pub(super) fn number_list(records: &[Value], key: &str) -> Vec<f64> {
-    let mut values: Vec<f64> = records
-        .iter()
-        .filter_map(|r| r.get(key).and_then(Value::as_f64))
-        .collect();
+    let mut values: Vec<f64> = records.iter().filter_map(|r| r.get(key).and_then(Value::as_f64)).collect();
     values.sort_by(f64::total_cmp);
     values
 }
@@ -151,23 +135,10 @@ fn bump(map: &mut Map<String, Value>, key: &str) {
 }
 
 fn tally(records: &[Value]) -> Tally {
-    let mut tally = Tally {
-        outcomes: Map::new(),
-        errors: Map::new(),
-        restarts: 0,
-        prompt: 0,
-        cached: 0,
-    };
+    let mut tally = Tally { outcomes: Map::new(), errors: Map::new(), restarts: 0, prompt: 0, cached: 0 };
     for r in records {
-        bump(
-            &mut tally.outcomes,
-            r.get("fin").and_then(Value::as_str).unwrap_or("?"),
-        );
-        if let Some(class) = r
-            .get("err")
-            .and_then(Value::as_str)
-            .filter(|c| *c != "none")
-        {
+        bump(&mut tally.outcomes, r.get("fin").and_then(Value::as_str).unwrap_or("?"));
+        if let Some(class) = r.get("err").and_then(Value::as_str).filter(|c| *c != "none") {
             bump(&mut tally.errors, class);
         }
         tally.restarts += u64::from(r.get("restart").and_then(Value::as_bool).unwrap_or(false));
@@ -179,13 +150,7 @@ fn tally(records: &[Value]) -> Tally {
 
 /// Counts, percentiles and the error mix of a set of request records.
 pub fn summarize(records: &[Value]) -> Value {
-    let Tally {
-        outcomes,
-        errors,
-        restarts,
-        prompt,
-        cached,
-    } = tally(records);
+    let Tally { outcomes, errors, restarts, prompt, cached } = tally(records);
     let stat = |key: &str| {
         let values = number_list(records, key);
         json!({
@@ -215,19 +180,11 @@ pub fn recent_requests_line(dir: &Path, now: u64) -> Option<String> {
     let cutoff = now.saturating_sub(15 * 60 * 1000);
     let recent: Vec<Value> = records
         .iter()
-        .filter(|r| {
-            r.get("ts")
-                .and_then(Value::as_str)
-                .and_then(parse_utc_ms)
-                .is_some_and(|t| t >= cutoff)
-        })
+        .filter(|r| r.get("ts").and_then(Value::as_str).and_then(parse_utc_ms).is_some_and(|t| t >= cutoff))
         .cloned()
         .collect();
     if recent.is_empty() {
-        let last_ts = records
-            .last()
-            .and_then(|r| r.get("ts").and_then(Value::as_str))
-            .and_then(parse_utc_ms);
+        let last_ts = records.last().and_then(|r| r.get("ts").and_then(Value::as_str)).and_then(parse_utc_ms);
         return last_ts.map(|t| {
             format!(
                 "requests: none in the last 15 min (the last one {} ago)",
@@ -241,15 +198,8 @@ pub fn recent_requests_line(dir: &Path, now: u64) -> Option<String> {
 /// The line about the requests of the last quarter hour: how many failed, the latencies, the cache hits.
 fn describe_recent(recent: &[Value]) -> String {
     let s = summarize(recent);
-    let failed = recent
-        .iter()
-        .filter(|r| {
-            matches!(
-                r.get("fin").and_then(Value::as_str),
-                Some("error" | "rejected")
-            )
-        })
-        .count();
+    let failed =
+        recent.iter().filter(|r| matches!(r.get("fin").and_then(Value::as_str), Some("error" | "rejected"))).count();
     let p = |group: &str, which: &str| s[group][which].as_f64();
     format!(
         "requests: {} in the last 15 min ({} failed), time to first token p50 {} / p95 {} ms, decode p50 {} tok/s, \
@@ -259,9 +209,7 @@ fn describe_recent(recent: &[Value]) -> String {
         p("ttft_ms", "p50").map_or("?".into(), |v| format!("{v:.0}")),
         p("ttft_ms", "p95").map_or("?".into(), |v| format!("{v:.0}")),
         p("decode_tps", "p50").map_or("?".into(), |v| format!("{v:.1}")),
-        s["cache_hit_ratio"]
-            .as_f64()
-            .map_or("?".into(), |v| format!("{:.0}%", v * 100.0)),
+        s["cache_hit_ratio"].as_f64().map_or("?".into(), |v| format!("{:.0}%", v * 100.0)),
     )
 }
 

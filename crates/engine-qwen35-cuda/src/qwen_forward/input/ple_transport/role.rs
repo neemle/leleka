@@ -3,8 +3,8 @@
 //! Any CUDA failure latches the invocation as failed, so nothing it produced can be published.
 
 use super::{
-    Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role,
-    Transport, compose_inner, ple_budget, ple_download, ple_driver_error, ple_values,
+    Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role, Transport, compose_inner,
+    ple_budget, ple_download, ple_driver_error, ple_values,
 };
 use leleka_cuda_driver::PleClosedWeights;
 

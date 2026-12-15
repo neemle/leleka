@@ -6,12 +6,11 @@ use super::TAIL_ENTRIES;
 use super::{
     Arg, Arguments, BufferHandle, CHUNKS, CStr, Context, DeviceBuffer, DraftKvOutcome, DraftKvPolicy, DraftShape,
     EmbeddingKind, Error, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, Module, MtpInt8OwnerId,
-    MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalRingResources, OriginalDeviceResidual, OriginalGpuStream,
-    OriginalGraphResources, OriginalLayoutSetup, OriginalMtpEmbedding, OriginalMtpGrVariant,
-    OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PAGE_BYTES, PrefillRows,
-    ProjectionBuffers, RESERVE_BYTES, Rc, RecordRun, RefCell, Result, SCALAR_FLAGS, SCRATCH_FLOATS, ScalarCommand,
-    ScalarDraftKvSources, Scratch, abi, aligned, checked, combine, mapped_records, physical_layout, ring_state,
-    role_extents,
+    MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalRingResources, OriginalGpuStream, OriginalGraphResources,
+    OriginalLayoutSetup, OriginalMtpEmbedding, OriginalMtpGrVariant, OriginalMtpRetainedScalarWeights,
+    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PAGE_BYTES, PrefillRows, ProjectionBuffers, RESERVE_BYTES, Rc,
+    RecordRun, RefCell, Result, SCALAR_FLAGS, SCRATCH_FLOATS, ScalarCommand, ScalarDraftKvSources, Scratch, abi,
+    aligned, checked, combine, mapped_records, physical_layout, ring_state, role_extents,
 };
 #[allow(unsafe_code)]
 mod full_abi;

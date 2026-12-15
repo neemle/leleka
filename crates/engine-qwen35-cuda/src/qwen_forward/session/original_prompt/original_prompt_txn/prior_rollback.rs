@@ -170,18 +170,26 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         if first.is_none() {
             first = self.rebind_draft(draft, prior);
         }
-        if let Some(error) = first {
-            // a draft that only refused (nothing touched) while the target came back is not a lost owner: the request
-            // fails, the ring waits for the reset to the empty prompt, the executor stays usable (STRA-414)
-            if draft.settle_refusal(target_failed, draft_error.as_ref()) {
-                return Ok(());
-            }
-            draft.mark_failed();
-            self.session.note_mtp_failure(&error);
-            Err(error)
-        } else {
-            Ok(())
+        match first {
+            Some(error) => self.settle_draft_failure(draft, (target_failed, draft_error.as_ref()), error),
+            None => Ok(()),
         }
+    }
+    /// A draft that only refused (nothing touched) while the target came back is not a lost owner: the request fails,
+    /// the ring waits for the reset to the empty prompt, the executor stays usable (STRA-414). Any other failure marks
+    /// the draft failed and is reported.
+    fn settle_draft_failure(
+        self,
+        draft: &mut draft::OriginalDraftSession<'driver>,
+        (target_failed, draft_error): (bool, Option<&Error>),
+        error: Error,
+    ) -> Result<()> {
+        if draft.settle_refusal(target_failed, draft_error) {
+            return Ok(());
+        }
+        draft.mark_failed();
+        self.session.note_mtp_failure(&error);
+        Err(error)
     }
     pub(in crate::qwen_forward) fn stage_qsa(
         &self,

@@ -3,9 +3,9 @@
 //! checks.
 
 use super::{
-    Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
-    PrefixState, QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId,
-    TokenLayer, VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
+    Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position, PrefixState,
+    QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, TokenLayer,
+    VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
 };
 use leleka_cuda_driver::Dims;
 
@@ -46,7 +46,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let end = session.next_position.checked_add(tokens as u64).ok_or(Error::Overflow)?;
         let cells = binding.input_constants().bound_cells();
         let total = verification_total_charge(binding.dims(), tokens, end, cells)?;
-        if end >= u64::from(binding.input_constants().context_length()) {
+        if end >= u64::from(binding.input_constants().serving_context_cells()) {
             return Err(Error::InvalidPosition);
         }
         if total > host_remaining.min(HOST_LIMIT) {

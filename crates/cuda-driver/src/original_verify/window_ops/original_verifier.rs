@@ -19,14 +19,9 @@ impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
         if resources.rows() != t {
             return Err(Error::InvalidQwenShape);
         }
-        resolve_cluster_topk(&resources, &mut policy)?;
-        resolve_sm120_switches(&resources, &mut policy)?;
-        // an FFN switch from the environment rewrites the CPU leg a resident-only window leaves out: record it whole
-        policy.resident_only &= !(policy.ffn.wait_m_rows || policy.ffn.hits_in_combine);
+        resolve_window_policy(&resources, &mut policy)?;
         let ple = resources.verifier_journal().has_ple();
-        let roles = pcie_role_bytes(&resources, policy.pcie_mode)?;
-        self.set_pcie_mode(policy.pcie_mode, roles)?;
-        self.set_resident_only(policy.resident_only)?;
+        self.set_pcie_roles_and_residency(&resources, &policy)?;
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         resources.prepare(&policy)?;
         let journal = resources.verifier_journal();
@@ -41,6 +36,16 @@ impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
         });
         crate::original_gpu_schedule::set_side_streams_wanted(false);
         recorded
+    }
+    /// The PCIe role bytes and the resident-only flag of this recording, set on the verifier before capture.
+    fn set_pcie_roles_and_residency(
+        &mut self,
+        resources: &OriginalVerifyWindowResources<'ctx>,
+        policy: &WindowPolicy,
+    ) -> Result<()> {
+        let roles = pcie_role_bytes(resources, policy.pcie_mode)?;
+        self.set_pcie_mode(policy.pcie_mode, roles)?;
+        self.set_resident_only(policy.resident_only)
     }
     /// Record every T = 1..=max_t window graph and the real accepted-prefix commit
     /// graph, in Original's order, BEFORE the first `run`. `window(t)` supplies each
@@ -61,6 +66,16 @@ impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
         // graph itself is GDN layer replay + QSA tail restore + re-append (+ PLE history).
         self.record_commit(commit, |_, _, _| Ok(())).map_err(|e| graph_oom_at(e, 0))
     }
+}
+
+/// The policy of one recording: the caller's policy with the card's and the environment's switches resolved over it. An
+/// FFN switch from the environment rewrites the CPU leg that a resident-only window leaves out, so such a window is
+/// recorded whole.
+fn resolve_window_policy(resources: &OriginalVerifyWindowResources<'_>, policy: &mut WindowPolicy) -> Result<()> {
+    resolve_cluster_topk(resources, policy)?;
+    resolve_sm120_switches(resources, policy)?;
+    policy.resident_only &= !(policy.ffn.wait_m_rows || policy.ffn.hits_in_combine);
+    Ok(())
 }
 
 /// The cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref.
@@ -105,10 +120,7 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_>, policy:
 }
 
 /// The per-layer gate/up/down role bytes of the experts for the copy-kernel pcie mode 2, else none.
-fn pcie_role_bytes(
-    resources: &OriginalVerifyWindowResources<'_>,
-    pcie_mode: u8,
-) -> Result<Option<Vec<[usize; 3]>>> {
+fn pcie_role_bytes(resources: &OriginalVerifyWindowResources<'_>, pcie_mode: u8) -> Result<Option<Vec<[usize; 3]>>> {
     if pcie_mode != 2 {
         return Ok(None);
     }

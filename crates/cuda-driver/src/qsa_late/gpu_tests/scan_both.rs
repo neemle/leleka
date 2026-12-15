@@ -75,9 +75,12 @@ pub(super) fn bench_scores(rng: &mut Rng, max_blocks: usize, (p0, rows, style): 
             let u = (rng.next() % 1_000_003) as f32 / 1_000_003.0;
             scores[r * max_blocks + b] = match style {
                 0 => u * 1000.0,
-                1 => ((rng.next() % 16) as f32) * 0.5 * ((rng.next() % 3 != 0) as u32 as f32),
+                1 => ((rng.next() % 16) as f32) * 0.5 * (!rng.next().is_multiple_of(3) as u32 as f32),
                 2 => 0.0,
-                _ => (-(u.max(1e-6)).ln()) * 40.0 * ((rng.next() % 4 != 0) as u32 as f32) + ((b % 977) as f32) * 0.01,
+                _ => {
+                    (-(u.max(1e-6)).ln()) * 40.0 * (!rng.next().is_multiple_of(4) as u32 as f32)
+                        + ((b % 977) as f32) * 0.01
+                }
             };
         }
         if style != 2 && (p0 + r + 1) % 4 != 0 {

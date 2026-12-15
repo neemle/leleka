@@ -2,9 +2,9 @@
 //! requests, registering allocation classes with the memory inventory, and the speculative window arms.
 
 use super::{
-    Error, ExpertTierConfig, OriginalServeStack, PrefixMatch, PrefixSummary,
-    Result, SeedReport, ServeError, ServeOutcome, ServeRequest, TtftMarks, operator_note, original_serve_residency,
-    original_serve_seed, prefill_bytes, run_request,
+    Error, ExpertTierConfig, OriginalServeStack, PrefixMatch, PrefixSummary, Result, SeedReport, ServeError,
+    ServeOutcome, ServeRequest, TtftMarks, operator_note, original_serve_residency, original_serve_seed, prefill_bytes,
+    run_request,
 };
 use crate::memory_governor::InventoryClass;
 

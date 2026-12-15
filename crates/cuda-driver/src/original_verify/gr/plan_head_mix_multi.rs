@@ -13,8 +13,7 @@
 
 use super::plan_hc_read::hc_read_of_rows;
 use super::{
-    ArenaMap, Error, GrWindow, HC, HcAddrs, HeadAddrs, Launch, OriginalHcShape, Result, RowArgs, check_geometry,
-    refuse,
+    ArenaMap, Error, GrWindow, HC, HcAddrs, HeadAddrs, Launch, OriginalHcShape, Result, RowArgs, check_geometry, refuse,
 };
 
 /// The per-row addresses of head row `t`: no pending write (`bo_prev`, `inj_prev`), no inject output.

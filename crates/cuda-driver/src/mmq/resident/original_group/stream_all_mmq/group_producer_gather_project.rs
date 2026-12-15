@@ -2,9 +2,8 @@
 //! spans, gathers one expert into the group bank and enqueues its projection, refusing aliased buffers.
 
 use super::{
-    BOUNDS, Command, Context, D, Error, FORMATS, GU, H, HQ, IDENTITY, OriginalGpuStream,
-    OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember, Producer, ROW_IDS, Result,
-    TMP, WD, WG, X, XQ, ffi,
+    BOUNDS, Command, Context, D, Error, GU, H, HQ, IDENTITY, OriginalGpuStream, OriginalStreamAllGatheredGroup,
+    OriginalStreamAllGroupProducer, OriginalStreamAllMember, Producer, ROW_IDS, Result, TMP, WD, WG, X, XQ, ffi,
 };
 
 impl<'ctx> OriginalStreamAllGroupProducer<'ctx> for Producer<'_, '_, 'ctx> {
@@ -111,10 +110,7 @@ impl<'ctx> Producer<'_, '_, 'ctx> {
         Ok(())
     }
     fn check_formats(&self) -> Result<()> {
-        if self.formats[0] != self.formats[1]
-            || self.formats[0].is_down()
-            || !self.formats[2].is_down()
-        {
+        if self.formats[0] != self.formats[1] || self.formats[0].is_down() || !self.formats[2].is_down() {
             return Err(Error::UnsupportedProjection);
         }
         Ok(())

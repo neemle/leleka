@@ -8,7 +8,7 @@ use super::{
 
 impl OriginalPromptInput {
     pub(in crate::qwen_forward) fn from_tokenized(binding: &ModelBinding, tokens: &[u32]) -> Result<Rc<Self>> {
-        if tokens.is_empty() || tokens.len() >= binding.input_constants().context_length() as usize {
+        if tokens.is_empty() || tokens.len() >= binding.input_constants().serving_context_cells() as usize {
             return Err(Error::InvalidPosition);
         }
         let vocabulary = Dimension::new(248320)?;
@@ -100,11 +100,11 @@ impl<'driver> QwenSession<'driver> {
         binding: &ModelBinding,
         priors: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
     ) -> Result<()> {
-        for slot in 0..STATE_CAPACITY {
-            if self.qsa_layers[slot] {
+        for (slot, (&is_qsa, prior)) in self.qsa_layers.iter().zip(priors).enumerate() {
+            if is_qsa {
                 let layer = LayerId::new(slot as u64, self.binding.layer_dimension())?;
-                priors[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(binding, self, layer, 0)?;
-            } else if priors[slot].is_some() {
+                prior.as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(binding, self, layer, 0)?;
+            } else if prior.is_some() {
                 return Err(Error::IdentityMismatch);
             }
         }
@@ -140,9 +140,9 @@ impl<'driver> OriginalSessionCheckpoint<'driver> {
         }
         let origin = super::super::super::checkpoint::origin_at(session, 0);
         let mut qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
-        for slot in 0..STATE_CAPACITY {
-            if let Some(prior) = &self.qsa[slot] {
-                qsa[slot] = Some(prior.rebased_empty(origin.clone())?);
+        for (target, prior) in qsa.iter_mut().zip(&self.qsa) {
+            if let Some(prior) = prior {
+                *target = Some(prior.rebased_empty(origin.clone())?);
             }
         }
         Ok(Self { origin, predecessors: [-1, -1], ple: None, gdn: std::array::from_fn(|_| None), qsa })
@@ -167,9 +167,9 @@ impl<'driver> OriginalSessionCheckpoint<'driver> {
         }
         let origin = super::super::super::checkpoint::origin_at(session, position);
         let mut qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
-        for slot in 0..STATE_CAPACITY {
-            if let Some(prior) = &self.qsa[slot] {
-                qsa[slot] = Some(prior.restamped(origin.clone())?);
+        for (target, prior) in qsa.iter_mut().zip(&self.qsa) {
+            if let Some(prior) = prior {
+                *target = Some(prior.restamped(origin.clone())?);
             }
         }
         Ok(Self { origin, predecessors: self.predecessors, ple: self.ple.clone(), gdn: self.gdn.clone(), qsa })

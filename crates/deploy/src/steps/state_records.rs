@@ -12,17 +12,8 @@ pub fn say(message: &str) {
 
 pub fn file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    Some(FileStamp {
-        path: path.display().to_string(),
-        size: meta.len(),
-        mtime_ns: mtime,
-    })
+    let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    Some(FileStamp { path: path.display().to_string(), size: meta.len(), mtime_ns: mtime })
 }
 
 pub fn stamp_path(paths: &Paths, name: &str) -> PathBuf {
@@ -48,12 +39,9 @@ pub(super) fn write_stamp(stamp: &Path, what: &str, files: &[PathBuf]) -> Result
         leleka_version: env!("CARGO_PKG_VERSION").to_owned(),
         what: what.to_owned(),
         files,
-        verified_unix: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+        verified_unix: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
     };
-    write_private(stamp, &to_file_text(&doc))
-        .map_err(|e| format!("cannot write {}: {e}", stamp.display()))
+    write_private(stamp, &to_file_text(&doc)).map_err(|e| format!("cannot write {}: {e}", stamp.display()))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -74,19 +62,13 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 pub(super) fn mtp_complete(paths: &Paths) -> bool {
-    MTP_FILES.iter().all(|name| {
-        std::fs::metadata(paths.mtp_pack().join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
-    })
+    MTP_FILES
+        .iter()
+        .all(|name| std::fs::metadata(paths.mtp_pack().join(name)).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
 
-pub(super) fn binary_digest(
-    manifest: Option<&crate::manifest::Manifest>,
-    src: &Path,
-    name: &str,
-) -> Option<String> {
-    manifest
-        .and_then(|m| m.binaries.get(name).cloned())
-        .or_else(|| sha256_file(&src.join(name)).ok())
+pub(super) fn binary_digest(manifest: Option<&crate::manifest::Manifest>, src: &Path, name: &str) -> Option<String> {
+    manifest.and_then(|m| m.binaries.get(name).cloned()).or_else(|| sha256_file(&src.join(name)).ok())
 }
 
 pub fn binaries_state(ctx: &Context) -> (bool, bool) {
@@ -105,10 +87,7 @@ pub fn binaries_state(ctx: &Context) -> (bool, bool) {
         if !dst.is_file() {
             return false;
         }
-        match (
-            binary_digest(manifest, &ctx.bin_src, name),
-            sha256_file(&dst).ok(),
-        ) {
+        match (binary_digest(manifest, &ctx.bin_src, name), sha256_file(&dst).ok()) {
             (Some(a), Some(b)) => a == b,
             _ => src == dst,
         }
@@ -122,14 +101,8 @@ pub fn render_configs(ctx: &Context) -> Vec<(PathBuf, String)> {
     };
     vec![
         (ctx.paths.run_config(), to_file_text(config)),
-        (
-            ctx.paths.daemon_config(),
-            to_file_text(&config.daemon_json()),
-        ),
-        (
-            ctx.paths.strata_config(),
-            to_file_text(&config.strata_json()),
-        ),
+        (ctx.paths.daemon_config(), to_file_text(&config.daemon_json())),
+        (ctx.paths.strata_config(), to_file_text(&config.strata_json())),
         (ctx.paths.profile_file(), to_file_text(&config.profile)),
     ]
 }
@@ -163,17 +136,15 @@ pub fn cublas_lib_dirs(ctx: &Context) -> Vec<PathBuf> {
 }
 
 pub fn desired_ld_library_path(ctx: &Context) -> String {
-    cublas_lib_dirs(ctx)
-        .iter()
-        .map(|d| d.display().to_string())
-        .collect::<Vec<_>>()
-        .join(if cfg!(windows) { ";" } else { ":" })
+    cublas_lib_dirs(ctx).iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(if cfg!(windows) {
+        ";"
+    } else {
+        ":"
+    })
 }
 
 pub(super) fn secrets_ok(paths: &Paths) -> bool {
-    let env = std::fs::read_to_string(paths.env_file())
-        .map(|t| parse_env_file(&t))
-        .unwrap_or_default();
+    let env = std::fs::read_to_string(paths.env_file()).map(|t| parse_env_file(&t)).unwrap_or_default();
     let good = |key: &str| env.get(key).is_some_and(|v| valid_token(v));
     good(RUNTIME_TOKEN_ENV) && good(GATEWAY_TOKEN_ENV) && paths.api_key().is_file()
 }
@@ -191,8 +162,7 @@ pub async fn gather_fs(ctx: &Context) -> FsState {
         dirs_exist: directories_exist(paths),
         binaries_current,
         binaries_source_ok,
-        cublas_ready: ctx.facts.lib("libcublas.so.12").is_some()
-            && ctx.facts.lib("libcublasLt.so.12").is_some(),
+        cublas_ready: ctx.facts.lib("libcublas.so.12").is_some() && ctx.facts.lib("libcublasLt.so.12").is_some(),
         secrets_present: secrets_ok(paths),
         shards_stamp_ok: stamp_current(&stamp_path(paths, "model"), &model_files),
         kar_present: kar_size_ok && paths.kar_provenance().is_file(),
@@ -206,31 +176,19 @@ pub async fn gather_fs(ctx: &Context) -> FsState {
 }
 
 fn directories_exist(paths: &Paths) -> bool {
-    [
-        paths.dirs.state.clone(),
-        paths.logs(),
-        paths.stamps(),
-        paths.bin_dir(),
-        paths.dirs.assets.clone(),
-    ]
-    .iter()
-    .all(|d| d.is_dir())
+    [paths.dirs.state.clone(), paths.logs(), paths.stamps(), paths.bin_dir(), paths.dirs.assets.clone()]
+        .iter()
+        .all(|d| d.is_dir())
 }
 
 /// Every configuration file has the text that `up` would write, and the environment file the library path it would set.
 fn configs_are_current(ctx: &Context) -> bool {
     let configs = render_configs(ctx);
     !configs.is_empty()
-        && configs
-            .iter()
-            .all(|(path, text)| std::fs::read_to_string(path).is_ok_and(|t| &t == text))
-        && std::fs::read_to_string(ctx.paths.env_file())
-            .ok()
-            .map(|t| parse_env_file(&t))
-            .is_some_and(|env| {
-                env.get("LD_LIBRARY_PATH").map(String::as_str).unwrap_or("")
-                    == desired_ld_library_path(ctx)
-            })
+        && configs.iter().all(|(path, text)| std::fs::read_to_string(path).is_ok_and(|t| &t == text))
+        && std::fs::read_to_string(ctx.paths.env_file()).ok().map(|t| parse_env_file(&t)).is_some_and(|env| {
+            env.get("LD_LIBRARY_PATH").map(String::as_str).unwrap_or("") == desired_ld_library_path(ctx)
+        })
 }
 
 fn unit_is_current(ctx: &Context) -> bool {

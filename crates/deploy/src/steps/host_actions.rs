@@ -30,14 +30,7 @@ pub async fn fetch_status(paths: &Paths, api: &str) -> Option<serde_json::Value>
 /// `GET /v1/status` with an API key read elsewhere.
 pub async fn fetch_status_with_key(key: &str, api: &str) -> Option<serde_json::Value> {
     let address = crate::config::probe_address(api)?;
-    let response = http::get(
-        address,
-        "/v1/status",
-        Some(key.trim_end()),
-        Duration::from_secs(3),
-    )
-    .await
-    .ok()?;
+    let response = http::get(address, "/v1/status", Some(key.trim_end()), Duration::from_secs(3)).await.ok()?;
     if response.status != 200 {
         return None;
     }
@@ -46,12 +39,7 @@ pub async fn fetch_status_with_key(key: &str, api: &str) -> Option<serde_json::V
 
 pub fn unit_text(ctx: &Context, scope: UnitScopeTag) -> Result<(PathBuf, String), String> {
     let home = crate::env_settings::home();
-    let text = units::render(
-        scope.scope(),
-        &ctx.opts.dirs.prefix,
-        &ctx.opts.dirs.state,
-        Some(&ctx.service_user),
-    )?;
+    let text = units::render(scope.scope(), &ctx.opts.dirs.prefix, &ctx.opts.dirs.state, Some(&ctx.service_user))?;
     let path = units::unit_path(scope.scope(), home.as_deref(), ctx.paths.unit_name())?;
     Ok((path, text))
 }
@@ -61,12 +49,7 @@ pub fn unit_text(ctx: &Context, scope: UnitScopeTag) -> Result<(PathBuf, String)
 
 /// Run `program` with its output forwarded to stderr and appended to `log`. The environment is inherited (so
 /// `HF_TOKEN` reaches `model fetch`); the command line printed here never contains a secret.
-pub async fn run_tool(
-    label: &str,
-    program: &Path,
-    args: &[String],
-    log: &Path,
-) -> Result<(), String> {
+pub async fn run_tool(label: &str, program: &Path, args: &[String], log: &Path) -> Result<(), String> {
     say(&format!("$ {} {}", program.display(), args.join(" ")));
     let mut log_file = open_install_log(log).await?;
     let mut child = Command::new(program)
@@ -80,15 +63,8 @@ pub async fn run_tool(
     let stdout = child.stdout.take().expect("piped");
     let stderr = child.stderr.take().expect("piped");
     forward_both(stdout, stderr, &mut log_file).await;
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("{label}: wait failed: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{label} failed ({status}); see {}", log.display()))
-    }
+    let status = child.wait().await.map_err(|e| format!("{label}: wait failed: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("{label} failed ({status}); see {}", log.display())) }
 }
 
 async fn open_install_log(log: &Path) -> Result<tokio::fs::File, String> {
@@ -141,15 +117,9 @@ pub fn make_dirs(ctx: &Context) -> Result<(), String> {
         paths.engine_stamps(),
         paths.mtp_staging(),
     ];
-    let shared = [
-        paths.bin_dir(),
-        paths.dirs.assets.clone(),
-        paths.model_dir(),
-        paths.dirs.assets.join("data"),
-    ];
+    let shared = [paths.bin_dir(), paths.dirs.assets.clone(), paths.model_dir(), paths.dirs.assets.join("data")];
     for dir in private.iter().chain(shared.iter()) {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     #[cfg(unix)]
     {
@@ -192,10 +162,7 @@ fn install_binary(
     if let Some(expected) = manifest.and_then(|m| m.binaries.get(name))
         && *expected != digest
     {
-        return Err(format!(
-            "{} does not match MANIFEST.json (corrupt download?)",
-            src.display()
-        ));
+        return Err(format!("{} does not match MANIFEST.json (corrupt download?)", src.display()));
     }
     if dst.is_file() && sha256_file(&dst).ok().as_deref() == Some(digest.as_str()) {
         return Ok(false);
@@ -205,12 +172,7 @@ fn install_binary(
 }
 
 fn missing_binary(name: &str, src_dir: &Path, dst_dir: &Path) -> String {
-    format!(
-        "{} is missing (looked in {} and {})",
-        name,
-        src_dir.display(),
-        dst_dir.display()
-    )
+    format!("{} is missing (looked in {} and {})", name, src_dir.display(), dst_dir.display())
 }
 
 /// Copy `src` to a temporary name next to `dst`, make it executable and rename it over `dst`.
@@ -220,8 +182,7 @@ fn copy_into_place(name: &str, src: &Path, dst: &Path, dst_dir: &Path) -> Result
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| e.to_string())?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
     // rename over a running binary is safe (a new inode); a plain overwrite would fail with ETXTBSY.
     std::fs::rename(&tmp, dst).map_err(|e| format!("cannot install {name}: {e}"))

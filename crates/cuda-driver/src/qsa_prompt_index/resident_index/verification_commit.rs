@@ -3,7 +3,7 @@
 //! Child of qsa_resident_index. All graph aggregates retain this same Rc journal.
 use super::{
     Cell, Context, Coverage, DeviceBuffer, DeviceRef, Error, NativeBatchWorkspace, OriginalQsaIndexCheckpoint,
-    OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaResidentIndex, Rc, Result,
+    OriginalQsaMappedJournal, OriginalQsaResidentIndex, Rc, Result,
 };
 use crate::OriginalCapture;
 use crate::original_verify::abi::{Arg, Command};
@@ -65,8 +65,8 @@ pub struct OriginalVerifyQsaJournal<'ctx> {
 }
 
 mod original_verify_rope;
-use original_verify_rope::overlaps;
 use original_verify_rope::POSITION_ROW_BYTES;
+use original_verify_rope::overlaps;
 use original_verify_rope::whole;
 mod original_verify_qsa_journal;
 mod verify_qsa_journal_loan;

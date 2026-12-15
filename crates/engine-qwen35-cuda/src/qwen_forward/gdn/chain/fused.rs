@@ -3,11 +3,11 @@
 //! default `fused_gdn_conv_l2` + `fused_gdn_ab` + `fused_gdn_step_norm`; every stage output has a complete finite
 //! scan; nothing is published unless the whole drain was clean (the pending `y` operand becomes a `DeviceProduct`
 //! only then, exactly like `run_row_queue`).
-use crate::qwen_forward::gdn::shape_of;
 use super::{
     Chain, DeviceBuffer, DeviceOperand, DeviceProduct, Error, Product, Result, Role, allocate, download, driver_error,
     validate_values,
 };
+use crate::qwen_forward::gdn::shape_of;
 use leleka_cuda_driver::{GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage, GdnFusedT1};
 
 /// Every operand of one fused row. The host-validated QKV product is the unchanged scalar-chain product; Z stays on

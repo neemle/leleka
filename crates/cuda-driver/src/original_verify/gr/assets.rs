@@ -1,12 +1,14 @@
 //! Assets and per-device configuration of the GR (hyper-connection read/write) kernel family: variant choice from the
 //! environment, shared-memory attributes, tiled down geometry, row checks and the argument-word helpers.
 
+#[cfg(test)]
+use super::NativeHeadDispatch;
 use super::{
     ARGS_WORDS, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, ATTR_MAX_SHARED_PER_BLOCK,
     ATTR_MAX_SHARED_PER_BLOCK_OPTIN, ArenaMap, AssetSpec, E_DOWN1280, E_DOWN2560, E_STAGED, EPS, Error, GR_FUSED,
     GR_NORM, GR_POST, GrConfig, GrDeviceAttributes, GrVariant, HcAddrs, HcReadPlan, Launch, MAX_T, MULTI_WORDS,
-    NativeHeadDispatch, OriginalHcShape, OriginalVerifyGdnJournal, OriginalVerifyGeometry, PLE_BATCH, PleConfig,
-    Result, RowArgs, Rows, T_WORD, XN_WORD, proj,
+    OriginalHcShape, OriginalVerifyGdnJournal, OriginalVerifyGeometry, PLE_BATCH, PleConfig, Result, RowArgs, Rows,
+    T_WORD, XN_WORD, proj,
 };
 
 /// Every module this family may launch from (the lead preloads them BEFORE capture).
@@ -17,6 +19,7 @@ impl GrVariant {
     /// `env_variant()`: `STRATA_HC_SPLIT` unset / empty / other = staged, `0` plain, `1` split.
     /// `fused_gr_check` may still lower the choice for a card where the check disagrees; the
     /// runtime passes the variant that check settled on.
+    #[cfg(test)]
     pub(crate) fn from_env_value(value: Option<&str>) -> Self {
         match value.and_then(|v| v.bytes().next()) {
             None => GrVariant::Staged,
@@ -86,11 +89,7 @@ impl GrConfig {
     }
 
     pub(super) fn down_entry(&self) -> &'static str {
-        if self.variant == GrVariant::Staged {
-            E_STAGED
-        } else {
-            self.plain_down_entry()
-        }
+        if self.variant == GrVariant::Staged { E_STAGED } else { self.plain_down_entry() }
     }
 
     fn plain_down_entry(&self) -> &'static str {
@@ -129,6 +128,7 @@ pub(crate) fn tiled_down_geometry(shape: OriginalHcShape, tokens: usize) -> ([u3
     ([shape.down_blocks(), tokens.div_ceil(2) as u32, 1], 4 * tokens.min(2) as u32 * (shape.staged_tile() * 4))
 }
 impl PleConfig {
+    #[cfg(test)]
     pub(crate) fn mode17() -> Self {
         Self { native_value_bf16: true, native_postops: true, dispatch: NativeHeadDispatch::default() }
     }

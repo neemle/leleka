@@ -1,6 +1,7 @@
 //! Literal Original prompt projection boundary. Only actual GR rows construct products.
 //! Root supplies the admitted model-lifetime native owners; no decode factory switch here.
 #![allow(dead_code)]
+use super::qsa_index::{check_role_shapes, native_input, native_out};
 use super::{
     contract::{Error, LayerId, Result, Stage},
     dense_weight_cache::{DenseWeightCache, QsaResident},
@@ -17,7 +18,7 @@ use leleka_cuda_driver::{
     QsaNativeWeight, QsaWidths,
 };
 use std::rc::Rc;
-use super::qsa_index::{check_role_shapes, native_input, native_out};const ROLES: [QsaMatrixRole; 5] =
+const ROLES: [QsaMatrixRole; 5] =
     [QsaMatrixRole::K, QsaMatrixRole::V, QsaMatrixRole::Q, QsaMatrixRole::IndexK, QsaMatrixRole::IndexQ];
 /// The output widths of the five input projections: K, V, Q (with its gate), index K and index Q.
 fn widths(m: QsaWidths) -> [usize; 5] {

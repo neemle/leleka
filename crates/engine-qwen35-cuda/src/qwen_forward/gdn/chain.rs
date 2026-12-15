@@ -1,9 +1,10 @@
 //! Step-local actual CUDA products; canonical finite host readbacks stay intact.
-use crate::qwen_forward::gdn::shape_of;
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixLayout, MirrorAuthority,
-    ReadoutClaim, Result, TokenLayer, allocate, dispatch_projection, download, driver_error, validate_values, GdnShape,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixLayout, GdnShape,
+    MirrorAuthority, ReadoutClaim, Result, TokenLayer, allocate, dispatch_projection, download, driver_error,
+    validate_values,
 };
+use crate::qwen_forward::gdn::shape_of;
 use leleka_cuda_driver::GdnRowQueue;
 use std::{
     cell::{Cell, RefCell},
@@ -339,5 +340,5 @@ mod allocate_qk_slot;
 #[cfg(test)]
 use allocate_qk_slot::allocate_qk_slot;
 use allocate_qk_slot::normalize_retained_qk;
-mod chain;
 mod chain_drop;
+mod chain_phases;

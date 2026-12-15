@@ -19,11 +19,12 @@ impl RoutedShape {
     /// Bytes the file holds for the shared gate scalar row: BF16 (kind 30) or F32 (kind 0) of `n` values. The scalar is
     /// always delivered as BF16, so an F32 row must narrow exactly (`moe_route::narrow_exactly`).
     pub(crate) fn gate_scalar_file_bytes(&self, kind: u32, dimensions: &[u64], byte_length: u64) -> Option<usize> {
-        let bytes = self.n * match kind {
-            30 => 2,
-            0 => 4,
-            _ => return None,
-        };
+        let bytes = self.n
+            * match kind {
+                30 => 2,
+                0 => 4,
+                _ => return None,
+            };
         (dimensions == [self.n as u64] && byte_length == bytes as u64).then_some(bytes)
     }
     /// Entries of a per-(layer, expert) table, laid out `layer * experts + expert`.

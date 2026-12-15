@@ -6,9 +6,9 @@ use crate::qwen_forward::gdn::shape_of;
 use super::gates::{release_with_owned, upload_unless_resident};
 use super::{
     Bf16ProjectionShape, CandidatePair, Context, DenseFormat, DenseWeightCache, DeviceBuffer, DriverError, Error,
-    GdnInputLease, GdnMatrixKind, GdnMatrixLayout, GdnMatrixRole, GdnWeights, LeaseClaim, ModelBinding, ProjectionKind,
-    ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, allocate, binding_error, download, driver_error,
-    release, upload, validate_values, zeros, GdnShape,
+    GdnInputLease, GdnMatrixKind, GdnMatrixLayout, GdnMatrixRole, GdnShape, GdnWeights, LeaseClaim, ModelBinding,
+    ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, allocate, binding_error, download,
+    driver_error, release, upload, validate_values, zeros,
 };
 
 pub(super) fn project(

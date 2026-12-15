@@ -14,11 +14,11 @@ const CALLS: usize = 64;
 /// The authoritative K/V: synthetic INT8 codes and positive fp16 scales.
 fn synthetic_image(rng: &mut Rng) -> [Vec<u8>; 4] {
     let mut image = PAGE.map(|n| vec![0u8; n * N_BLOCKS]);
-    for run in 0..2 {
-        image[run].iter_mut().for_each(|b| *b = (rng.below(255) as i32 - 127) as i8 as u8);
+    for run in &mut image[..2] {
+        run.iter_mut().for_each(|b| *b = (rng.below(255) as i32 - 127) as i8 as u8);
     }
-    for run in 2..4 {
-        for s in image[run].chunks_exact_mut(2) {
+    for run in &mut image[2..4] {
+        for s in run.as_chunks_mut::<2>().0.iter_mut() {
             s.copy_from_slice(&f16_from_f32(0.002 + 0.03 * rng.unit()).to_le_bytes());
         }
     }
@@ -229,8 +229,8 @@ impl<'c> Stream<'c> {
         let mut transport = c.original_qsa_resident_transport().expect("transport");
         let stage = std::array::from_fn(|i| pools.stage[i].handle.unwrap());
         transport.copy_prefix(w, host, stage, N_BLOCKS).expect("stage copy");
-        for i in 0..4 {
-            assert!(pools.stage[i].copy_to_owned(image[i].len()).unwrap() == image[i], "staged run {i}");
+        for (i, (stage, run)) in pools.stage.iter().zip(image).enumerate() {
+            assert!(stage.copy_to_owned(run.len()).unwrap() == *run, "staged run {i}");
         }
         transport
     }
@@ -259,7 +259,7 @@ impl<'c> Stream<'c> {
     fn check_resident(&mut self, call: usize, named: &BTreeSet<usize>) {
         let bytes = self.pools.table.context.serving_geometry().page_table_bytes();
         let map = self.pools.table.copy_to_owned(bytes).unwrap();
-        let map: Vec<i32> = map.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
+        let map: Vec<i32> = map.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect();
         let slots = self.slots;
         let pools: Vec<Vec<u8>> =
             self.pools.resident.iter().zip(PAGE).map(|(b, len)| b.copy_to_owned(len * slots).unwrap()).collect();

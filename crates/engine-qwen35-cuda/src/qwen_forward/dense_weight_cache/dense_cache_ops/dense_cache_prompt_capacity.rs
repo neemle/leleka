@@ -106,17 +106,6 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         Ok(self.native_prompt_capacity)
     }
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn native_prompt_transient_device_bytes(
-        &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-    ) -> Result<usize> {
-        let capacity = self.native_prompt_capacity(binding, context)?;
-        let gr = leleka_cuda_driver::GrNativeBatch::prompt_device_bytes(capacity).map_err(driver_error)?;
-        let qsa = leleka_cuda_driver::QsaPromptIndexWorkspace::prompt_output_bytes(capacity).map_err(driver_error)?;
-        gr.checked_add(qsa).ok_or(Error::Overflow)
-    }
     /// An idle GDN next-state finite guard of this cache's Context, or a new one.
     pub(in crate::qwen_forward) fn take_gdn_guard(
         &self,

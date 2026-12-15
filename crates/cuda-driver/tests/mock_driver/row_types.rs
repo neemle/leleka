@@ -1,7 +1,6 @@
 //! Defines `Row`, `VectorFixture`.
 //! Row, SCENARIOS, SCENARIO_FAILURES, WRONG_POP, COPY_POISON, VECTOR_EXECUTION_FAILURES ....
 
-
 #[derive(Debug)]
 pub(super) struct Row {
     pub(super) stage: String,

@@ -52,8 +52,8 @@ pub(super) struct QueueProof<'a, 'c, 'q, 'x, 'r> {
     pub(super) report: &'r mut Report,
 }
 /// Runs one case: the original path first, then the queue, the refusals and (when asked) the fault passes.
-pub(super) fn case<'a>(
-    context: &'a Context<'_>,
+pub(super) fn case(
+    context: &Context<'_>,
     foreign: &Context<'_>,
     queue: &mut RoutedResidentQueue<'_>,
     spec: CaseSpec,
@@ -244,20 +244,17 @@ fn foreign_guard(
 ) -> Result<()> {
     let QueueProof { queue, report, .. } = proof;
     let foreign_weight = upload(foreign, &weights(gu))?;
-    let guard: Result<()> = (|| {
-        let [g, u, h, o] = &mut *buffers;
-        let weights = RoutedResidentWeights {
-            gate: &foreign_weight,
-            up: &matrices[1],
-            down: &matrices[2],
-            gu_formats: [gu; 2],
-            down_format: d,
-        };
-        let result = queue.compose(weights, columns, RoutedResidentOutputs { gate: g, up: u, hidden: h, down: o });
-        report.guards += 1;
-        report.errors += usize::from(!matches!(&result, Err(Error::ContextMismatch)));
-        drop(result);
-        Ok(())
-    })();
-    combine(guard, foreign_weight.release())
+    let [g, u, h, o] = &mut *buffers;
+    let weights = RoutedResidentWeights {
+        gate: &foreign_weight,
+        up: &matrices[1],
+        down: &matrices[2],
+        gu_formats: [gu; 2],
+        down_format: d,
+    };
+    let result = queue.compose(weights, columns, RoutedResidentOutputs { gate: g, up: u, hidden: h, down: o });
+    report.guards += 1;
+    report.errors += usize::from(!matches!(&result, Err(Error::ContextMismatch)));
+    drop(result);
+    foreign_weight.release()
 }

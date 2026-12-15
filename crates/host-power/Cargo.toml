@@ -1,5 +1,6 @@
 [package]
 name = "leleka-host-power"
+publish = false
 version = "0.1.0"
 description = "Operating-system adapters of the engine's power-request port: Windows power requests, nothing elsewhere"
 edition.workspace = true

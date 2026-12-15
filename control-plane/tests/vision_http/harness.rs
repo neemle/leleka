@@ -9,7 +9,6 @@ use leleka_control_plane::worker::{
 };
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,15 +37,9 @@ pub(super) fn data_url(tag: u8) -> String {
 }
 
 pub(super) fn fake_encoder(dir: &Path, mode: &str) -> VisionConfig {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let wrapper = dir.join("strata-vision.sh");
-    fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec '{}' {mode} '{}' \"$@\"\n", fixtures.join("fake_vision.sh").display(), dir.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-    serde_json::from_value(json!({"exe": wrapper, "mmproj": "/m/mmproj.gguf", "model": "/m/model.gguf"})).unwrap()
+    let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_vision.sh");
+    let config = json!({"exe": exe, "mmproj": dir.join("mmproj.gguf"), "model": dir.join(format!("{mode}.gguf"))});
+    serde_json::from_value(config).unwrap()
 }
 
 pub(super) struct Harness {

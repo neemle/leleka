@@ -3,9 +3,7 @@
 //! configuration is never written without it.
 
 use super::{Context, ExpertProfileState, Step, StepState, step};
-use crate::expert_profile::{
-    PINNED_BYTES, PINNED_SHA256, SOURCES, embedded_for, expected_digest, short_digest,
-};
+use crate::expert_profile::{PINNED_BYTES, PINNED_SHA256, SOURCES, embedded_for, expected_digest, short_digest};
 use std::path::Path;
 
 const ID: &str = "expert-profile";
@@ -25,12 +23,7 @@ pub(super) fn expert_profile_step(ctx: &Context) -> Step {
     let expected = expected_digest(profile);
     let embedded = embedded_for(expected);
     let state = tier_state(ctx, &dest, expected, embedded);
-    step(
-        ID,
-        TITLE,
-        state,
-        vec![install_command(&dest, expected, embedded.is_some())],
-    )
+    step(ID, TITLE, state, vec![install_command(&dest, expected, embedded.is_some())])
 }
 
 fn tier_state(ctx: &Context, dest: &Path, expected: &str, embedded: Option<&[u8]>) -> StepState {
@@ -39,9 +32,7 @@ fn tier_state(ctx: &Context, dest: &Path, expected: &str, embedded: Option<&[u8]
         Some(ExpertProfileState::OptedOut) => StepState::Skip(
             "--no-expert-tier: the VRAM expert tier is OFF (explicit opt-out; decode is much slower)".into(),
         ),
-        Some(ExpertProfileState::Valid) => {
-            StepState::Done(format!("{} has sha256 {shown}, tier ON", dest.display()))
-        }
+        Some(ExpertProfileState::Valid) => StepState::Done(format!("{} has sha256 {shown}, tier ON", dest.display())),
         Some(other) => {
             let wrong = *other == ExpertProfileState::WrongDigest;
             missing_table_state(ctx, dest, (expected, &shown), embedded, wrong)
@@ -61,15 +52,8 @@ fn missing_table_state(
     let opts = &ctx.opts;
     let (expected, shown) = digests;
     if let Some(file) = &opts.expert_profile_file {
-        let aside = if wrong {
-            "; the file in the way is moved aside, not deleted"
-        } else {
-            ""
-        };
-        StepState::Todo(format!(
-            "install {} (sha256 checked){aside}",
-            file.display()
-        ))
+        let aside = if wrong { "; the file in the way is moved aside, not deleted" } else { "" };
+        StepState::Todo(format!("install {} (sha256 checked){aside}", file.display()))
     } else if wrong {
         wrong_digest_state(dest, shown)
     } else if let Some(bytes) = embedded {
@@ -95,9 +79,7 @@ fn wrong_digest_state(dest: &Path, shown: &str) -> StepState {
 fn download_state(ctx: &Context, dest: &Path, expected: &str, shown: &str) -> StepState {
     let path = dest.display();
     if !ctx.opts.fetch {
-        StepState::Blocked(format!(
-            "{path} is missing and --no-fetch was given; {FLAG_HINT}"
-        ))
+        StepState::Blocked(format!("{path} is missing and --no-fetch was given; {FLAG_HINT}"))
     } else if expected != PINNED_SHA256 {
         StepState::Blocked(format!(
             "{path} is missing and this profile pins another digest ({shown}), which has no download source; \
@@ -116,17 +98,8 @@ fn download_state(ctx: &Context, dest: &Path, expected: &str, shown: &str) -> St
 
 fn install_command(dest: &Path, expected: &str, embedded: bool) -> String {
     if embedded {
-        format!(
-            "write {0}.part from the embedded table, check sha256 {1}, rename to {0}",
-            dest.display(),
-            expected
-        )
+        format!("write {0}.part from the embedded table, check sha256 {1}, rename to {0}", dest.display(), expected)
     } else {
-        format!(
-            "curl -fsSL --proto =https -o {}.part {}  (sha256 {})",
-            dest.display(),
-            SOURCES[0],
-            expected
-        )
+        format!("curl -fsSL --proto =https -o {}.part {}  (sha256 {})", dest.display(), SOURCES[0], expected)
     }
 }

@@ -1,5 +1,6 @@
 [package]
 name = "leleka-memory"
+publish = false
 version = "0.1.0"
 description = "Host and device memory inventory, budget governor, pressure monitor and residency guard for the Leleka runtime (model-free, no CUDA)"
 edition.workspace = true

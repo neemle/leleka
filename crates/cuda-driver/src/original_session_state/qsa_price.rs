@@ -263,7 +263,7 @@ pub(super) fn qsa_carve(
     if carver.c.used > arena.bytes {
         return Err(Error::InvalidSize);
     }
-    qsa_layout(g, p, flags, (ordinal, arena), (price, carver.regions, cos, sin))
+    qsa_layout(g, p, flags, ordinal, (price, carver.regions, cos, sin))
 }
 
 fn host_kv_bytes(g: OriginalSessionGeometry, price: &QsaPrice, flags: KvFlags) -> Result<usize> {
@@ -293,12 +293,12 @@ fn qsa_layout(
     g: OriginalSessionGeometry,
     p: OriginalSessionKvPolicy,
     flags: KvFlags,
-    (ordinal, arena): (usize, OriginalSessionSpan),
+    ordinal: usize,
     (price, regions, cos, sin): CarvedRegions<'_>,
 ) -> Result<OriginalSessionQsaLayout> {
+    mul(g.heads, 4)?;
     Ok(OriginalSessionQsaLayout {
         ordinal,
-        arena,
         mode: price.mode,
         pages: price.pages,
         slots: price.slots,
@@ -306,14 +306,11 @@ fn qsa_layout(
         regions,
         cos,
         sin,
-        host_step_bytes: 20,
-        host_position_bytes: mul(g.heads, 4)?,
         host_kv_bytes: host_kv_bytes(g, price, flags)?,
         kv_int8: flags.int8,
         kv_q4: flags.q4_mode,
         kv_hybrid: flags.hybrid,
         kv_rotate: flags.q4_mode || (flags.int8 && p.int8_rotate),
-        owns_rope: false,
     })
 }
 

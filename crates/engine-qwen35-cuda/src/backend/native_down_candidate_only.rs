@@ -19,7 +19,6 @@ use std::{
 // EXACT existing daemon pure renderer, Effort::None. No hand-built ChatML.
 use leleka_gateway_text::prompt as public_renderer;
 // Files, request framing and counters shared with the one-load pair (native_down_public_pair.rs).
-#[path = "native_down_pair_io.rs"]
 mod pair_io;
 use pair_io::*;
 // The retained completed Native arm and the checks of the MTP window witnesses.
@@ -49,14 +48,14 @@ fn cap_final_zero_draft_anchor_is_only_last_verified_prefix_before_final_public_
     let prefix = window(2, [10, 11, 12, 999], 3);
     let last = window(0, [13, 998, 997, 996], 1);
     let outputs = [10, 11, 12, 13, 14];
-    assert_eq!(checked_candidate_window_prefix(&[prefix.clone(), last.clone()], &outputs), (2, 2));
+    assert_eq!(checked_candidate_window_prefix(&[prefix, last], &outputs), (2, 2));
     let original = window(3, [10, 11, 12, 13], 4);
     assert_eq!(checked_candidate_window_prefix(&[original], &outputs), (3, 3));
     for bad in [
-        vec![last.clone(), prefix.clone()],
-        vec![prefix.clone(), last.clone(), last.clone()],
-        vec![prefix.clone(), window(0, [13, 14, 0, 0], 2)],
-        vec![prefix.clone(), window(0, [999, 0, 0, 0], 1)],
+        vec![last, prefix],
+        vec![prefix, last, last],
+        vec![prefix, window(0, [13, 14, 0, 0], 2)],
+        vec![prefix, window(0, [999, 0, 0, 0], 1)],
     ] {
         assert!(catch_unwind(AssertUnwindSafe(|| checked_candidate_window_prefix(&bad, &outputs))).is_err());
     }

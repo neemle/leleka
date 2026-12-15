@@ -31,8 +31,6 @@ pub(super) struct Job {
 
 /// The default memory priority of a thread on Windows.
 const NORMAL_PRIORITY: u8 = 5;
-/// The priority of the layers whose experts are not meant to stay cached.
-const LOW_PRIORITY: u8 = 1;
 
 struct Wake {
     generation: u32,
@@ -83,4 +81,4 @@ pub(super) use verify_enabled::layer_priority;
 #[cfg(test)]
 pub(super) use verify_enabled::scales_finite;
 use verify_enabled::verify_enabled;
-mod host_stage;
+mod page_locked_buffers;

@@ -29,7 +29,6 @@ struct Fake {
     probs: Vec<f32>,
     drafted: usize,
     bad_output: Option<(usize, i32)>,
-    cancel_after_verify: bool,
     /// the highest cell a window row or a draft touched (+1), and the chain lengths the controller asked for
     max_end: i64,
     plans: Vec<(usize, f32)>,
@@ -47,15 +46,15 @@ impl Fake {
     }
     fn trip(&mut self, op: &'static str) -> Result<()> {
         self.log.push(op.to_string());
-        if let Some((name, e)) = self.fail {
-            if name == op {
-                if self.fail_n > 1 {
-                    self.fail_n -= 1;
-                } else {
-                    self.fail = None;
-                }
-                return Err(e);
+        if let Some((name, e)) = self.fail
+            && name == op
+        {
+            if self.fail_n > 1 {
+                self.fail_n -= 1;
+            } else {
+                self.fail = None;
             }
+            return Err(e);
         }
         Ok(())
     }
@@ -141,10 +140,10 @@ impl OriginalSpecEngine for Fake {
         self.open = true;
         self.max_end = self.max_end.max(position + inputs.len() as i64);
         let mut outputs: Vec<i32> = inputs.iter().map(|&x| next(x)).collect();
-        if let Some((i, v)) = self.bad_output {
-            if i < outputs.len() {
-                outputs[i] = v;
-            }
+        if let Some((i, v)) = self.bad_output
+            && i < outputs.len()
+        {
+            outputs[i] = v;
         }
         Ok(Verif { inputs: inputs.to_vec(), outputs, position })
     }
@@ -190,7 +189,7 @@ impl Fake {
 }
 
 fn config(max_t: usize, mtp: usize, suffix: usize) -> SpecConfig {
-    SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap()
+    SpecConfig::new_trained(SpecWindow { max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap()
 }
 fn prompt(n: usize) -> Vec<i32> {
     let mut v = vec![11];
@@ -247,8 +246,7 @@ fn run_to_the_end(
     let EndRunSetup { max_t, mtp, suffix, adaptive } = setup;
     let p = prompt(prompt_len);
     let mut e = Fake::new(&p[..prompt_len - 1]);
-    let mut cfg =
-        SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 64, VOCAB, suffix, false).unwrap();
+    let mut cfg = SpecConfig::new_trained(SpecWindow { max_t, mtp_max_t: mtp }, 64, VOCAB, suffix, false).unwrap();
     cfg.max_context = max_context;
     if adaptive {
         cfg = cfg.with_adaptive(Some(AdaptiveConfig::new(max_t, max_t - 1)));

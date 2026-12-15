@@ -194,7 +194,8 @@ fn poisoned_packet(rng: &mut Rng, st: &Staged, level: u8) -> Vec<u8> {
 
 fn corrupted_field(base: [u32; 12], field: usize, delta: u32) -> [u32; 12] {
     let mut s = base;
-    s[field] = if delta % 2 == 0 && delta != 0 { s[field].wrapping_add(delta) } else { s[field].wrapping_sub(delta) };
+    s[field] =
+        if delta.is_multiple_of(2) && delta != 0 { s[field].wrapping_add(delta) } else { s[field].wrapping_sub(delta) };
     if delta == 0x8000_0000 {
         s[field] = base[field] ^ 0x8000_0000;
     }

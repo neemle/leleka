@@ -34,6 +34,16 @@ pub(in crate::qwen_forward) fn resident_cells(
         return Ok(requested);
     }
     let inputs = measure(binding, context, tier, u64::from(placement.safety_margin_mib))?;
+    if whole_kv_on_the_card(binding, &inputs, requested)? {
+        return Ok(0);
+    }
+    Ok(requested)
+}
+
+/// Notes the KV placement and answers whether the whole session stays on the card. When it does not, the context must
+/// still fit in the streamed window of `requested` cells per layer: otherwise it is refused here, before the KV session
+/// takes any memory.
+fn whole_kv_on_the_card(binding: &ModelBinding, inputs: &KvWindowInputs, requested: usize) -> Result<bool> {
     let whole = inputs.whole_kv_fits();
     full_residency::note(&format!(
         "kv placement: whole session {} MiB for {} tokens, the weights that cannot be staged and the working reserve \
@@ -45,15 +55,14 @@ pub(in crate::qwen_forward) fn resident_cells(
         if whole { "every page on the card" } else { "the streamed window and the pinned host image" }
     ));
     if whole {
-        return Ok(0);
+        return Ok(true);
     }
-    // the context must fit at least in the streamed window, refused here before the KV session takes any memory
     let window = window_kv_spec(binding, requested)?;
     if let Err(refusal) = inputs.check_context(&window, binding.serving().geometry.cells() as u64) {
         full_residency::note(&format!("expert placement refused: {refusal}"));
         return Err(Error::InputAllocation);
     }
-    Ok(requested)
+    Ok(false)
 }
 
 /// The streamed KV of `resident_cells` per layer over the serving geometry, per token of the context.

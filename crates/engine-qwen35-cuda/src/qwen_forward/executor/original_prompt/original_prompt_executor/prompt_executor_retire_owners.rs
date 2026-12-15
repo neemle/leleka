@@ -36,16 +36,16 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
 
     /// Closes the full MTP owner and the twelve resident QSA layers.
     fn retire_mtp_and_layers(&mut self, first: &mut Option<Error>) {
-        if let Some(owner) = self.mtp_full.take() {
-            if let Err(error) = owner.close() {
-                first.get_or_insert(error);
-            }
+        if let Some(owner) = self.mtp_full.take()
+            && let Err(error) = owner.close()
+        {
+            first.get_or_insert(error);
         }
         for slot in &mut self.layers {
-            if let Some(layer) = slot.take() {
-                if let Err(e) = layer.close() {
-                    first.get_or_insert(e);
-                }
+            if let Some(layer) = slot.take()
+                && let Err(e) = layer.close()
+            {
+                first.get_or_insert(e);
             }
         }
     }

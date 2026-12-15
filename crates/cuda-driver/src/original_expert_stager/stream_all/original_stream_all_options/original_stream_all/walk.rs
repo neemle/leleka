@@ -103,41 +103,6 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
         self.cursor += 1;
         self.give_back()
     }
-    /// Ascending global stream walk of one layer; `resident` finds the blob of an expert the stream does not carry.
-    pub(crate) fn walk_layer(
-        &mut self,
-        layer: u8,
-        experts: &[u32],
-        mut producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'ctx>) -> Result<()>,
-        mut resident: impl FnMut(&Self, u8, u32) -> Result<(BufferHandle, usize)>,
-    ) -> Result<()> {
-        let layer_end = self.layer_start[layer as usize + 1];
-        for &e in experts {
-            self.walk_expert(WalkedLayer { layer, end: layer_end }, e, &mut producer, &mut resident)?;
-        }
-        self.release_unused(self.experts as u32, layer_end)?;
-        self.next_layer += 1;
-        Ok(())
-    }
-    fn walk_expert(
-        &mut self,
-        walked: WalkedLayer,
-        e: u32,
-        producer: &mut impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'ctx>) -> Result<()>,
-        resident: &mut impl FnMut(&Self, u8, u32) -> Result<(BufferHandle, usize)>,
-    ) -> Result<()> {
-        let WalkedLayer { layer, end: layer_end } = walked;
-        self.release_unused(e, layer_end)?;
-        self.healthy()?;
-        if self.streams_next(e, layer_end) {
-            return self.consume_streamed(layer, |st, compute| {
-                producer(e, st.target, st.entry.bytes, compute)?;
-                st.record_used(compute)
-            });
-        }
-        let (h, n) = resident(self, layer, e)?;
-        producer(e, h, n, self.compute.as_mut().ok_or(Error::ContextPoisoned)?)
-    }
     /// Literal ascending global stream walk with default16/actual lastpartial.
     pub(crate) fn walk_grouped<P: OriginalStreamAllGroupProducer<'ctx>>(
         &mut self,

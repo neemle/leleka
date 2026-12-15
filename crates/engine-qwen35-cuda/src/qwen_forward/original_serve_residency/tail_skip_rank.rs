@@ -2,10 +2,11 @@
 //! defaults, validation, `LELEKA_ORIGINAL_SERVE_*` switches) and the route tail-skip rank of a decode phase.
 
 use super::{
-    AdaptTuning, AtomicU32, EnvSource, Error, ExpertTierConfig, GroupSplit, Ordering, OriginalExpertCache, PathBuf,
-    PcieMode, PcieSplitPolicy, Result, RoutedGroup, TAIL_SKIP_RANK, TAIL_UNRESOLVED, VERIFIER_ASSEMBLY_MIB,
-    split_group_pcie, strata_pcie_auto,
+    AdaptTuning, AtomicU32, EnvSource, Error, ExpertTierConfig, Ordering, OriginalExpertCache, PathBuf, PcieMode,
+    Result, TAIL_SKIP_RANK, TAIL_UNRESOLVED, VERIFIER_ASSEMBLY_MIB, strata_pcie_auto,
 };
+#[cfg(test)]
+use super::{GroupSplit, PcieSplitPolicy, RoutedGroup, split_group_pcie};
 use crate::model_binding::weight_binding::RoutedShape;
 use crate::settings::MemorySettings;
 use leleka_cuda_driver::{MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED};
@@ -23,24 +24,20 @@ pub(crate) fn tail_skip_rank(memory: &MemorySettings) -> u32 {
 }
 /// Set the rank of an A/B arm of the replay harness (`adaptive@0+tail7`; 0 or out of range = off); `None` goes back to
 /// the environment.
+#[cfg(test)]
 pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
     TAIL_SKIP_RANK
         .store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..MAX_SELECTED).contains(&r) { r } else { 0 }), Ordering::Relaxed);
 }
 /// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all
 /// experts.
-pub(crate) fn effective_tail_rank(
-    cache: &OriginalExpertCache<'_>,
-    memory: &MemorySettings,
-    shape: RoutedShape,
-) -> u32 {
+pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>, memory: &MemorySettings, shape: RoutedShape) -> u32 {
     let rank = tail_skip_rank(memory);
     if rank == 0 {
         return 0;
     }
-    let cached: usize = (0..shape.layers)
-        .map(|l| (0..shape.experts).filter(|&e| cache.resident_slot(l, e).is_some()).count())
-        .sum();
+    let cached: usize =
+        (0..shape.layers).map(|l| (0..shape.experts).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
     let percent = 100.0 * cached as f64 / shape.table_len() as f64;
     let limit = memory.route_tail_skip_max_cached;
     let effective = if percent >= limit { 0 } else { rank };
@@ -313,6 +310,7 @@ pub(in crate::qwen_forward) fn split_group(
 /// entries that route it is at least `tail_rank` (expert_source.cpp `STRATA_ROUTE_TAIL_SKIP`); its entries are kind
 /// -2: not
 /// in the plan, not staged, not computed. They are taken out of the miss count before the PCIe share is rounded.
+#[cfg(test)]
 pub(in crate::qwen_forward) fn split_group_tail(
     group: RoutedGroup<'_>,
     resident: impl Fn(u32) -> Option<usize>,

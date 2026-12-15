@@ -26,7 +26,7 @@ pub(super) fn full_finite(bytes: &[u8]) -> bool {
 }
 pub(super) fn raw(salt: usize) -> Vec<u8> {
     let mut bytes = vec![0; 6_963_200];
-    for (i, block) in bytes.chunks_exact_mut(34).enumerate() {
+    for (i, block) in bytes.as_chunks_mut::<34>().0.iter_mut().enumerate() {
         block[..2].copy_from_slice(&0x1400u16.to_le_bytes());
         for (j, value) in block[2..].iter_mut().enumerate() {
             *value = (((i * 7 + j * 13 + salt) % 63) as i8 - 31) as u8;
@@ -232,7 +232,7 @@ fn candidate_products(workspace: &MtpInputWorkspace<'_>) -> Result<Vec<Vec<u8>>>
         actual.push(read(workspace.buffer(index)?)?);
     }
     let h2 = read(workspace.buffer(5)?)?;
-    for chunk in h2.chunks_exact(10240) {
+    for chunk in h2.as_chunks::<10240>().0.iter() {
         actual.push(chunk.to_vec());
     }
     actual.push(read(workspace.buffer(6)?)?);

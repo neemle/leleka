@@ -1,5 +1,6 @@
 [package]
 name = "leleka-offline-tools"
+publish = false
 version = "0.1.0"
 description = "Rust ports of Strata's offline pack, vocabulary, profile and MTP tools (no Python)"
 edition.workspace = true

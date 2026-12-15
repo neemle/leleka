@@ -270,7 +270,7 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         let guard = context.enter()?;
         let read = context.driver.api.copy_to(parts, &mut bytes);
         combine(read, guard.finish())?;
-        Ok(bytes.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap_or([0; 4]))).collect())
+        Ok(bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
     }
     /// No spin kernel may outlive a failed probe: raise every flag and drain both streams.
     fn abort_group(&mut self) {

@@ -10,21 +10,9 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
     let log = ctx.paths.logs().join("install.log");
     let model_dir = ctx.paths.model_dir().display().to_string();
     if ctx.opts.fetch {
-        run_tool(
-            "model fetch",
-            &strata,
-            &model_args("fetch", &model_dir),
-            &log,
-        )
-        .await?;
+        run_tool("model fetch", &strata, &model_args("fetch", &model_dir), &log).await?;
     }
-    run_tool(
-        "model verify",
-        &strata,
-        &model_args("verify", &model_dir),
-        &log,
-    )
-    .await?;
+    run_tool("model verify", &strata, &model_args("verify", &model_dir), &log).await?;
     write_stamp(
         &stamp_path(&ctx.paths, "model"),
         "gguf shards verified by `model verify`",
@@ -34,13 +22,7 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
 
 /// `leleka-api model VERB MANIFEST --output DIR`.
 fn model_args(verb: &str, model_dir: &str) -> Vec<String> {
-    vec![
-        "model".into(),
-        verb.into(),
-        MANIFEST.into(),
-        "--output".into(),
-        model_dir.to_owned(),
-    ]
+    vec!["model".into(), verb.into(), MANIFEST.into(), "--output".into(), model_dir.to_owned()]
 }
 
 pub async fn ensure_kar(ctx: &Context) -> Result<(), String> {
@@ -89,9 +71,8 @@ async fn derive_archive(ctx: &Context) -> Result<(), String> {
 
 /// The archive exists with the pinned length and its provenance file next to it.
 fn check_archive_built(ctx: &Context) -> Result<(), String> {
-    let size = std::fs::metadata(ctx.paths.kar())
-        .map_err(|e| format!("the archive is missing after the build: {e}"))?
-        .len();
+    let size =
+        std::fs::metadata(ctx.paths.kar()).map_err(|e| format!("the archive is missing after the build: {e}"))?.len();
     if size != ARCHIVE_BYTES {
         return Err(format!(
             "{} has {size} bytes but the engine only admits the pinned {ARCHIVE_BYTES}-byte level-2 archive; the \
@@ -100,21 +81,14 @@ fn check_archive_built(ctx: &Context) -> Result<(), String> {
         ));
     }
     if !ctx.paths.kar_provenance().is_file() {
-        return Err(format!(
-            "{} is missing next to the archive",
-            ctx.paths.kar_provenance().display()
-        ));
+        return Err(format!("{} is missing next to the archive", ctx.paths.kar_provenance().display()));
     }
     Ok(())
 }
 
 fn make_archive_read_only(ctx: &Context) -> Result<(), String> {
     #[cfg(unix)]
-    if ctx
-        .config
-        .as_ref()
-        .is_some_and(|c| c.profile.kar_source == crate::profile::KarSource::File)
-    {
+    if ctx.config.as_ref().is_some_and(|c| c.profile.kar_source == crate::profile::KarSource::File) {
         use std::os::unix::fs::PermissionsExt;
         // `--kar-archive-file` admits only a regular, single-link file without write bits that this user owns.
         std::fs::set_permissions(ctx.paths.kar(), std::fs::Permissions::from_mode(0o400))
@@ -133,12 +107,8 @@ pub async fn import_mtp_pack(ctx: &Context) -> Result<(), String> {
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     unpack_pack(ctx, &source, &staging).await?;
     // The pack may sit in a sub-directory (data/mtp-rt/ inside the tarball).
-    let root = find_pack_root(&staging).ok_or_else(|| {
-        format!(
-            "none of the unpacked directories contains {}",
-            MTP_FILES.join(", ")
-        )
-    })?;
+    let root = find_pack_root(&staging)
+        .ok_or_else(|| format!("none of the unpacked directories contains {}", MTP_FILES.join(", ")))?;
     let _ = std::fs::remove_dir_all(&target);
     std::fs::rename(&root, &target).map_err(|e| format!("cannot move the pack into place: {e}"))?;
     let _ = std::fs::remove_dir_all(&staging);
@@ -150,11 +120,7 @@ pub async fn import_mtp_pack(ctx: &Context) -> Result<(), String> {
 
 /// Copy the pack directory, or unpack the tarball, into `staging`.
 async fn unpack_pack(ctx: &Context, source: &Path, staging: &Path) -> Result<(), String> {
-    let name = source
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_owned();
+    let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("").to_owned();
     if source.is_dir() {
         return copy_dir(source, staging);
     }
@@ -167,12 +133,7 @@ async fn unpack_pack(ctx: &Context, source: &Path, staging: &Path) -> Result<(),
     run_tool(
         "unpack the MTP pack",
         Path::new("tar"),
-        &[
-            flag.into(),
-            source.display().to_string(),
-            "-C".into(),
-            staging.display().to_string(),
-        ],
+        &[flag.into(), source.display().to_string(), "-C".into(), staging.display().to_string()],
         &ctx.paths.logs().join("install.log"),
     )
     .await
@@ -206,10 +167,7 @@ pub(super) fn find_pack_root(dir: &Path) -> Option<PathBuf> {
 }
 
 pub(super) fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
-    for entry in std::fs::read_dir(from)
-        .map_err(|e| format!("cannot read {}: {e}", from.display()))?
-        .flatten()
-    {
+    for entry in std::fs::read_dir(from).map_err(|e| format!("cannot read {}: {e}", from.display()))?.flatten() {
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
         if src.is_dir() {
             std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
@@ -232,21 +190,14 @@ pub async fn extract_tokenizer(ctx: &Context) -> Result<(), String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    run_tool(
-        "tokenizer extraction",
-        &ctx.paths.bin("leleka-api"),
-        &args,
-        &ctx.paths.logs().join("install.log"),
-    )
-    .await
+    run_tool("tokenizer extraction", &ctx.paths.bin("leleka-api"), &args, &ctx.paths.logs().join("install.log")).await
 }
 
 pub fn write_configs(ctx: &Context) -> Result<usize, String> {
     let mut written = 0;
     for (path, text) in render_configs(ctx) {
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-            write_private(&path, &text)
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            write_private(&path, &text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             written += 1;
         }
     }
@@ -262,7 +213,6 @@ pub fn lookup_user(name: &str) -> Option<(u32, u32)> {
     let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
     passwd.lines().find_map(|line| {
         let fields: Vec<&str> = line.split(':').collect();
-        (fields.first() == Some(&name))
-            .then(|| Some((fields.get(2)?.parse().ok()?, fields.get(3)?.parse().ok()?)))?
+        (fields.first() == Some(&name)).then(|| Some((fields.get(2)?.parse().ok()?, fields.get(3)?.parse().ok()?)))?
     })
 }

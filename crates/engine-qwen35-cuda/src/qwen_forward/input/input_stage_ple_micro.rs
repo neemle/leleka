@@ -4,9 +4,9 @@
 
 use super::{
     Context, DenseWeightCache, Dimension, Error, GrRole, InjectedResidual, InputReady, InputStage, LayerId,
-    ModelBinding, PleCandidate, PleMicroBatchReady, PleMicroInput, PlePending, PlePrior, PleReady,
-    PleResident, PleWeights, QwenStepTxn, Rc, Result, TokenLayer, binding_error, ple_budget, ple_cuda,
-    ple_driver_error, ple_transport, ple_values,
+    ModelBinding, PleCandidate, PleMicroBatchReady, PleMicroInput, PlePending, PlePrior, PleReady, PleResident,
+    PleWeights, QwenStepTxn, Rc, Result, TokenLayer, binding_error, ple_budget, ple_cuda, ple_driver_error,
+    ple_transport, ple_values,
 };
 
 impl InputStage {
@@ -205,7 +205,7 @@ fn resolve_ple_weights<'c>(
     }
     Ok((resident, weights))
 }
-pub(super) fn ple_cuda_cached(
+fn ple_cuda_cached(
     context: &Context<'_>,
     bound: BoundPleWeights<'_>,
     resident: ResidentPle<'_, '_>,

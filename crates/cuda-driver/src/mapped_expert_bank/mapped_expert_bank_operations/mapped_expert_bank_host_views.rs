@@ -87,9 +87,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
     }
     /// The bank has routed experts for this layer and expert.
     fn holds(&self, layer: u8, expert: u32) -> bool {
-        self.banks
-            .get(usize::from(layer) * 3)
-            .is_some_and(|bank| (expert as usize) < bank.member.experts())
+        self.banks.get(usize::from(layer) * 3).is_some_and(|bank| (expert as usize) < bank.member.experts())
     }
     /// The gate/up/down host ranges (address, length) of `expert` of `layer`: the members hold the model's experts as
     /// equal per-expert extents in id order (the same extents `cache_source` returns for that expert's spans).

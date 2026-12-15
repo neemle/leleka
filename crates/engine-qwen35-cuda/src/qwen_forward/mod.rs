@@ -83,9 +83,6 @@ pub(crate) mod token_memo;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_cache_startup;
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(crate) mod original_file_cache_source;
-
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) mod output_native;
 
@@ -115,12 +112,12 @@ pub(crate) mod original_serve_config;
 pub(crate) mod original_serve_host;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_ledger;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod original_serve_qwen4_plan_tests;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_request;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_residency;
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-mod original_serve_qwen4_plan_tests;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_residency_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

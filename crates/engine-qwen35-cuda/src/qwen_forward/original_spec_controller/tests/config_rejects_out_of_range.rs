@@ -97,7 +97,7 @@ fn perfect_drafter_accepts_whole_windows_and_emits_greedy_text() {
     assert!(c.finished());
     // first window is T=1 (nothing drafted yet); later windows verify 3 drafts + the input
     assert_eq!(e.committed.len(), 5 + 1 + 4 + 4 + 4, "windows commit input rows: 1 then 4 each");
-    assert_eq!(e.count("verify"), 1 + (12 - 1 + 3) / 4);
+    assert_eq!(e.count("verify"), 1 + (12usize - 1).div_ceil(4));
     assert_eq!(e.count("wait_commit"), 1);
     // each committed round took a target AND a draft checkpoint restore-free path
     assert_eq!(e.count("restore_target") + e.count("restore_draft"), 0);

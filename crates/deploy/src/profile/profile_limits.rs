@@ -16,9 +16,7 @@ impl Profile {
     /// `ple_only` memfd needs that much less.
     pub fn min_ram_available(&self) -> u64 {
         let saved = match (self.kar_source, self.memfd_extents) {
-            (KarSource::Memfd, MemfdExtents::PleOnly) => {
-                ARCHIVE_BYTES - SPARSE_MEMFD_BYTES_ESTIMATE
-            }
+            (KarSource::Memfd, MemfdExtents::PleOnly) => ARCHIVE_BYTES - SPARSE_MEMFD_BYTES_ESTIMATE,
             _ => 0,
         };
         self.min_ram_available_bytes.saturating_sub(saved)
@@ -45,11 +43,9 @@ impl Profile {
         }
         // Freed RAM must not be refilled "on purpose" by an `auto` cache.
         if self.memory.prefix_cache_cap_mib().is_none() && self.memory.prefix_cache_on() {
-            return Err(
-                "memfd_extents=ple_only needs an explicit memory.prefix_cache_mib (or 0): \
+            return Err("memfd_extents=ple_only needs an explicit memory.prefix_cache_mib (or 0): \
                         `auto` would size the cache from the RAM the sparse memfd frees"
-                    .into(),
-            );
+                .into());
         }
         Ok(())
     }
@@ -72,9 +68,7 @@ impl Profile {
         if let Some(capacity) = self.prefill_capacity
             && !PREFILL_CAPACITIES.contains(&capacity)
         {
-            return Err(format!(
-                "prefill_capacity must be one of {PREFILL_CAPACITIES:?}"
-            ));
+            return Err(format!("prefill_capacity must be one of {PREFILL_CAPACITIES:?}"));
         }
         if let Some(p) = self.spec_min_p
             && !(0.0..=1.0).contains(&p)
@@ -96,13 +90,9 @@ impl Profile {
             return Err("expert_profile_sha256 must be 64 hex digits".into());
         }
         if let Some(path) = &self.expert_profile
-            && (path.is_empty()
-                || path.starts_with('/')
-                || path.split('/').any(|part| part == ".." || part.is_empty()))
+            && (path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == ".." || part.is_empty()))
         {
-            return Err(
-                "expert_profile must be a relative path inside the assets directory".into(),
-            );
+            return Err("expert_profile must be a relative path inside the assets directory".into());
         }
         Ok(())
     }
@@ -115,9 +105,7 @@ impl Profile {
                 ));
             }
             if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
-                return Err(format!(
-                    "engine_env value of {key} is empty or not printable"
-                ));
+                return Err(format!("engine_env value of {key} is empty or not printable"));
             }
         }
         Ok(())
@@ -172,18 +160,10 @@ const ENGINE_ENV_PREFIXES: [&str; 9] = [
 /// 5090 profiles turn it on by default (owner decision 2026-11-13), so a profile
 /// must be able to carry them. The whole `LELEKA_ROUTE_` prefix stays closed on purpose: any other route switch
 /// would reach the engine only through the shell, as before.
-const ENGINE_ENV_EXACT_KEYS: [&str; 2] = [
-    "LELEKA_ROUTE_TAIL_SKIP",
-    "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED",
-];
+const ENGINE_ENV_EXACT_KEYS: [&str; 2] = ["LELEKA_ROUTE_TAIL_SKIP", "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED"];
 
 fn engine_env_key_ok(key: &str) -> bool {
-    let known = ENGINE_ENV_EXACT_KEYS.contains(&key)
-        || ENGINE_ENV_PREFIXES
-            .iter()
-            .any(|prefix| key.starts_with(prefix));
-    known
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    let known =
+        ENGINE_ENV_EXACT_KEYS.contains(&key) || ENGINE_ENV_PREFIXES.iter().any(|prefix| key.starts_with(prefix));
+    known && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }

@@ -1,6 +1,7 @@
 //! Planner of the layer-1 PLE (per-layer embedding) block, one launch list per window row, and the GR binding that
 //! validates and hands out the device addresses of the hyper-connection halves, the head and the PLE buffers.
 
+use super::hc_shape::PleScratch;
 use super::{
     A, ArenaMap, Bf16GemvExtents, Context, DeviceBuffer, Error, GrWindow, HC, HcAddrs, HcHalf, HcHalfBuffers,
     HcLayerBuffers, HcOutputBuffers, HeadAddrs, Launch, LaunchExtent, MmvqExtents, NativeWeight, OriginalHcShape,
@@ -8,7 +9,6 @@ use super::{
     Result, Rows, StridedRows, THREADS, admit, check_geometry, check_rows, handle, native_head_row_bytes,
     plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, q8_1_row_bytes, refuse, row_span, write_row,
 };
-use super::hc_shape::PleScratch;
 
 // ------------------------------------------------------------------------------------------------
 // ple_layer1

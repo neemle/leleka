@@ -180,9 +180,7 @@ impl<'ctx> OriginalGpuEvent<'ctx> {
             for s in self.waiters.iter().flatten() {
                 op = combine(op, a.stream_sync(s.validate()?));
             }
-            if op.is_err() {
-                return op;
-            }
+            op?;
             a.event_destroy(e)
         });
         if r.is_err() {

@@ -53,7 +53,7 @@ pub(super) fn native_position(
     configured: u32,
     value: usize,
 ) -> Result<Position, BackendError> {
-    let model_context = constants.context_length();
+    let model_context = constants.serving_context_cells();
     if configured == 0 || configured > model_context {
         return Err(invalid("native context configuration invalid"));
     }

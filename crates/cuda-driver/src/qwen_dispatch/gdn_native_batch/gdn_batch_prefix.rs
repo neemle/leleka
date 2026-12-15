@@ -7,6 +7,6 @@ use super::{
     STATE_WORDS, STATUS_BYTES, Step, ZV, combine, decode_statuses, ffi, linear, staging,
 };
 
-mod native_projection;
 mod gdn_batch_input_stages;
 mod gdn_batch_recurrence_stages;
+mod native_projection;

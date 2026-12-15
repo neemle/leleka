@@ -10,9 +10,8 @@ use super::{
     RefillOwners, RequestSampling, ResidencyState, Result, RopeConstants, ServeConversation, ServeEnv, ServeOutcome,
     ServeRequest, SpecError, StackConfig, StackPoint, TailMode, TierResources, TtftMarks, VerifyWeights, Why,
     assemble_decode, cluster_topk_requested, dbg_el, decode_pcie_mode, decode_resident_only, gpu_expert_pool,
-    narrow_window_policy,
-    operator_text, profile, resolve_assembled, retire_kept, return_owners, seed_ple_history, serve_over_host,
-    settle_deferred_refill, teardown_decode, vram_note,
+    narrow_window_policy, operator_text, profile, resolve_assembled, retire_kept, return_owners, seed_ple_history,
+    serve_over_host, settle_deferred_refill, teardown_decode, vram_note,
 };
 
 mod decode_steps;

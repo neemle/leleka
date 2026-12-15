@@ -23,11 +23,8 @@ fn format_of(c: &serde_json::Value) -> KvFormat {
 /// One grid case against the plan and the state bytes; returns the plan's mode index.
 fn check_case(s: &QsaShapes, c: &serde_json::Value) -> usize {
     let format = format_of(c);
-    let (max_cells, ring, resident) = (
-        c["max_cells"].as_i64().unwrap(),
-        c["ring"].as_i64().unwrap(),
-        c["resident"].as_i64().unwrap(),
-    );
+    let (max_cells, ring, resident) =
+        (c["max_cells"].as_i64().unwrap(), c["ring"].as_i64().unwrap(), c["resident"].as_i64().unwrap());
     let sw = PlanSwitches::default();
     let plan = kv_stream::kv_plan(s, max_cells, ring, resident, sw);
     let ctx = format!("{format:?} {max_cells} ring {ring} resident {resident}");

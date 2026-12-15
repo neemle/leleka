@@ -37,7 +37,7 @@ impl Context<'_> {
         members: &[ResidentExpertBankMember],
     ) -> Result<(usize, bool)> {
         if lease.bank_count() == 0
-            || lease.bank_count() % 3 != 0
+            || !lease.bank_count().is_multiple_of(3)
             || lease.bank_count() > BANKS
             || members.len() != lease.bank_count()
         {
@@ -89,10 +89,7 @@ impl Context<'_> {
         n: usize,
         (page, ranges): (usize, &[(usize, usize)]),
     ) -> Result<((usize, usize), usize)> {
-        if !member.belongs_to_lease(lease)
-            || member.role() != Self::bank_role(n)
-            || !Self::whole_experts(member)
-        {
+        if !member.belongs_to_lease(lease) || member.role() != Self::bank_role(n) || !Self::whole_experts(member) {
             return Err(Error::InvalidSize);
         }
         let start = member.bytes().as_ptr() as usize;

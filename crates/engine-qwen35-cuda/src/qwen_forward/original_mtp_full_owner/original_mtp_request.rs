@@ -69,7 +69,7 @@ pub(super) fn capture_of(
         shape: binding.serving().draft_shape(),
         n_expert: u64::from(binding.expert_count()),
         top_k: u64::from(binding.expert_used_count()),
-        max_cells: u64::from(binding.input_constants().context_length()),
+        max_cells: u64::from(binding.input_constants().serving_context_cells()),
         max_t: request.max_t as u64,
         window: request.window,
         vocabulary: vocabulary as u64,

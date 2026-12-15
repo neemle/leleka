@@ -7,6 +7,9 @@ use super::{
     PleResident, PleWeights, Result, binding_error, ple_download, ple_driver_error, ple_upload_f32, ple_upload_u16,
 };
 
+/// Two finite host copies read back from the device, in the order the step produces them.
+type HostPair = (Box<[f32]>, Box<[f32]>);
+
 pub(super) fn ple_cuda(
     context: &Context<'_>,
     (binding, weights): (&ModelBinding, &PleWeights),
@@ -33,7 +36,7 @@ fn project_key_value(
     (binding, weights): (&ModelBinding, &PleWeights),
     embedding: &[f32],
     resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
-) -> Result<(Box<[f32]>, Box<[f32]>)> {
+) -> Result<HostPair> {
     let emb = ple_upload_f32(context, embedding)?;
     let key = PleMatrixSelection { binding, weights, role: PleMatrixRole::Key };
     let key_values = ple_project(context, key, &emb, resident)?;
@@ -125,7 +128,7 @@ impl<'c> PleWork<'c> {
         dims: leleka_cuda_driver::Dims,
         uploads: &PleUploads<'_>,
         [norm_key, norm_query, norm_conv, conv_weights]: [&DeviceBuffer<'_>; 4],
-    ) -> Result<(Box<[f32]>, Box<[f32]>)> {
+    ) -> Result<HostPair> {
         let (hc, history) = (dims.hc_width(), dims.ple_history());
         self.run_gate(context, hc, uploads, (norm_key, norm_query))?;
         context.ple_grouped_norm_f32(&self.gated, norm_conv, &mut self.normalized).map_err(ple_driver_error)?;

@@ -2,9 +2,11 @@
 //! timing wrappers that trace each port call under the bring-up trace (`TracePort`, `tr_port`).
 //! A failed emit still finishes its round (drain and join) before the error is reported.
 
+#[cfg(test)]
+use super::FirstDraftSeed;
 use super::{
-    CommittedWindow, DraftCompletion, DraftLimits, FirstDraftSeed, OriginalServePort, OriginalSpecController,
-    OriginalSpecEngine, Result, RoundTally, ServeStop, SpecError, TracePort,
+    CommittedWindow, DraftCompletion, DraftLimits, OriginalServePort, OriginalSpecController, OriginalSpecEngine,
+    Result, RoundTally, ServeStop, SpecError, TracePort,
 };
 
 pub(super) fn serve_rounds<E: OriginalSpecEngine>(
@@ -140,6 +142,7 @@ impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
     fn drain_draft(&mut self) -> Result<()> {
         tr_port("drain_draft", || self.0.drain_draft())
     }
+    #[cfg(test)]
     fn draft_first(
         &mut self,
         first: FirstDraftSeed<'_, Self::Seed>,
@@ -148,6 +151,7 @@ impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
     ) -> Result<DraftCompletion> {
         tr_port("draft_first", || self.0.draft_first(first, limits, coupled))
     }
+    #[cfg(test)]
     fn drain_first(&mut self) -> Result<()> {
         tr_port("drain_first", || self.0.drain_first())
     }

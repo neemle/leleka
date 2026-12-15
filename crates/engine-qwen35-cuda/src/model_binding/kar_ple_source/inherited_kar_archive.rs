@@ -1,14 +1,14 @@
 //! The KAR PLE archive handed down by the parent process: a sealed memfd, a sparse extent map or an ordinary read-only
 //! file. Opening it checks the kind, length, links, owner and permission bits; readers are independent reopens of it.
 
-use super::{
-    ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST,
-    Path, PathBuf, SparseArchive,
-};
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 use super::private_copy;
 #[cfg(target_os = "windows")]
 use super::win_archive;
+use super::{
+    ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST,
+    Path, PathBuf, SparseArchive,
+};
 use leleka_model_format::weight_source::{BackingKind, FileWeightSource, Verification, WeightIdentity};
 
 #[cfg(test)]

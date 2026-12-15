@@ -5,13 +5,13 @@ use super::{
     ASSET, ASSET_SHA, Arg, Command, Context, DeviceBuffer, EPS, Error, Module, OriginalCapture, OriginalGdnShape,
     OriginalGraphResources, OriginalVerifyBank, OriginalVerifyGdnJournal, OriginalVerifyGdnStage,
     OriginalVerifyGeometry, OriginalVerifyGraphResources, OriginalVerifyResources, OriginalVerifyWindow, QSA_ASSET,
-    QSA_ASSET_SHA, Rc, Result, admit, chain, check_commands, combine, command, draft, finite_verdict,
-    handle, kernels, poison, profile, resources, sealed_asset, transport, zero,
+    QSA_ASSET_SHA, Rc, Result, admit, chain, check_commands, combine, command, draft, finite_verdict, handle, kernels,
+    poison, profile, resources, sealed_asset, transport, zero,
 };
 
 mod original_verify_window;
 mod verify_gdn_fused_step;
-mod verify_gdn_journal_ladder_logits_scan;
 mod verify_gdn_journal_commit;
+mod verify_gdn_journal_ladder_logits_scan;
 mod verify_gdn_journal_window_launches;
 pub(crate) use original_verify_window::verify_assets_sealed;

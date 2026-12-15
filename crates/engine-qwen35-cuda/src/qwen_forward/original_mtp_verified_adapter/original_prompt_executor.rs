@@ -6,8 +6,8 @@
 use super::{
     AcceptedWindow, CompletedOriginalMtpDraft, DraftLaunch, DraftTarget, Error, ModelBinding, MtpDraftOwners,
     NativeHeadSelection, OriginalCommittedMtpReceipt, OriginalLaunchedMtpDraft, OriginalMtpDraftReceipt,
-    OriginalPromptExecutor, OriginalVerifyWindow, QwenSession, RepeatRowWindow, Result, SamplerParams,
-    TargetStepOrigin, WindowOrigins, driver_error,
+    OriginalPromptExecutor, OriginalVerifyWindow, QwenSession, Result, SamplerParams, TargetStepOrigin, WindowOrigins,
+    driver_error,
 };
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
@@ -89,7 +89,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             actor.finish_draft_from_verifier(ring, prior, (policy, while_gpu_drafts)).map_err(driver_error)
         })?;
         draft.publish_mtp_completion(binding, session, origins, &completed)?;
-        Ok(OriginalMtpDraftReceipt { binding: binding.identity(), context: self.context, origin: committed, completed })
+        Ok(OriginalMtpDraftReceipt { completed })
     }
     /// Literal source order: verifier completion -> target commit -> full MTP
     /// draft. This neither commits target state nor accepts tokens; both are
@@ -119,32 +119,6 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let owners = MtpDraftOwners { binding, session, draft, policy };
         self.publish_draft_receipt(owners, (&receipt.before, receipt.committed), completed)
     }
-    /// generate.cpp `mtp.draft_first(o.spec, ss.R, x, p - 1, drafts, ...)`: the
-    /// first round after the prompt, from the single-row verifier window of the
-    /// final prompt seed (the Original repeat-row path), not `draft`'s catch-up.
-    /// Same order and receipts as `draft_committed_mtp`; `rows` is `T`.
-    pub(in crate::qwen_forward) fn draft_first_committed_mtp(
-        &mut self,
-        owners: MtpDraftOwners<'_, 'ctx>,
-        receipt: OriginalCommittedMtpReceipt<'ctx>,
-        rows: usize,
-        min_p: f32,
-    ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
-        let MtpDraftOwners { binding, session, draft, policy } = owners;
-        receipt.validate(binding, session, self.context)?;
-        if !min_p.is_finite() || receipt.accepted_row != 0 || receipt.window.rows() != 1 {
-            return Err(Error::InvalidDimension);
-        }
-        let actor = self.checked_mtp_actor(binding)?;
-        let origins = WindowOrigins { before: &receipt.before, after: &receipt.committed };
-        let completed = draft.with_mtp_transition_ring(binding, session, origins, |ring, prior| {
-            let target = DraftTarget { ring, prior, policy };
-            let window = RepeatRowWindow { window: receipt.window, selection: receipt.selection, rows };
-            actor.draft_first_from_verifier(target, window, min_p).map_err(driver_error)
-        })?;
-        let owners = MtpDraftOwners { binding, session, draft, policy };
-        self.publish_draft_receipt(owners, (&receipt.before, receipt.committed), completed)
-    }
     /// The loaded actor, refused when its draft cap was never configured.
     pub(super) fn checked_mtp_actor(
         &mut self,
@@ -165,7 +139,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
         let MtpDraftOwners { binding, session, draft, .. } = owners;
         draft.publish_mtp_completion(binding, session, WindowOrigins { before, after: &committed }, &completed)?;
-        Ok(OriginalMtpDraftReceipt { binding: binding.identity(), context: self.context, origin: committed, completed })
+        Ok(OriginalMtpDraftReceipt { completed })
     }
     /// `mtp.set_draft_sampling(req_sp)` (a no-op unless coupled setup succeeded).
     pub(in crate::qwen_forward) fn set_mtp_draft_sampling(

@@ -1,8 +1,8 @@
 //! Private closed on-stream ABI for Original prompt grouping. Registered as a
 //! child of ffi: only admitted real MMQ modules/arguments can reach these calls.
 use super::{
-    BufferHandle, FunctionHandle, MmqArguments, MmqFixupArguments, MmqIq1MGateUpArguments,
-    MmqOriginalGatherArguments, MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments,
+    BufferHandle, FunctionHandle, MmqArguments, MmqFixupArguments, MmqIq1MGateUpArguments, MmqOriginalGatherArguments,
+    MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments,
 };
 use crate::mmq::Layout;
 use crate::{Error, Result};

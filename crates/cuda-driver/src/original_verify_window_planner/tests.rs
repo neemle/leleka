@@ -4,8 +4,8 @@
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::super::moe::MoeLayerAddrs;
 use super::super::proj::NativeWeight;
-use super::super::qsa::{OriginalVerifyQsaKvBinding, QsaWeightAddrs, RopeCorrectionRange};
 use super::super::qsa::fused_prelude::{IndexImage, IndexRope};
+use super::super::qsa::{OriginalVerifyQsaKvBinding, QsaWeightAddrs, RopeCorrectionRange};
 use super::super::window_plan::WINDOW_LAYERS;
 use super::super::window_record::{WindowOps, record_window};
 use super::*;

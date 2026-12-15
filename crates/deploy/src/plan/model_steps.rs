@@ -19,22 +19,11 @@ pub(super) fn model_step(ctx: &Context, fs: &FsState, kar_runs_tool: bool) -> St
         Vec::new()
     } else {
         vec![
-            format!(
-                "{sn} model fetch {manifest} --output {}",
-                paths.model_dir().display()
-            ),
-            format!(
-                "{sn} model verify {manifest} --output {}",
-                paths.model_dir().display()
-            ),
+            format!("{sn} model fetch {manifest} --output {}", paths.model_dir().display()),
+            format!("{sn} model verify {manifest} --output {}", paths.model_dir().display()),
         ]
     };
-    step(
-        "model",
-        "fetch and verify the two IQ3_S GGUF shards",
-        model_state(ctx, fs, kar_runs_tool),
-        commands,
-    )
+    step("model", "fetch and verify the two IQ3_S GGUF shards", model_state(ctx, fs, kar_runs_tool), commands)
 }
 
 fn model_state(ctx: &Context, fs: &FsState, kar_runs_tool: bool) -> StepState {
@@ -42,9 +31,7 @@ fn model_state(ctx: &Context, fs: &FsState, kar_runs_tool: bool) -> StepState {
     if ctx.facts.os == "windows" {
         windows_model_state(ctx)
     } else if fs.shards_stamp_ok && !opts.reverify {
-        StepState::Done(
-            "verified earlier; sizes and mtimes unchanged (--reverify hashes again)".into(),
-        )
+        StepState::Done("verified earlier; sizes and mtimes unchanged (--reverify hashes again)".into())
     } else if kar_runs_tool {
         StepState::Todo(
             "downloaded and verified inside the archive step \
@@ -81,19 +68,14 @@ fn no_fetch_model_state(fs: &FsState) -> StepState {
     if fs.shards_stamp_ok {
         StepState::Todo("--no-fetch: verify only".into())
     } else {
-        StepState::Blocked(
-            "--no-fetch given but the shards are not verified yet; run without --no-fetch".into(),
-        )
+        StepState::Blocked("--no-fetch given but the shards are not verified yet; run without --no-fetch".into())
     }
 }
 
 /// The state of the `kar` step; `trusted` is [`trusts_archive`].
 pub(super) fn kar_state(ctx: &Context, fs: &FsState, trusted: bool) -> StepState {
     let opts = &ctx.opts;
-    let kar_unused = ctx
-        .profile
-        .as_ref()
-        .is_ok_and(|p| p.kar_source == KarSource::None);
+    let kar_unused = ctx.profile.as_ref().is_ok_and(|p| p.kar_source == KarSource::None);
     if kar_unused {
         StepState::Skip(
             "kar_source none (experimental): no archive is used, the PLE rows are read from the GGUF shard".into(),
@@ -165,12 +147,7 @@ pub(super) fn mtp_pack_step(ctx: &Context, fs: &FsState) -> Step {
             MTP_FILES.join(", ")
         ))
     };
-    step(
-        "mtp-pack",
-        "MTP draft pack (data/mtp-rt)",
-        state,
-        vec![format!("copy/unpack -> {}", pack.display())],
-    )
+    step("mtp-pack", "MTP draft pack (data/mtp-rt)", state, vec![format!("copy/unpack -> {}", pack.display())])
 }
 
 pub(super) fn tokenizer_step(ctx: &Context, fs: &FsState) -> Step {
@@ -196,17 +173,12 @@ pub(super) fn config_step(ctx: &Context, fs: &FsState) -> Step {
     let state = if fs.configs_current {
         StepState::Done("up to date".into())
     } else {
-        StepState::Todo(
-            "write leleka.json, daemon.json, strata.json, profile.json, runtime.env".into(),
-        )
+        StepState::Todo("write leleka.json, daemon.json, strata.json, profile.json, runtime.env".into())
     };
     step(
         "config",
         "run configuration, gateway and API configs, environment file",
         state,
-        vec![format!(
-            "write {}/{{leleka,daemon,strata,profile}}.json runtime.env",
-            ctx.opts.dirs.state.display()
-        )],
+        vec![format!("write {}/{{leleka,daemon,strata,profile}}.json runtime.env", ctx.opts.dirs.state.display())],
     )
 }

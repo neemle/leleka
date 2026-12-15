@@ -21,7 +21,7 @@ fn flash_next_stages_sixteen_experts_at_every_window_width() {
 
 #[test]
 fn a_set_without_a_cpu_tier_stages_every_expert_the_rows_can_route() {
-    assert!(!QWEN4_35B.cpu_expert_tier && FLASH_NEXT.cpu_expert_tier);
+    const { assert!(!QWEN4_35B.cpu_expert_tier && FLASH_NEXT.cpu_expert_tier) };
     let wanted = [(2, 16), (3, 24), (4, 32), (6, 48), (8, 64)];
     for (max_t, blobs) in wanted {
         assert_eq!(OriginalVerifyExtent::staging_blobs_of(&QWEN4_35B, max_t), blobs, "window {max_t}");

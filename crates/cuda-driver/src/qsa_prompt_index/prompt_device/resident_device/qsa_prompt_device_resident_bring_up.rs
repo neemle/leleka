@@ -87,10 +87,9 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     fn init_resident(&mut self, sizes: [usize; 11]) -> Result<()> {
         let context = self.context;
         self.allocate_resident(sizes)?;
-        let guard = context.enter().map_err(|e| {
+        let guard = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
-            e
         })?;
         let load = self.load_resident_modules();
         let pop = guard.finish();

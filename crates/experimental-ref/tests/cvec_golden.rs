@@ -33,9 +33,7 @@ fn files_of(c: &serde_json::Value) -> Vec<(String, Vec<u8>, f32)> {
 
 /// A success case: the tables equal the original loader's, bit for bit.
 fn check_ok_case(name: &str, c: &serde_json::Value, t: &leleka_experimental_ref::cvec::CvecTables) {
-    let bits = |k: &str| -> Vec<u32> {
-        c[k].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
-    };
+    let bits = |k: &str| -> Vec<u32> { c[k].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect() };
     assert_eq!(t.dir.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), bits("dir"), "{name}: dir");
     assert_eq!(t.s.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), bits("s"), "{name}: s");
     assert_eq!(t.mode as i64, c["mode"].as_i64().unwrap(), "{name}");

@@ -145,7 +145,7 @@ pub(crate) fn worker_stack_bytes() -> Result<usize> {
         return Err(Error::BudgetExceeded);
     }
     let n = usize::try_from(limit.rlim_cur).map_err(|_| Error::BudgetExceeded)?;
-    if n < libc::PTHREAD_STACK_MIN || n > 16 * 1024 * 1024 {
+    if !(libc::PTHREAD_STACK_MIN..=16 * 1024 * 1024).contains(&n) {
         return Err(Error::BudgetExceeded);
     }
     Ok(n)

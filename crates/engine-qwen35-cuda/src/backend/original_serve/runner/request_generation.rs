@@ -128,7 +128,7 @@ pub(in super::super::super) fn generate<C: Clock>(
     vocabulary: &TokenVocabulary<'_>,
     to_serve: RequestToServe<'_>,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let RequestToServe { request, prompt, .. } = to_serve;
+    let RequestToServe { prompt, .. } = to_serve;
     let clock = link.clock;
     let serve_request = serve_request_for(to_serve, vocabulary.eos)?;
     let cancelled = || link.should_stop();

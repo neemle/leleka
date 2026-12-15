@@ -138,7 +138,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         let bytes = self.rows * o.shape.hc_width() * 4;
         let dest = o.mapped_address(o.mapped_window_offset(), bytes)?;
         // Admission precedes every mutation. Prior source retained until actual drain.
-        if source % 16 != 0 || dest % 16 != 0 || overlap(source, bytes, dest, bytes)? {
+        if !source.is_multiple_of(16) || dest % 16 != 0 || overlap(source, bytes, dest, bytes)? {
             return Err(Error::InvalidSize);
         }
         Ok(dest)

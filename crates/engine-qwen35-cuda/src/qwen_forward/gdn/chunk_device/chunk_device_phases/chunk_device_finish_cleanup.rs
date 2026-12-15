@@ -3,8 +3,8 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    DenseWeightCache, Error, GdnChunkDevice, GdnChunkSeal, GdnPrior, ModelBinding, Result, download, download_unchecked,
-    driver_error, pool_enabled, GdnShape,
+    DenseWeightCache, Error, GdnChunkDevice, GdnChunkSeal, GdnPrior, ModelBinding, Result, download,
+    download_unchecked, driver_error, pool_enabled,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {

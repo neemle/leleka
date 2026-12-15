@@ -17,11 +17,7 @@ fn server_facts() -> Facts {
             vram_free_mib: 32105,
             sm: Some(120),
         }],
-        memory: Memory {
-            total: 121 * GIB,
-            available: 118 * GIB,
-            swap_total: 0,
-        },
+        memory: Memory { total: 121 * GIB, available: 118 * GIB, swap_total: 0 },
         systemd_system: true,
         proc_fd: true,
         memfd_ok: true,
@@ -33,29 +29,16 @@ fn server_facts() -> Facts {
 
 /// The three CUDA libraries, the download and unpack tools, and the three directories with room.
 fn add_libraries_tools_and_dirs(facts: &mut Facts) {
-    facts.libs.insert(
-        "libcublas.so.12".into(),
-        Some("/opt/c/libcublas.so.12".into()),
-    );
-    facts.libs.insert(
-        "libcublasLt.so.12".into(),
-        Some("/opt/c/libcublasLt.so.12".into()),
-    );
-    facts.libs.insert(
-        "libcuda.so.1".into(),
-        Some("/usr/lib/x86_64-linux-gnu/libcuda.so.1".into()),
-    );
+    facts.libs.insert("libcublas.so.12".into(), Some("/opt/c/libcublas.so.12".into()));
+    facts.libs.insert("libcublasLt.so.12".into(), Some("/opt/c/libcublasLt.so.12".into()));
+    facts.libs.insert("libcuda.so.1".into(), Some("/usr/lib/x86_64-linux-gnu/libcuda.so.1".into()));
     for tool in ["curl", "tar", "xz", "systemctl"] {
         facts.tools.insert(tool.into(), true);
     }
     for key in ["assets", "state", "prefix"] {
         facts.dirs.insert(
             key.into(),
-            DirFact {
-                path: format!("/data/{key}").into(),
-                free_bytes: Some(900 * GIB),
-                fs_type: Some("ext4".into()),
-            },
+            DirFact { path: format!("/data/{key}").into(), free_bytes: Some(900 * GIB), fs_type: Some("ext4".into()) },
         );
     }
 }
@@ -75,12 +58,7 @@ fn needs() -> Needs {
 }
 
 fn level_of(report: &Report, id: &str) -> Level {
-    report
-        .checks
-        .iter()
-        .find(|c| c.id == id)
-        .unwrap_or_else(|| panic!("no check {id}"))
-        .level
+    report.checks.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("no check {id}")).level
 }
 
 mod gpu_and_driver;

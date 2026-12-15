@@ -30,10 +30,7 @@ pub struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy {
-            limit: DEFAULT_LIMIT_BYTES,
-            keep: DEFAULT_KEEP,
-        }
+        Policy { limit: DEFAULT_LIMIT_BYTES, keep: DEFAULT_KEEP }
     }
 }
 
@@ -46,30 +43,17 @@ fn generation(path: &Path, n: usize) -> PathBuf {
 #[cfg(unix)]
 fn private_create(path: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
 }
 
 #[cfg(not(unix))]
 fn private_create(path: &Path) -> io::Result<File> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(path)
 }
 
 /// Rotate `path` if it is larger than the policy limit. `Ok(true)` when it was rotated.
 pub fn rotate_if_needed(path: &Path, policy: Policy) -> io::Result<bool> {
-    let live = match std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-    {
+    let live = match std::fs::OpenOptions::new().read(true).write(true).open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
@@ -109,11 +93,7 @@ fn copy_newest(live: &File, path: &Path, len: u64, limit: u64) -> io::Result<()>
     let mut live_read = live.try_clone()?;
     live_read.seek(SeekFrom::Start(start))?;
     live_read.take(limit).read_to_end(&mut window)?;
-    let skip = if start > 0 {
-        window.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1)
-    } else {
-        0
-    };
+    let skip = if start > 0 { window.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1) } else { 0 };
     let mut copy = private_create(&generation(path, 1))?;
     copy.write_all(&window[skip..])?;
     copy.flush()
@@ -141,12 +121,7 @@ pub fn enforce(dir: &Path, policy: Policy) -> Vec<(PathBuf, io::Result<bool>)> {
 pub fn total_bytes(dir: &Path) -> u64 {
     std::fs::read_dir(dir)
         .map(|entries| {
-            entries
-                .flatten()
-                .filter_map(|e| e.metadata().ok())
-                .filter(|m| m.is_file())
-                .map(|m| m.len())
-                .sum()
+            entries.flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()
         })
         .unwrap_or(0)
 }
@@ -164,11 +139,7 @@ mod tests {
     }
 
     fn append(path: &Path) -> File {
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .unwrap()
+        std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap()
     }
 
     #[test]
@@ -176,16 +147,7 @@ mod tests {
         let d = dir("small");
         let p = d.join("engine.log");
         append(&p).write_all(b"hello\n").unwrap();
-        assert!(
-            !rotate_if_needed(
-                &p,
-                Policy {
-                    limit: 100,
-                    keep: 2
-                }
-            )
-            .unwrap()
-        );
+        assert!(!rotate_if_needed(&p, Policy { limit: 100, keep: 2 }).unwrap());
         assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
         assert!(!rotate_if_needed(&d.join("none.log"), Policy::default()).unwrap());
         std::fs::remove_dir_all(d).unwrap();
@@ -196,10 +158,7 @@ mod tests {
         let d = dir("big");
         let p = d.join("engine.log");
         let mut writer = append(&p);
-        let policy = Policy {
-            limit: 10_000,
-            keep: 2,
-        };
+        let policy = Policy { limit: 10_000, keep: 2 };
         let mut total = 0;
         for i in 0..2000 {
             let line = format!("line {i:05} xxxxxxxxxxxxxxxxxxxxxxxx\n");
@@ -238,16 +197,8 @@ mod tests {
         for name in ["a.log", "b.log"] {
             append(&d.join(name)).write_all(&vec![b'x'; 5000]).unwrap();
         }
-        append(&d.join("note.txt"))
-            .write_all(&vec![b'x'; 5000])
-            .unwrap();
-        let rotated = enforce(
-            &d,
-            Policy {
-                limit: 1000,
-                keep: 0,
-            },
-        );
+        append(&d.join("note.txt")).write_all(&vec![b'x'; 5000]).unwrap();
+        let rotated = enforce(&d, Policy { limit: 1000, keep: 0 });
         assert_eq!(rotated.len(), 2);
         assert_eq!(std::fs::metadata(d.join("a.log")).unwrap().len(), 0);
         assert!(!d.join("a.log.1").exists());

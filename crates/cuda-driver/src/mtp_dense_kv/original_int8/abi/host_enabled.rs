@@ -90,7 +90,7 @@ impl MappedOwner {
             self.close_or_poison(context);
             return Err(primary);
         }
-        if self.alias == 0 || self.alias % 256 != 0 || self.host.is_none_or(|p| p % 256 != 0) {
+        if self.alias == 0 || !self.alias.is_multiple_of(256) || self.host.is_none_or(|p| p % 256 != 0) {
             self.close_or_poison(context);
             return Err(Error::InvalidDriverValue("mapped-host-alignment"));
         }

@@ -144,6 +144,9 @@ pub(in crate::qwen_forward) enum PoolPath {
     Crosscheck,
 }
 
+/// The validated spans and formats of one admitted expert.
+type OpenedExpert = ([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat));
+
 /// The direct path's state: the synchronous worker pool, the admitted experts and their bound routes. An
 /// expert's three encoded matrices are admitted (every block's FP16 scale finite: the guard
 /// `PreparedJob::new` applied to each copy) the first time it is routed to the CPU or PCIe; the admitted
@@ -164,7 +167,7 @@ struct DirectTier {
     /// Admitted experts' validated spans and formats by (layer, expert): the bank spans are immutable, so a group whose
     /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=on` enables;
     /// not measured on a device yet).
-    opened_cache: Vec<Option<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))>>,
+    opened_cache: Vec<Option<OpenedExpert>>,
     open_cache_on: bool,
     /// Whether a group runs the page-touch pass over its mapped experts (`LELEKA_CPU_PREFETCH=on|off` force it; on
     /// Windows it is

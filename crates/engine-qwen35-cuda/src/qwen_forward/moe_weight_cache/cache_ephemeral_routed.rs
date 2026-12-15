@@ -103,7 +103,7 @@ use std::rc::Rc;
 type CopyScratch<'ctx> = Option<MappedExpertCopyScratch<'ctx>>;
 enum MappedSlot<'ctx> {
     Idle { buffers: Buffers<'ctx>, scratch: CopyScratch<'ctx> },
-    Pending { keys: [MoeWeightDescriptor; 3], copy: PendingMappedExpertCopy<'ctx> },
+    Pending { keys: [MoeWeightDescriptor; 3], copy: Box<PendingMappedExpertCopy<'ctx>> },
     Completed { keys: [MoeWeightDescriptor; 3], buffers: Buffers<'ctx>, scratch: CopyScratch<'ctx> },
     InUse,
 }

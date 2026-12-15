@@ -3,8 +3,8 @@
 //! Apart from `gdn_fused_t1.rs`, which holds the types and fields.
 
 use super::{
-    Bindings, Command, Context, Error, FUSED_KERNELS, FusedKernel, GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage,
-    GdnFusedT1, RESERVE, Result, SLOTS, STATUS_BYTES, Step, combine, ffi, linear,
+    Bindings, CandidateWords, Command, Context, Error, FUSED_KERNELS, FusedKernel, GdnFusedCompletion, GdnFusedPrefix,
+    GdnFusedStage, GdnFusedT1, RESERVE, Result, SLOTS, STATUS_BYTES, Step, combine, ffi, linear,
 };
 
 impl<'ctx> GdnFusedT1<'ctx> {
@@ -122,7 +122,7 @@ impl GdnFusedCompletion {
         self.refusal
     }
     /// The candidate `(state [128][48][128], history [10240][3])`, both fully scanned on device.
-    pub fn into_fetched(self) -> std::result::Result<(Box<[f32]>, Box<[f32]>), GdnFusedStage> {
+    pub fn into_fetched(self) -> std::result::Result<CandidateWords, GdnFusedStage> {
         match (self.refusal, self.fetched) {
             (Some(stage), _) => Err(stage),
             (None, Some(values)) => Ok(values),

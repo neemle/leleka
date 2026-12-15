@@ -11,11 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn git(repo: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(repo)
-        .output()
-        .ok()?;
+    let output = Command::new("git").args(args).current_dir(repo).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -25,20 +21,15 @@ fn git(repo: &Path, args: &[&str]) -> Option<String> {
 /// The 40-hex commit on the `Upstream commit SHA` row of the pin table in `third_party/strata/UPSTREAM.md`.
 fn upstream_pin(doc: &Path) -> Option<String> {
     let text = std::fs::read_to_string(doc).ok()?;
-    let line = text
-        .lines()
-        .find(|line| line.contains("Upstream commit SHA"))?;
+    let line = text.lines().find(|line| line.contains("Upstream commit SHA"))?;
     let start = line.find('`')? + 1;
     let end = start + line[start..].find('`')?;
     let sha = &line[start..end];
-    (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| sha.to_ascii_lowercase())
+    (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_ascii_lowercase())
 }
 
 fn main() {
-    let manifest = PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
-    );
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let repo = manifest.join("..").join("..");
     let doc = repo.join("third_party").join("strata").join("UPSTREAM.md");
     emit_reruns(&repo, &doc);
@@ -78,10 +69,7 @@ fn emit_reruns(repo: &Path, doc: &Path) {
 
 /// `clean`, `dirty` or `unknown`: from the packager variable, else from git.
 fn tree_state(repo: &Path) -> &'static str {
-    match std::env::var("LELEKA_GIT_DIRTY")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-    {
+    match std::env::var("LELEKA_GIT_DIRTY").ok().filter(|value| !value.trim().is_empty()) {
         Some(value) => match value.trim() {
             "0" | "no" | "false" | "clean" => "clean",
             _ => "dirty",

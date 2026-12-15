@@ -114,14 +114,14 @@ fn launch_slicing_covers_every_query_once() {
     assert_eq!(launch_slices(PromptAttnKernel::Int8V2, 1, 2).len(), 1);
     assert!(launch_slices(PromptAttnKernel::Int8V2, 0, 2).is_empty());
     assert_eq!(slice_offsets(65535, 24, 2051), (65535 * 24 * 256, 65535 * 2051, 65535 * 4, 65535 * 24 * 256));
-    assert_eq!(scale_log2(), 1.442_695_0_f32 / 16.0);
+    assert_eq!(scale_log2(), std::f32::consts::LOG2_E / 16.0);
 }
 
 #[test]
 fn pool_rows_follow_the_page_table() {
     let table = [3, 1, -1];
     assert_eq!(pool_row(&table, 0, 4, 2, 0), Some((3 * 2) * 4));
-    assert_eq!(pool_row(&table, 5, 4, 2, 1), Some(((1 * 2 + 1) * 4 + 1) as i64));
+    assert_eq!(pool_row(&table, 5, 4, 2, 1), Some(((2 + 1) * 4 + 1) as i64));
     assert_eq!(pool_row(&table, 9, 4, 2, 0), None);
     assert_eq!(pool_row(&table, 100, 4, 2, 0), None);
 }
@@ -189,7 +189,7 @@ fn reference_attention_has_the_softmax_properties() {
     let q = vec![0.5f32; G * HD];
     let k0 = vec![0.25f32; HD];
     let v0: Vec<f32> = (0..HD).map(|d| d as f32).collect();
-    let one = reference_attention_f64(&q, &[k0.clone()], &[v0.clone()], 1.0 / 16.0);
+    let one = reference_attention_f64(&q, std::slice::from_ref(&k0), std::slice::from_ref(&v0), 1.0 / 16.0);
     for h in 0..G {
         assert_eq!(&one[h * HD..(h + 1) * HD], &v0[..]);
     }
