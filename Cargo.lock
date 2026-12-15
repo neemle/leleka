@@ -1567,6 +1567,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-kar-convert"
+version = "0.1.0"
+dependencies = [
+ "leleka-gguf",
+ "leleka-kar-codec",
+ "leleka-obs",
+ "leleka-offline-tools",
+ "leleka-quant-core",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "leleka-libc-shim"
 version = "0.1.0"
 dependencies = [
