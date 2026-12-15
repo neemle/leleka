@@ -3,9 +3,9 @@
 
 use super::{
     ArenaMap, AssetSpec, COMBINE, Context, DeviceBuffer, ELEMENT, EXPERTS, Error, ExpertBlob, HEAD_IQ_EXPERT, MoeKnobs,
-    MoeLayerAddrs, NativeHeadDispatch, NativeWeight, OriginalVerifyExpertFormats, OriginalVerifyGeometry,
-    OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights, PCIE, PCIE_FAST, PlanLayout, ROUTER, ROUTER_LEGACY,
-    Result, Rows, S2_HITS, SHARED, WINDOW_LAYERS, admit, handle, native_head_row_bytes, proj,
+    MoeLayerAddrs, NativeWeight, OriginalVerifyExpertFormats, OriginalVerifyGeometry, OriginalVerifyMoeBinding,
+    OriginalVerifyMoeLayerWeights, PCIE, PCIE_FAST, PlanLayout, ROUTER, ROUTER_LEGACY, Result, Rows, S2_HITS, SHARED,
+    WINDOW_LAYERS, admit, handle, native_head_row_bytes, proj,
 };
 
 /// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the
@@ -83,7 +83,7 @@ impl MoeKnobs {
             native_experts: true,
             native_bf16: true,
             native_bf16_extra: true,
-            dispatch: NativeHeadDispatch::default(),
+            dispatch: super::NativeHeadDispatch::default(),
             gu_swiglu: false,
         }
     }
