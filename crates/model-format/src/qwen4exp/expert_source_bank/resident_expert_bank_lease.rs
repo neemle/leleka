@@ -20,7 +20,7 @@ impl Qwen4ExpArtifact {
                 return Err(BindingError::Geometry("resident_expert_directory"));
             }
             bank.tensor(member.descriptor.role, tensor)?;
-            self.shards[0].validate_retained_tensor(&member.tensor).map_err(BindingError::Io)?;
+            self.expert_file().validate_retained_tensor(&member.tensor).map_err(BindingError::Io)?;
         }
         Ok(ResidentExpertBankLease { banks: Rc::clone(&bank.banks), report: bank.report() })
     }
@@ -40,7 +40,7 @@ impl Qwen4ExpArtifact {
         let resolved = self.roles.get(&role).ok_or(BindingError::Geometry("resident_expert_descriptor"))?;
         bank.tensor(role, resolved)?;
         let member = &lease.banks[number];
-        self.shards[0].validate_retained_tensor(&member.tensor).map_err(BindingError::Io)?;
+        self.expert_file().validate_retained_tensor(&member.tensor).map_err(BindingError::Io)?;
         Ok(ResidentExpertBankMember { descriptor: member.descriptor, tensor: Rc::clone(&member.tensor) })
     }
 }

@@ -250,6 +250,16 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         Ok([bank.cache_source(&spans[0])?, bank.cache_source(&spans[1])?, bank.cache_source(&spans[2])?])
     }
 
+    /// One expert's ranges as the host stager takes them: address, length and the kind that says how to check them.
+    fn staged_pieces(
+        bank: &crate::MappedExpertBank<'ctx>,
+        spans: &[ResidentExpertBankSpan; 3],
+    ) -> Result<[(usize, usize, u32); 3]> {
+        let ranges = Self::source_pieces(bank, spans)?;
+        let piece = |role: usize| (ranges[role].as_ptr() as usize, ranges[role].len(), spans[role].raw_kind());
+        Ok([piece(0), piece(1), piece(2)])
+    }
+
     /// Experts not page-locked (a pageable bank) are copied by the host stager's helpers into page-locked
     /// buffers, in launch order, ahead of their DMAs.
     fn plan_host_jobs(&mut self, plan: &RingPlan) -> Result<Vec<Job>> {
@@ -257,11 +267,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let mut jobs = Vec::new();
         for source in &mut self.sources {
             if source.resident.is_none() && source.entry.is_none() && bank.host_staged(source.spans) {
-                let mut pieces = [(0usize, 0usize, 0u32); 3];
-                for (role, span) in source.spans.iter().enumerate() {
-                    let bytes = bank.cache_source(span)?;
-                    pieces[role] = (bytes.as_ptr() as usize, bytes.len(), span.raw_kind());
-                }
+                let pieces = Self::staged_pieces(bank, source.spans)?;
                 source.job = Some(jobs.len());
                 jobs.push(Job { pieces, priority: 0 });
             }

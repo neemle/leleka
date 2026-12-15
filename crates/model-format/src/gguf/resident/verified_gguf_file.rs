@@ -15,7 +15,7 @@ impl VerifiedGgufFile {
         tensor_number: usize,
         capacity_ceiling: usize,
     ) -> std::result::Result<ResidentTensor, ResidentLoadError> {
-        let (_, _, length) = self.resident_extent(tensor_number)?;
+        let length = self.resident_extent(tensor_number)?;
         if length > capacity_ceiling {
             return Err(ResidentLoadError::Budget);
         }
@@ -28,8 +28,8 @@ impl VerifiedGgufFile {
         self.load_heap(tensor_number, length, capacity_ceiling)
     }
 
-    /// (offset, bytes, length) of an indexed, non-empty tensor that fits the address space.
-    fn resident_extent(&self, tensor_number: usize) -> LoadResult<(u64, u64, usize)> {
+    /// The length of an indexed, non-empty tensor that fits the address space.
+    fn resident_extent(&self, tensor_number: usize) -> LoadResult<usize> {
         let tensor = self
             .index
             .tensors
@@ -39,7 +39,7 @@ impl VerifiedGgufFile {
         if length == 0 {
             return Err(ResidentLoadError::Source("resident tensor is empty".into()));
         }
-        Ok((tensor.offset, tensor.bytes, length))
+        Ok(length)
     }
 
     /// The same bytes in a huge-page mapping instead of the heap; refusals map as for the heap copy.
@@ -99,16 +99,16 @@ impl VerifiedGgufFile {
         &mut self,
         tensor_number: usize,
     ) -> std::result::Result<ResidentTensor, ResidentLoadError> {
-        let (tensor_offset, tensor_bytes, length) = self.resident_extent(tensor_number)?;
+        let length = self.resident_extent(tensor_number)?;
         self.stream_tensor(tensor_number, 0, 0, |_| Ok(())).map_err(ResidentLoadError::Source)?;
-        let absolute = self.mapped_absolute(tensor_offset, tensor_bytes)?;
+        let absolute = self.mapped_absolute(tensor_number)?;
         let granularity = mapping_granularity();
         let map_offset = absolute & !(granularity - 1);
         let start = usize::try_from(absolute - map_offset).map_err(|e| ResidentLoadError::Source(e.into()))?;
         let map_len =
             start.checked_add(length).ok_or_else(|| ResidentLoadError::Source("mapping length overflow".into()))?;
         self.check_size().map_err(ResidentLoadError::Source)?;
-        let base = self.map_view(map_offset, map_len)?;
+        let base = self.map_view(tensor_number, map_offset, map_len)?;
         let span = FileSpan { base, map_len, start, len: length };
         self.check_size().map_err(ResidentLoadError::Source)?;
         let source = self.source_id().map_err(ResidentLoadError::Source)?;
@@ -117,32 +117,33 @@ impl VerifiedGgufFile {
 
     /// The absolute file offset of a tensor, after the indexed-file bounds check.
     #[cfg(any(target_os = "linux", windows))]
-    fn mapped_absolute(&self, tensor_offset: u64, tensor_bytes: u64) -> LoadResult<u64> {
-        let absolute = self
-            .index
-            .summary
-            .data_start
-            .checked_add(tensor_offset)
-            .ok_or_else(|| ResidentLoadError::Source("GGUF tensor offset overflow".into()))?;
-        if absolute.checked_add(tensor_bytes).is_none_or(|end| end > self.index.summary.file_size) {
+    fn mapped_absolute(&self, tensor_number: usize) -> LoadResult<u64> {
+        let place = self.place(tensor_number).map_err(ResidentLoadError::Source)?;
+        if place.start.checked_add(place.bytes).is_none_or(|end| end > place.file_size) {
             return Err(ResidentLoadError::Source("GGUF tensor exceeds indexed file".into()));
         }
-        Ok(absolute)
+        Ok(place.start)
     }
 
-    /// A fresh read-only shared mapping of the retained verified descriptor.
+    /// A fresh shared mapping of the descriptor that holds the tensor, read-only for a file on disk.
     #[cfg(target_os = "linux")]
     #[allow(unsafe_code)]
-    fn map_view(&self, map_offset: u64, map_len: usize) -> LoadResult<*mut std::ffi::c_void> {
-        // SAFETY: a fresh read-only shared mapping of the retained verified descriptor at a page-aligned
-        // offset inside the indexed file; the kernel picks the address. No existing memory is replaced.
+    fn map_view(&self, tensor_number: usize, map_offset: u64, map_len: usize) -> LoadResult<*mut std::ffi::c_void> {
+        let protection = if self.writable_views {
+            rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE
+        } else {
+            rustix::mm::ProtFlags::READ
+        };
+        // SAFETY: a fresh shared mapping of the retained verified descriptor at a page-aligned offset inside the
+        // indexed file; the kernel picks the address. No existing memory is replaced. A writable view exists only of
+        // a file this process generated, and only shared references to its bytes are ever handed out.
         unsafe {
             rustix::mm::mmap(
                 std::ptr::null_mut(),
                 map_len,
-                rustix::mm::ProtFlags::READ,
+                protection,
                 rustix::mm::MapFlags::SHARED,
-                &self.file,
+                self.holder(tensor_number),
                 map_offset,
             )
         }
@@ -153,12 +154,12 @@ impl VerifiedGgufFile {
     /// a multiple of the 64 KiB allocation granularity (`mapping_granularity`), the same layout as the Linux mapping.
     #[cfg(windows)]
     #[allow(unsafe_code)]
-    fn map_view(&self, map_offset: u64, map_len: usize) -> LoadResult<*mut std::ffi::c_void> {
+    fn map_view(&self, tensor_number: usize, map_offset: u64, map_len: usize) -> LoadResult<*mut std::ffi::c_void> {
         use std::os::windows::io::AsRawHandle;
+        let handle = self.holder(tensor_number).as_raw_handle().cast();
         // SAFETY: a fresh read-only view of the retained verified handle at a granularity-aligned offset inside the
         // indexed file.
-        let view =
-            unsafe { leleka_libc_shim::map_file_readonly(self.file.as_raw_handle().cast(), map_offset, map_len) };
+        let view = unsafe { leleka_libc_shim::map_file_readonly(handle, map_offset, map_len) };
         if view.is_null() {
             return Err(ResidentLoadError::Source(Box::new(std::io::Error::last_os_error())));
         }
@@ -197,14 +198,9 @@ impl VerifiedGgufFile {
         {
             return Err("GGUF tensor byte range is out of bounds".into());
         }
-        let absolute = self
-            .index
-            .summary
-            .data_start
-            .checked_add(tensor.offset)
-            .and_then(|start| start.checked_add(offset))
-            .ok_or("GGUF tensor offset overflow")?;
-        if absolute.checked_add(length).is_none_or(|end| end > self.index.summary.file_size) {
+        let place = self.place(resident.tensor_number)?;
+        let absolute = place.start.checked_add(offset).ok_or("GGUF tensor offset overflow")?;
+        if absolute.checked_add(length).is_none_or(|end| end > place.file_size) {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         Ok(())

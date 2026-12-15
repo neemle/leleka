@@ -119,7 +119,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let down = formats[2].layout(1)?.raw_weight;
         let wh = self.handle(WG, self.staged * gu * 2, gu * 2, 16)?;
         let dh = self.handle(WD, self.staged * down, down, 16)?;
-        ring.gather(j, formats, b.gather.ok_or(Error::ContextPoisoned)?, GatherDest { gate_up: wh, down_out: dh })?;
+        ring.gather(j, formats, b.gather_kernel(formats[0])?, GatherDest { gate_up: wh, down_out: dh })?;
         self.formats = Some(formats);
         self.staged += 1;
         Ok(())

@@ -4,7 +4,7 @@ use leleka_quant_core as quant;
 /// `(kind, elements per block, bytes per block)` of every supported source kind.
 /// IQ2_XXS (16), IQ2_XS (17) and IQ1_M (29) are sized here for the routed
 /// experts of Qwen4 but have no scalar decoder: only their scale is admitted (moe_expert/encoded_finite.rs).
-const BLOCKS: [(u32, usize, usize); 16] = [
+const BLOCKS: [(u32, usize, usize); 17] = [
     (0, 1, 4),
     (1, 1, 2),
     (30, 1, 2),
@@ -21,6 +21,8 @@ const BLOCKS: [(u32, usize, usize); 16] = [
     (22, 256, 82),
     (23, 256, 136),
     (42, 64, 18),
+    // trellis experts in rows (sized only, like 16, 17 and 29)
+    (200, 256, 98),
 ];
 
 pub(super) fn row_bytes(kind: u32, values: usize) -> InputResult<usize> {

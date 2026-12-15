@@ -1,10 +1,12 @@
 //! Binding of the two pinned GGUF shards into a Qwen4ExpArtifact (identity, split and metadata checks), and its
 //! read API: tensor lookup and streaming of rows, expert rows, whole matrices and the token embedding table.
 
+use super::expert_weights::file_of_mut;
 use super::{
     BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PinnedModel, Qwen4ExpArtifact, Qwen4ExpTopology,
-    ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, io, plan_row,
-    plan_stream_rows, topology, validate_logical_views, validate_owner_index_split, validate_owner_metadata_split,
+    ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, check_row_range, io,
+    plan_row, plan_stream_rows, topology, validate_logical_views, validate_owner_index_split,
+    validate_owner_metadata_split,
 };
 
 impl Qwen4ExpArtifact {
@@ -34,6 +36,8 @@ impl Qwen4ExpArtifact {
             tokenizer: validated.tokenizer,
             roles: validated.roles,
             resident_experts: None,
+            expert_override: None,
+            expert_form: None,
         })
     }
 
@@ -51,7 +55,7 @@ impl Qwen4ExpArtifact {
     /// Recheck the retained verified source without rereading immutable weights.
     pub fn validate_tensor_source(&mut self, role: TensorRole) -> Result<(), BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
-        self.shards[tensor.shard as usize]
+        file_of_mut(&mut self.shards, &mut self.expert_override, role, tensor.shard)
             .stream_tensor(tensor.tensor_number, 0, 0, |_| Ok(()))
             .map_err(BindingError::Io)
     }
@@ -111,8 +115,9 @@ impl Qwen4ExpArtifact {
         mut consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
+        check_row_range(tensor, row, 1)?;
         let range = plan_row(tensor, row, Some(expert))?;
-        self.shards[tensor.shard as usize]
+        file_of_mut(&mut self.shards, &mut self.expert_override, role, tensor.shard)
             .stream_tensor(tensor.tensor_number, range.0, range.1, |chunk| consume(chunk))
             .map_err(BindingError::Io)
     }
@@ -131,17 +136,14 @@ impl Qwen4ExpArtifact {
         if range.1 != bytes.len() as u64 {
             return Err(BindingError::Range("owned_expert_extent"));
         }
+        let file = file_of_mut(&mut self.shards, &mut self.expert_override, role, tensor.shard);
         if let Some(bank) = &self.resident_experts {
             let resident = bank.tensor(role, tensor)?;
-            let bytes = self.shards[tensor.shard as usize]
-                .copy_resident_tensor(resident, range.0, bytes)
-                .map_err(BindingError::Io)?;
+            let bytes = file.copy_resident_tensor(resident, range.0, bytes).map_err(BindingError::Io)?;
             bank.note_copy(bytes.len());
             Ok(bytes)
         } else {
-            self.shards[tensor.shard as usize]
-                .read_tensor_owned(tensor.tensor_number, range.0, bytes)
-                .map_err(BindingError::Io)
+            file.read_tensor_owned(tensor.tensor_number, range.0, bytes).map_err(BindingError::Io)
         }
     }
 
@@ -158,7 +160,7 @@ impl Qwen4ExpArtifact {
     ) -> Result<(), BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_stream_rows(tensor, role, first, count, None)?;
-        self.shards[tensor.shard as usize]
+        file_of_mut(&mut self.shards, &mut self.expert_override, role, tensor.shard)
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
             .map_err(BindingError::Io)
     }
@@ -176,7 +178,7 @@ impl Qwen4ExpArtifact {
     ) -> Result<(), BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_stream_rows(tensor, role, rows.first, rows.count, Some(expert))?;
-        self.shards[tensor.shard as usize]
+        file_of_mut(&mut self.shards, &mut self.expert_override, role, tensor.shard)
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
             .map_err(BindingError::Io)
     }

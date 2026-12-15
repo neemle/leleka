@@ -68,14 +68,9 @@ impl VerifiedGgufFile {
         {
             return Err("resident tensor extent".into());
         }
-        let end = self
-            .index
-            .summary
-            .data_start
-            .checked_add(tensor.offset)
-            .and_then(|start| start.checked_add(tensor.bytes))
-            .ok_or("GGUF tensor offset overflow")?;
-        if end > self.index.summary.file_size {
+        let place = self.place(resident.tensor_number)?;
+        let end = place.start.checked_add(place.bytes).ok_or("GGUF tensor offset overflow")?;
+        if end > place.file_size {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         self.check_size()

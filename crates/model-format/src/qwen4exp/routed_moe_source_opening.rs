@@ -20,7 +20,9 @@ impl Qwen4ExpArtifact {
         if gate.shard != 0 {
             return Err(BindingError::Geometry("routed_moe_source_shard"));
         }
-        let source = self.shards[0].begin_source_fence(gate.tensor_number).map_err(BindingError::Io)?;
+        let tensor_number = gate.tensor_number;
+        let file = self.expert_override.as_mut().unwrap_or(&mut self.shards[0]);
+        let source = file.begin_source_fence(tensor_number).map_err(BindingError::Io)?;
         Ok(RoutedMoeSourceScope {
             source,
             roles: &self.roles,

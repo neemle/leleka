@@ -1,15 +1,18 @@
 //! Mangled symbols of the Original MMQ group module (moved out of `Api::mmq_original_group_function`, STRA-338).
 
+use leleka_model_format::qwen4exp::TRELLIS_EXPERT_KIND;
 use std::ffi::{CStr, CString};
 
 /// The widths the group modules instantiate (the same for the Flash-Next and the low-bit module).
 const WIDTHS: [u32; 11] = [8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128];
 
-/// The symbol of the low-bit module (IQ2_XXS = kind 16, IQ2_XS = kind 17): the same template as the table below.
+/// The symbol of the Q8_0 module (kind 8), of the low-bit module (IQ2_XXS = kind 16, IQ2_XS = kind 17) and of the
+/// trellis module (whose kernels are the IQ3_S instantiations, type 21): the same templates as the table below.
 pub(super) fn lowbit_symbol(kind: u32, width: u32, fixup: bool) -> Option<CString> {
-    if !matches!(kind, 16 | 17) || !WIDTHS.contains(&width) {
+    if !matches!(kind, 8 | 16 | 17 | TRELLIS_EXPERT_KIND) || !WIDTHS.contains(&width) {
         return None;
     }
+    let kind = if kind == TRELLIS_EXPERT_KIND { 21 } else { kind };
     let name = if fixup {
         format!("_Z24mul_mat_q_stream_k_fixupIL9ggml_type{kind}ELi{width}ELb0EEvPKiS2_PfS3_5uint3iiiS4_iS4_iS4_")
     } else {

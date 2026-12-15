@@ -1,6 +1,6 @@
 //! The shapes of the compiled kernel sets that streaming and expert retention admit: whole matrices and routed banks.
 
-use super::LayerRole;
+use super::{LayerRole, TRELLIS_EXPERT_KIND};
 use leleka_model_profile::{Geometry, KERNEL_SETS, KernelSet, QWEN4_35B};
 
 type MatrixRow = (&'static [LayerRole], [u32; 2]);
@@ -38,8 +38,9 @@ fn expert_dimensions(g: &Geometry, role: LayerRole) -> Option<[u64; 3]> {
 fn expert_kinds(set: &KernelSet, role: LayerRole) -> &'static [u32] {
     let down = role == LayerRole::FfnDownExperts;
     match (set.id == QWEN4_35B.id, down) {
-        (true, true) => &[18, 21, 22],
-        (true, false) => &[16, 17, 18, 21, 22, 29],
+        // 8 (Q8_0) and 200 (trellis rows) are the forms a bank built from expert weight files is served in.
+        (true, true) => &[8, 18, 21, 22, TRELLIS_EXPERT_KIND],
+        (true, false) => &[8, 16, 17, 18, 21, 22, 29, TRELLIS_EXPERT_KIND],
         (false, true) => &[20, 42],
         (false, false) => &[18, 21, 22, 23],
     }

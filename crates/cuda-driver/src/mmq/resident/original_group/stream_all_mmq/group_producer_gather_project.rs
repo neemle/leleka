@@ -34,7 +34,7 @@ impl<'ctx> OriginalStreamAllGroupProducer<'ctx> for Producer<'_, '_, 'ctx> {
         let raw = Self::gather_raw(member, sizes)?;
         let (wh, dh) = self.gather_targets(slot, sizes)?;
         self.check_gather_aliases(&raw, wh, dh, sizes)?;
-        let f = self.layer.bank()?.gather.ok_or(Error::ContextPoisoned)?;
+        let f = self.layer.bank()?.gather_kernel(self.formats[0])?;
         self.transport.enqueue(
             Command::Gather(
                 f,

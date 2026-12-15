@@ -5,7 +5,8 @@ use super::{
     check_not_cancelled, effective_identity, exhausted, invalid, load_failure, open_sources, original_serve,
     policy_digest, read_profile, unavailable,
 };
-use leleka_model_format::qwen4exp::ProvisionalExpertSource;
+use crate::model_binding::expert_weights;
+use leleka_model_format::qwen4exp::{ProvisionalExpertSource, Qwen4ExpArtifact};
 
 /// The host-side result of binding: what the CUDA half and the serve loop work on.
 pub(super) struct Bound {
@@ -39,13 +40,34 @@ fn bind_providers(
     flags: PolicyFlags,
 ) -> Result<(Bound, Option<ProvisionalExpertSource>), BackendError> {
     let opened = open_sources(env, requested, flags)?;
-    let parts = bind_artifact(opened.shard0, opened.shard1)?;
+    let mut parts = bind_artifact(opened.shard0, opened.shard1)?;
+    attach_expert_weights(env, &mut parts.artifact)?;
     check_mtp_context(env.config, requested)?;
     let served = ServedArtifact::new(parts.artifact, env.serving, std::sync::Arc::clone(env.settings));
     let selected = bind_selected(env.config, requested, served, opened.kar)?;
     let binding = admit_kar_experts(env, selected)?;
     let bound = Bound { binding, tokenizer: parts.tokenizer, eos: parts.eos, ranked_profile: None, flags };
     Ok((bound, opened.capture))
+}
+
+/// The operator's expert weight files replace the GGUF experts before any descriptor of the artifact is handed out.
+/// The bank must be mapped (a RAM copy would hold the experts twice), and the optimized owners, whose compiled owners
+/// know the GGUF formats only, are refused.
+fn attach_expert_weights(env: &LoadEnv<'_>, artifact: &mut Qwen4ExpArtifact) -> Result<(), BackendError> {
+    let refused = |why: String| {
+        eprintln!("leleka-serve: expert weight files refused: {why}");
+        load_failure(LoadPhase::SelectedBinding, invalid("expert weight files refused"))
+    };
+    let Some(request) = expert_weights::request(env.settings).map_err(refused)? else {
+        return Ok(());
+    };
+    let mapped = env.original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Mapped);
+    if env.optimized.is_some() || !mapped {
+        return Err(refused("they need the Original serve path with --expert-source mapped".to_owned()));
+    }
+    request.attach(artifact, env.serving.kernel_set.geometry.trunk_layers).map_err(refused)?;
+    crate::load_clock::lap("expert_weight_bank");
+    Ok(())
 }
 
 // Only this fresh unpublished selected binding can gain the raw RAM bank.

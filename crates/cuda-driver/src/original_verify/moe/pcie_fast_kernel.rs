@@ -7,6 +7,7 @@ use super::{
     OriginalVerifyMoeLayerWeights, PCIE, PCIE_FAST, PlanLayout, ROUTER, ROUTER_LEGACY, Result, Rows, S2_HITS, SHARED,
     WINDOW_LAYERS, admit, handle, native_head_row_bytes, proj,
 };
+use leleka_model_format::qwen4exp::TRELLIS_EXPERT_KIND;
 
 /// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the
 /// copy-kernel PCIe mode (default: the sealed `verify_fetch_spans_kernel`); `LELEKA_PCIE_GRID=BLOCKSxTHREADS` its
@@ -92,7 +93,7 @@ impl MoeKnobs {
 /// Values per block of the gate/up types `native_expert_grouped` takes (`gu_qk`), 0 for any other.
 pub(super) const fn gu_qk(ty: u32) -> usize {
     match ty {
-        16 | 17 | 18 | 21 | 22 | 23 | 29 | 12 | 13 => 256,
+        16 | 17 | 18 | 21 | 22 | 23 | 29 | 12 | 13 | TRELLIS_EXPERT_KIND => 256,
         42 => 64,
         8 => 32,
         _ => 0,
@@ -101,7 +102,7 @@ pub(super) const fn gu_qk(ty: u32) -> usize {
 /// Values per block of the down types (`d_qk`), 0 for any other.
 pub(super) const fn d_qk(ty: u32) -> usize {
     match ty {
-        23 | 16 | 17 | 18 | 21 | 22 => 256,
+        23 | 16 | 17 | 18 | 21 | 22 | TRELLIS_EXPERT_KIND => 256,
         42 => 64,
         20 | 7 | 8 => 32,
         _ => 0,

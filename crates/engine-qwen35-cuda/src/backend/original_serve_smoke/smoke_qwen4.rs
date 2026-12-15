@@ -5,6 +5,7 @@
 //! * `LELEKA_ORIGINAL_SERVE_SMOKE=yes` and `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1`   explicit opt-ins;
 //! * `LELEKA_QWEN4_DIR`, `LELEKA_QWEN4_SHA256`   the shard directory and both shard digests (comma separated);
 //! * `LELEKA_Q4_MTP_PACK`, `LELEKA_Q4_MTP_STAGING`   the converted draft pack and its staging directory;
+//! * `LELEKA_EXPERT_WEIGHTS_DIR` / `_ARM`      routed experts from weight files instead of the GGUF;
 //! * `LELEKA_Q4_PROMPT_IDS` (comma separated token ids) or `LELEKA_Q4_PROMPT` (text, tokenized by the model's own
 //!   tokenizer); `LELEKA_Q4_MAX_NEW` (default 16);
 //! * `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto` and the other `LELEKA_ORIGINAL_SERVE_*` settings of the other smokes.
@@ -37,7 +38,11 @@ fn shards() -> [VerifiedGgufFile; 2] {
 /// The binding of the shards under the Qwen4-35B kernel set, with the draft pack and the mapped expert source.
 fn binding_and_tokenizer() -> (ModelBinding, Tokenizer, u32) {
     let [first, second] = shards();
-    let artifact = Qwen4ExpArtifact::bind(first, second).expect("the published shards bind");
+    let mut artifact = Qwen4ExpArtifact::bind(first, second).expect("the published shards bind");
+    let settings = std::sync::Arc::new(crate::settings::Settings::from_environment());
+    if let Some(weights) = crate::model_binding::expert_weights::request(&settings).expect("expert weight options") {
+        weights.attach(&mut artifact, QWEN4_35B.geometry.trunk_layers).expect("the expert weight files attach");
+    }
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
         &metadata.model,
@@ -49,7 +54,6 @@ fn binding_and_tokenizer() -> (ModelBinding, Tokenizer, u32) {
     .expect("the model's tokenizer builds");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("the header names the EOS");
     let serving = qwen4_serving();
-    let settings = std::sync::Arc::new(crate::settings::Settings::from_environment());
     let served = ServedArtifact::new(artifact, serving, settings);
     let mut binding = ModelBinding::from_artifact_with_pinned_mtp(
         served,
@@ -96,13 +100,41 @@ fn requests(tokenizer: &Tokenizer) -> Vec<(usize, Vec<u32>)> {
         .filter(|item| !item.trim().is_empty())
         .map(|item| {
             let (count, ids) = item.split_once(':').expect("a request is max_new:id,id,..");
-            let ids = match ids.strip_prefix('@') {
-                Some(text) => tokenizer.encode(&text.replace("\\n", "\n"), true).expect("the prompt tokenizes"),
-                None => ids.split(',').map(|id| id.trim().parse().expect("a token id")).collect(),
+            let ids = match (ids.strip_prefix('@'), ids.strip_prefix('<')) {
+                (Some(text), _) => tokenizer.encode(&text.replace("\\n", "\n"), true).expect("the prompt tokenizes"),
+                (None, Some(path)) => {
+                    let text = std::fs::read_to_string(path).expect("the prompt file is readable");
+                    tokenizer.encode(&text, true).expect("the prompt tokenizes")
+                }
+                (None, None) => ids.split(',').map(|id| id.trim().parse().expect("a token id")).collect(),
             };
             (count.trim().parse().expect("max_new is a number"), ids)
         })
         .collect()
+}
+
+/// `LELEKA_Q4_FORCE_LIST`: teacher-forced passes over texts, each `prefix:count:path` (separated by `;`). The first
+/// `prefix` tokens of the file are the prompt and the next `count` are decoded along the text (`quality_force`), so the
+/// `LELEKA_TRACE_LOGPROBS` rows give the model's distribution at every position of one fixed text.
+fn forced_requests(stack: &mut super::OriginalServeStack<'_, '_>, (tokenizer, eos): (&Tokenizer, u32)) {
+    let Ok(list) = env::var("LELEKA_Q4_FORCE_LIST") else { return };
+    for (number, item) in list.split(';').filter(|item| !item.is_empty()).enumerate() {
+        let mut parts = item.splitn(3, ':');
+        let mut next = || parts.next().expect("a forced pass is prefix:count:path");
+        let (prefix, count): (usize, usize) =
+            (next().parse().expect("prefix is a number"), next().parse().expect("count is a number"));
+        let text = std::fs::read_to_string(next()).expect("the forced text is readable");
+        let ids = tokenizer.encode(&text, false).expect("the forced text tokenizes");
+        assert!(prefix > 0 && prefix < ids.len(), "the prefix must be inside the text ({} tokens)", ids.len());
+        let end = ids.len().min(prefix + count);
+        eprintln!("FORCED {number} begin: prefix {prefix}, forced {}, of {} text tokens", end - prefix, ids.len());
+        eprintln!("FORCED {number} ids: {:?}", &ids[..end]);
+        crate::qwen_forward::quality_force::set(Some(ids[..end].iter().map(|&id| id as i32).collect()));
+        let (outcome, tokens) = collect(stack, &request(&ids[..prefix], end - prefix, None, eos));
+        crate::qwen_forward::quality_force::set(None);
+        report_timing(stack, "forced", tokens.len());
+        eprintln!("FORCED {number} end: {outcome:?}, produced {}", tokens.len());
+    }
 }
 
 /// Every request of the run, one after the other.
@@ -160,6 +192,7 @@ pub(super) fn run() {
     with_qwen4_context(env_or("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 28), |context| {
         let mut stack = open_stack(&binding, context, stack_config());
         eprintln!("DBG[{:.0}s] qwen4: stack open", dbg_el());
+        forced_requests(&mut stack, (&tokenizer, eos));
         greedy_requests(&mut stack, (&tokenizer, eos));
         stack.close().expect("stack cleanup failed");
     });

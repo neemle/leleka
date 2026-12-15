@@ -5,6 +5,7 @@ use super::{
     BOUNDS, Context, D, Error, FORMATS, GU, GroupArena, H, HQ, IDENTITY, Layout, MmqFormat, MmqWorkspace,
     OriginalGroupBank, ROW_IDS, Result, WD, WG, X, XQ, asset, combine, ffi,
 };
+use leleka_model_format::qwen4exp::ServedExpertForm;
 
 pub(super) fn kind(f: MmqFormat) -> u32 {
     match f {
@@ -17,13 +18,25 @@ pub(super) fn kind(f: MmqFormat) -> u32 {
         MmqFormat::Iq4XsGateUp => 23,
         MmqFormat::Iq4NlGateUp | MmqFormat::Iq4NlDown => 20,
         MmqFormat::Q2Down => 42,
+        MmqFormat::Q8GateUp | MmqFormat::Q8Down | MmqFormat::TrellisGateUp | MmqFormat::TrellisDown => {
+            weight_file_kind(f)
+        }
     }
+}
+/// The kind of a format of expert weight files: that of the form its bank is served in.
+fn weight_file_kind(f: MmqFormat) -> u32 {
+    let q8 = matches!(f, MmqFormat::Q8GateUp | MmqFormat::Q8Down);
+    if q8 { ServedExpertForm::Q8 } else { ServedExpertForm::Trellis }.kind()
 }
 pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
     128 * f.tile_stride() * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024
 }
-/// Whether the active kernel set has the kernels of `f`: the formats of the Qwen4-35B files exist only in its images.
-pub(super) fn served(f: MmqFormat) -> bool {
+/// Whether a bank serving `weight_files` has the kernels of `f`: the formats of the Qwen4-35B files exist only in the
+/// images of that kernel set, and those of weight files only in a bank told to serve their form.
+pub(super) fn served(f: MmqFormat, weight_files: Option<ServedExpertForm>) -> bool {
+    if f.weight_file_form().is_some_and(|form| weight_files != Some(form)) {
+        return false;
+    }
     !f.qwen4_only() || crate::arch_ptx::active_kernel_set().id == leleka_model_profile::QWEN4_35B.id
 }
 pub(super) fn format_index(f: MmqFormat) -> Result<usize> {
@@ -51,7 +64,7 @@ impl Context<'_> {
         let mut owner = self.native_integer_iq3_mmq_original_formats_workspace()?;
         let result = (|| {
             let sms = owner.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
-            owner.original_group = Some(OriginalGroupBank::new(self, sms, capacity, false)?);
+            owner.original_group = Some(OriginalGroupBank::new(self, sms, capacity, false, None)?);
             Ok(())
         })();
         if let Err(e) = result {

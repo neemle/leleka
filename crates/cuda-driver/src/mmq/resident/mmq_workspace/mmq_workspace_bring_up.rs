@@ -32,6 +32,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
             native_activation: None,
             native_integer: None,
             original_group: None,
+            weight_file_experts: None,
         };
         if let Err(e) = owner.bring_up(native_policy, integer_policy, sizes) {
             return combine(Err(e), owner.close());

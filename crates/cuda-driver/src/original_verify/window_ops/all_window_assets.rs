@@ -167,8 +167,9 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
             assets.extend(qsa::daily_assets(&policy.qsa));
             assets.extend(qsa::fused_prelude::assets(policy.qsa.fused_prelude));
         }
-        if self.moe.is_some() {
+        if let Some(binding) = &self.moe {
             assets.extend(moe::assets());
+            assets.extend(moe::trellis_assets(binding.formats()));
             if policy.gu_swiglu {
                 assets.push(&sm120::GU_SWIGLU);
             }

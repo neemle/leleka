@@ -36,6 +36,8 @@ pub(crate) enum MoeMatrixKind {
     DenseIq4Xs,
     Q8_0,
     DenseIq4Nl,
+    /// Trellis experts of weight files, each row its code blocks and then their scales.
+    TrellisRows,
 }
 #[derive(Clone, Copy)]
 struct Matrix {
