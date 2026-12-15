@@ -207,8 +207,8 @@ fn load_moe<'ctx>(
 }
 
 /// The prompt executor with its MTP drafter: from the RT directory, or the full MTP owner over the pinned pack.
-pub(super) fn open_executor<'a, 'ctx>(
-    binding: &'a ModelBinding,
+pub(super) fn open_executor<'ctx>(
+    binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     opening: &ExecutorOpening<'_>,
     weights: &Weights<'ctx>,
@@ -234,8 +234,8 @@ pub(super) fn open_executor<'a, 'ctx>(
 }
 
 /// The executor over the pinned pack's cache with the full MTP owner installed.
-fn open_full_mtp_executor<'a, 'ctx>(
-    binding: &'a ModelBinding,
+fn open_full_mtp_executor<'ctx>(
+    binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     session: &mut QwenSession<'ctx>,
     weights: &Weights<'ctx>,

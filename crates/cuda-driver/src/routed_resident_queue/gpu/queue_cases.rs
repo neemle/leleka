@@ -52,8 +52,8 @@ pub(super) struct QueueProof<'a, 'c, 'q, 'x, 'r> {
     pub(super) report: &'r mut Report,
 }
 /// Runs one case: the original path first, then the queue, the refusals and (when asked) the fault passes.
-pub(super) fn case<'a>(
-    context: &'a Context<'_>,
+pub(super) fn case(
+    context: &Context<'_>,
     foreign: &Context<'_>,
     queue: &mut RoutedResidentQueue<'_>,
     spec: CaseSpec,
