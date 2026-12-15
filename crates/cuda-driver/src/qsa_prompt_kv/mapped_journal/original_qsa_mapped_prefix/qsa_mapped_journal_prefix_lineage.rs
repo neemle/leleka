@@ -123,7 +123,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         w.validate_context(self.owner.context)?;
         // Every producer has drained before coverage changes. Positional rejected
         // cells remain initialized but become unreachable through genuine bounds.
-        self.owner.context.synchronize().inspect_err(|e| {
+        self.owner.context.synchronize().inspect_err(|_| {
             self.failed = true;
         })?;
         // Original commit/rewind changes reachable end only. Future cached cells

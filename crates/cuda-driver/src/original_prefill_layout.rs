@@ -145,7 +145,7 @@ impl PrefillLayoutOptions {
         let t = self.capacity;
         let mut a = Alloc::new(PrefillPhase::Common);
         self.take_common(&mut a, t)?;
-        let (shared_region_offset, shared_region_bytes) = self.take_shared_region(&mut a, t)?;
+        let (shared_region_offset, shared_region_bytes) = self.take_shared_region(&mut a)?;
         self.take_dequant_slots(&mut a)?;
         self.take_mmq_groups(&mut a, t)?;
         let ring_slots = self.take_ring(&mut a)?;
@@ -222,7 +222,7 @@ impl PrefillLayoutOptions {
     }
 
     /// The attention / MoE halves share one region; returns its `(offset, bytes)`.
-    fn take_shared_region(&self, a: &mut Alloc, t: usize) -> Result<(usize, usize)> {
+    fn take_shared_region(&self, a: &mut Alloc) -> Result<(usize, usize)> {
         let mut shared = [gdn(self)?, qsa(self)?, moe(self)?];
         let shared_region_bytes = shared.iter().map(|x| x.used).max().ok_or(Error::InvalidSize)?;
         let shared_region_offset = a.take("attention_moe_region", shared_region_bytes, 1)?;

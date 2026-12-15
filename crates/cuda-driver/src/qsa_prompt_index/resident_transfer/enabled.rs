@@ -120,7 +120,7 @@ impl Transfer {
         ranges: &[(u64, u64, usize)],
     ) -> Result<()> {
         let side = self.begin_preflight(c, w, ranges)?;
-        let g = c.enter().inspect_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             poison_failed(c, w);
         })?;
         let b = w.blas()?;
@@ -195,7 +195,7 @@ impl Transfer {
         let side = self.side.as_ref().ok_or(Error::ContextPoisoned)?;
         let (_, _, e2) = self.handles.get().ok_or(Error::ContextPoisoned)?;
         w.validate_context(c)?;
-        let g = c.enter().inspect_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             w.mark_failed();
             c.poison();
             c.retain_driver();
@@ -222,7 +222,7 @@ impl Transfer {
         }
         let side = self.side.as_ref().ok_or(Error::ContextPoisoned)?;
         let (stream, _, _) = self.handles.get().ok_or(Error::ContextPoisoned)?;
-        let g = c.enter().inspect_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             c.poison();
             c.retain_driver();
         })?;
@@ -252,7 +252,7 @@ impl Transfer {
         // Private callers derive each address and checked byte extent from actual
         // initialized mapped/device owners; reject overflow and overlap prewrite.
         check_ranges(ranges)?;
-        let g = c.enter().inspect_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             poison_failed(c, w);
         })?;
         let b = w.blas()?;
@@ -277,7 +277,7 @@ impl Transfer {
             return Err(Error::ContextPoisoned);
         }
         check_ranges(ranges)?;
-        let g = c.enter().inspect_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             poison_failed(c, w);
         })?;
         let b = w.blas()?;

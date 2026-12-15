@@ -176,7 +176,7 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
     ) -> Result<()> {
         let DirectRun { actual, packets, cancelled } = run;
         let SwigluHidden { buffer: hidden, values: hidden_values } = hidden;
-        let (binding, pairs, selection) = (self.binding, self.pairs, self.selection);
+        let (binding, selection) = (self.binding, self.selection);
         let kind = self.weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
         let format = down_format(kind)?;
         let selections = self.packet_selections(packets)?;

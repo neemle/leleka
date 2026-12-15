@@ -64,7 +64,7 @@ impl<'ctx> Context<'ctx> {
         for (i, n) in sizes.into_iter().enumerate() {
             workspace.buffers[i] = Some(self.allocate(n)?)
         }
-        let g = self.enter().inspect_err(|e| {
+        let g = self.enter().inspect_err(|_| {
             self.poison();
             self.retain_driver();
         })?;

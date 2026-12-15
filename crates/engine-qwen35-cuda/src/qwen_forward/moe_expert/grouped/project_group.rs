@@ -201,7 +201,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         hidden: ResidentHidden<'_, 'ctx>,
     ) -> Result<()> {
         let ResidentHidden { buffer: hidden, values: hidden_values } = hidden;
-        let (binding, pairs, scope, selection) = (self.binding, self.pairs, self.scope, self.selection);
+        let (binding, scope, selection) = (self.binding, self.scope, self.selection);
         let (kind, format) = down_kind_format(self.weights, selection)?;
         let selections = self.free_selections(down)?;
         if cancelled() {

@@ -216,7 +216,6 @@ impl<'ctx> GrNativeBatch<'ctx> {
         w0: ffi::BufferHandle,
         flags: ffi::BufferHandle,
     ) -> Result<()> {
-        let t = self.tokens as i64;
         args.push(self.scan(7, 10240, 3)?);
         args.push(self.scan(12, 4, 6)?);
         self.push_mix_kernel_args(args, w0, flags)

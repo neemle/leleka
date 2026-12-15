@@ -109,7 +109,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.quantizer.ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn quantize_device_mixed(&self, input: ffi::BufferHandle) -> Result<()> {
-        let b = self.bank()?;
+        self.bank()?;
         let l = layout(MmqFormat::Iq3XxsGateUp, GroupWidths::active().gate_up(), self.total, 64)?;
         let qh = self.handle(XQ, 0, l.packed, 16)?;
         let ids = self.handle(ROW_IDS, 0, self.total as usize * 4, 4)?;

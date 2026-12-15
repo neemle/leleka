@@ -11,7 +11,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(n).map_err(|_| Error::HostAllocation)?;
         bytes.resize(n, 0);
-        let g = self.context.enter().inspect_err(|error| {
+        let g = self.context.enter().inspect_err(|_| {
             self.failed = true;
             self.context.poison();
             self.context.retain_driver();

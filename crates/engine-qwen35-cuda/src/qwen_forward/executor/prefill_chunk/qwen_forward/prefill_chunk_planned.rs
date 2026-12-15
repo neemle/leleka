@@ -176,14 +176,14 @@ impl QwenForward {
     /// The cancellation fence, the test observer of the device GDN verification and the output head.
     fn finish_prefill_chunk<'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
-        gdn: &GdnPlan<'_>,
+        _gdn: &GdnPlan<'_>,
         output: &OutputStage<'_, '_>,
         (chunk, previous): (&mut QwenChunkTxn<'_, 'driver>, &[Option<InjectedResidual>]),
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         Self::ensure_live(&mut *cancelled)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if gdn.lease.is_some() {
+        if _gdn.lease.is_some() {
             chunk.materialize_device_gdn_observer(env.binding, env.dense, &mut *cancelled)?;
         }
         Self::execute_chunk_head(env, output, chunk, previous, cancelled)

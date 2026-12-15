@@ -139,7 +139,7 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     fn launch_gate(&mut self, ws: &mut NativeBatchWorkspace<'ctx>, mut args: KernelArguments) -> Result<()> {
         let context = self.owner.context;
         let blas = ws.blas()?;
-        let guard = context.enter().inspect_err(|e| {
+        let guard = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
         })?;

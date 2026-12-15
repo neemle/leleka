@@ -99,7 +99,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     pub(super) fn init_resources(&mut self, sizes: [usize; 11]) -> Result<()> {
         let context = self.context;
         self.allocate_buffers(sizes)?;
-        let guard = context.enter().inspect_err(|e| {
+        let guard = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
         })?;

@@ -37,7 +37,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         for (i, n) in self.sizes.into_iter().enumerate() {
             self.buffers[i] = Some(context.allocate(n)?);
         }
-        let g = context.enter().inspect_err(|error| {
+        let g = context.enter().inspect_err(|_| {
             self.failed = true;
             context.poison();
             context.retain_driver();

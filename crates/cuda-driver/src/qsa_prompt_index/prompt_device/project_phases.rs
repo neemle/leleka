@@ -120,7 +120,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         let mut flags = [0u8; 64];
         let context = self.context;
         let blas = ws.blas()?;
-        let guard = context.enter().inspect_err(|e| {
+        let guard = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
         })?;
@@ -266,7 +266,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
             KernelArguments::new(vec![B::Address(input), B::Address(qf), B::Address(half), B::I64(t as i64)]);
         let context = self.context;
         let blas = ws.blas()?;
-        let guard = context.enter().inspect_err(|e| {
+        let guard = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
         })?;
