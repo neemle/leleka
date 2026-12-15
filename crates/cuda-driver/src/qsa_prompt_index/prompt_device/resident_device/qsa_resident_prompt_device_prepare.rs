@@ -73,10 +73,10 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         ws.reject_alias(weight, bytes)?;
         self.reject_weight_overlap(weight, bytes)?;
         let mut mark = crate::command_profile::enabled().then(std::time::Instant::now);
-        let appended = kv.append_resident_arena(ws, stage, prior, &self)?;
+        let appended = kv.append_resident_arena(ws, stage, prior, self)?;
         lap(&mut mark, 11, "kv append");
         let attended = OriginalQsaAttendedKv { stage, kv, snapshot: appended.final_prefix() };
-        attention.attend_resident_arena(ws, attended, &self)?;
+        attention.attend_resident_arena(ws, attended, self)?;
         lap(&mut mark, 12, "attend");
         let half = self.run_gate(ws)?;
         lap(&mut mark, 13, "gate");
