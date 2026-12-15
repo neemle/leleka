@@ -2,128 +2,8 @@
 
 use super::*;
 
-#[derive(Default)]
-struct Trace {
-    log: Vec<String>,
-    fail_at: Option<String>,
-}
-impl Trace {
-    fn note(&mut self, s: String) -> Result<()> {
-        let fail = self.fail_at.as_deref().is_some_and(|f| s.split_whitespace().next() == Some(f));
-        self.log.push(s);
-        if fail { Err(Error::InvalidDriverValue("trace")) } else { Ok(()) }
-    }
-}
-fn r(rows: Rows) -> String {
-    format!("{}..{}g{}", rows.begin, rows.end, rows.group)
-}
-impl WindowOps for Trace {
-    fn embed(&mut self) -> Result<()> {
-        self.note("embed".into())
-    }
-    fn layers(&self) -> usize {
-        48
-    }
-    fn stamp(&mut self, l: usize, s: usize) -> Result<()> {
-        self.note(format!("stamp {l}.{s}"))
-    }
-    fn ple_layer1(&mut self, x: Rows) -> Result<()> {
-        self.note(format!("ple {}", r(x)))
-    }
-    fn hc_read(&mut self, l: usize, h: HcHalf, a: bool, x: Rows) -> Result<()> {
-        self.note(format!("hc {l} {:?} apply={a} {}", h, r(x)))
-    }
-    fn quantize_q8_1(&mut self, l: usize, s: QuantSource, x: Rows) -> Result<()> {
-        self.note(format!("quant {l} {s:?} {}", r(x)))
-    }
-    fn mmvq(&mut self, l: usize, p: Projection, x: Rows) -> Result<()> {
-        self.note(format!("mmvq {l} {p:?} {}", r(x)))
-    }
-    fn gdn_conv(&mut self, g: usize, x: Rows) -> Result<()> {
-        self.note(format!("conv g{g} {}", r(x)))
-    }
-    fn gdn_alpha_beta(&mut self, g: usize, x: Rows) -> Result<()> {
-        self.note(format!("ab g{g} {}", r(x)))
-    }
-    fn gdn_recurrence(&mut self, g: usize, x: Rows) -> Result<()> {
-        self.note(format!("rec g{g} {}", r(x)))
-    }
-    fn qsa_index_k(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("idxk q{q} {} b={b}", r(x)))
-    }
-    fn qsa_k_norm_rope(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("knr q{q} {} b={b}", r(x)))
-    }
-    fn qsa_tail_snapshot(&mut self, q: usize) -> Result<()> {
-        self.note(format!("tail q{q}"))
-    }
-    fn qsa_kv_append(&mut self, q: usize, x: Rows) -> Result<()> {
-        self.note(format!("kv q{q} {}", r(x)))
-    }
-    fn qsa_indexer_append(&mut self, q: usize, x: Rows) -> Result<()> {
-        self.note(format!("iapp q{q} {}", r(x)))
-    }
-    fn qsa_q_path(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("qpath q{q} {} b={b}", r(x)))
-    }
-    fn qsa_index_q_path(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("iqpath q{q} {} b={b}", r(x)))
-    }
-    fn qsa_block_scores_topk(&mut self, q: usize, x: Rows) -> Result<()> {
-        self.note(format!("scores q{q} {}", r(x)))
-    }
-    fn qsa_kv_resolve(&mut self, q: usize, x: Rows) -> Result<()> {
-        self.note(format!("resolve q{q} {}", r(x)))
-    }
-    fn qsa_decode_attention(&mut self, q: usize, x: Rows) -> Result<()> {
-        self.note(format!("attn q{q} {}", r(x)))
-    }
-    fn qsa_gate(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("gate q{q} {} b={b}", r(x)))
-    }
-    fn router(&mut self, l: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("router {l} {} b={b}", r(x)))
-    }
-    fn doorbell(&mut self, x: Rows) -> Result<()> {
-        self.note(format!("doorbell {}", r(x)))
-    }
-    fn shared_expert(&mut self, l: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("shared {l} {} b={b}", r(x)))
-    }
-    fn quantize_expert_input(&mut self, l: usize, x: Rows) -> Result<()> {
-        self.note(format!("xq {l} {}", r(x)))
-    }
-    fn wait_plan(&mut self, ring: u32, x: Rows) -> Result<()> {
-        self.note(format!("waitA {ring} {}", r(x)))
-    }
-    fn expert_groups(&mut self, l: usize, x: Rows, t: ExpertTier) -> Result<()> {
-        self.note(format!("experts {l} {t:?} {}", r(x)))
-    }
-    fn wait_copies(&mut self, ring: u32) -> Result<()> {
-        self.note(format!("waitB {ring}"))
-    }
-    fn pcie_stage(&mut self, l: usize, x: Rows) -> Result<()> {
-        self.note(format!("stage {l} {}", r(x)))
-    }
-    fn wait_cpu(&mut self, ring: u32) -> Result<()> {
-        self.note(format!("waitM {ring}"))
-    }
-    fn copy_cpu_rows(&mut self, x: Rows, only: bool) -> Result<()> {
-        self.note(format!("cpurows {} only={only}", r(x)))
-    }
-    fn hit_add(&mut self, x: Rows) -> Result<()> {
-        self.note(format!("hitadd {}", r(x)))
-    }
-    fn combine(&mut self, l: usize, x: Rows, b: bool) -> Result<()> {
-        self.note(format!("combine {l} {} b={b}", r(x)))
-    }
-    fn final_write(&mut self, x: Rows) -> Result<()> {
-        self.note(format!("final {}", r(x)))
-    }
-    fn head(&mut self, t: usize) -> Result<()> {
-        self.note(format!("head {t}"))
-    }
-}
+mod trace;
+use trace::Trace;
 
 fn record(t: usize, groups: usize, ple: bool) -> Vec<String> {
     let mut o = Trace::default();
@@ -169,21 +49,29 @@ fn a_resident_only_window_records_no_pcie_or_cpu_leg() {
         for leg in ["waitB", "experts 0 Pcie", "cpurows"] {
             assert!(full.iter().any(|s| s.starts_with(leg)), "the full window records {leg}");
         }
-        let kept = |log: &[String]| {
-            log.iter()
-                .filter(|s| ["waitA", "experts", "combine", "final", "doorbell"].iter().any(|k| s.starts_with(k)))
-                .filter(|s| !s.contains("Pcie"))
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(kept(&o.log), kept(&full), "plan wait, VRAM groups, combine and final write stay in order");
-        // a single-group window still stamps every post stage of every layer, in order
+        assert_eq!(
+            lines_kept_by_a_resident_window(&o.log),
+            lines_kept_by_a_resident_window(&full),
+            "plan wait, VRAM groups, combine and final write stay in order"
+        );
         if groups == 1 {
-            let stamps: Vec<&String> = o.log.iter().filter(|s| s.starts_with("stamp 5.")).collect();
-            let post: Vec<&str> = stamps.iter().map(|s| s.as_str()).skip_while(|s| *s != "stamp 5.19").collect();
-            assert_eq!(post, ["stamp 5.19", "stamp 5.20", "stamp 5.21", "stamp 5.22", "stamp 5.23", "stamp 5.24"]);
+            assert_every_post_stage_of_layer_five_is_stamped(&o.log);
         }
     }
+}
+
+fn lines_kept_by_a_resident_window(log: &[String]) -> Vec<String> {
+    log.iter()
+        .filter(|s| ["waitA", "experts", "combine", "final", "doorbell"].iter().any(|k| s.starts_with(k)))
+        .filter(|s| !s.contains("Pcie"))
+        .cloned()
+        .collect()
+}
+
+fn assert_every_post_stage_of_layer_five_is_stamped(log: &[String]) {
+    let stamps: Vec<&String> = log.iter().filter(|s| s.starts_with("stamp 5.")).collect();
+    let post: Vec<&str> = stamps.iter().map(|s| s.as_str()).skip_while(|s| *s != "stamp 5.19").collect();
+    assert_eq!(post, ["stamp 5.19", "stamp 5.20", "stamp 5.21", "stamp 5.22", "stamp 5.23", "stamp 5.24"]);
 }
 
 #[test]
