@@ -106,10 +106,10 @@ class AlertsModeTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         document = sarif([HIGH], [result("py/sql-injection", "a.py")])
         pathlib.Path(self.dir.name, "python.sarif").write_text(json.dumps(document), encoding="utf-8")
-        self.argv = ["alerts", "--repo", "o/r", "--base-ref", "refs/heads/main", "--sarif", self.dir.name]
+        self.argv = ["alerts", "--repo", "o/r", "--base-ref", "refs/heads/main", "--sarif", self.dir.name, "--category", "/language:python"]
 
     def run_with(self, alerts):
-        with mock.patch.object(sast_gate, "fetch_alerts", return_value=alerts):
+        with mock.patch.object(sast_gate, "fetch_baseline", return_value=alerts):
             return sast_gate.main(self.argv)
 
     def test_a_new_blocking_finding_fails(self):
@@ -122,8 +122,31 @@ class AlertsModeTest(unittest.TestCase):
         self.assertEqual(self.run_with(None), 0)
 
     def test_an_api_error_fails_closed(self):
-        with mock.patch.object(sast_gate, "fetch_alerts", side_effect=sast_gate.GateError("boom")):
+        with mock.patch.object(sast_gate, "fetch_baseline", side_effect=sast_gate.GateError("boom")):
             self.assertEqual(sast_gate.main(self.argv), 2)
+
+
+class FetchBaselineTest(unittest.TestCase):
+    def fetch(self, analyses, alerts, category="/language:python"):
+        answers = {"analyses": analyses, "alerts": alerts}
+        with mock.patch.object(sast_gate, "gh_api_list", side_effect=lambda endpoint: answers[endpoint.split("?")[0].rsplit("/", 1)[1]]):
+            return sast_gate.fetch_baseline("o/r", "refs/heads/main", "CodeQL", sast_gate.normalized(category))
+
+    def with_category(self, found, category):
+        found["most_recent_instance"]["category"] = category
+        return found
+
+    def test_a_ref_without_an_analysis_of_the_category_has_no_baseline(self):
+        self.assertIsNone(self.fetch([], []))
+        self.assertIsNone(self.fetch([{"category": "/language:rust"}], []))
+
+    def test_the_baseline_holds_only_the_alerts_of_the_category(self):
+        mine = self.with_category(alert("a", "p.py", "high"), "/language:python")
+        other = self.with_category(alert("b", "q.rs", "high"), "/language:rust")
+        self.assertEqual(self.fetch([{"category": "/language:python/"}], [mine, other]), [mine])
+
+    def test_an_analysis_without_alerts_is_an_empty_baseline_and_not_a_missing_one(self):
+        self.assertEqual(self.fetch([{"category": "/language:python"}], []), [])
 
 
 class ShellcheckModeTest(unittest.TestCase):

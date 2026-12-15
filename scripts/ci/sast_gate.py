@@ -5,9 +5,10 @@ A finding is a (rule, path) pair. The head holds a NEW finding when it has more 
 Line numbers are ignored on purpose: an edit above a known finding must not make it new.
 
 Usage:
-  sast_gate.py alerts --repo OWNER/NAME --base-ref refs/heads/main --sarif FILE_OR_DIR [--min-band high] [--levels error]
-      head = the SARIF file, or the *.sarif files of the directory, of this run, baseline = the code-scanning alerts of --base-ref (open and dismissed) of the same tool.
-      A baseline ref without any analysis passes with a warning: the gate arms itself once the first analysis of the base ref exists.
+  sast_gate.py alerts --repo OWNER/NAME --base-ref refs/heads/main --sarif FILE_OR_DIR --category CATEGORY [--min-band high] [--levels error]
+      head = the SARIF file, or the *.sarif files of the directory, of this run, baseline = the code-scanning alerts of --base-ref
+      (open and dismissed) of the same tool and category. A base ref without an analysis of that tool and category passes with a warning:
+      the gate arms itself once the first such analysis exists.
   sast_gate.py shellcheck --head HEAD.json --base BASE.json
       head and baseline = ShellCheck json1 output of the head checkout and of the base checkout.
 
@@ -108,14 +109,26 @@ def alert_findings(alerts, min_band, levels):
     return found
 
 
-def fetch_alerts(repo, ref, tool):
-    endpoint = f"repos/{repo}/code-scanning/alerts?ref={ref}&tool_name={tool}&per_page=100"
+def normalized(category):
+    return (category or "").strip("/")
+
+
+def gh_api_list(endpoint):
     done = subprocess.run(["gh", "api", "--paginate", "--slurp", endpoint], capture_output=True, text=True, check=False)
     if done.returncode != 0:
         if NO_ANALYSIS in (done.stderr + done.stdout).lower():
-            return None
+            return []
         raise GateError(f"gh api {endpoint} failed: {done.stderr.strip() or done.stdout.strip()}")
-    return [alert for page in json.loads(done.stdout) for alert in page]
+    return [item for page in json.loads(done.stdout) for item in page]
+
+
+def fetch_baseline(repo, ref, tool, category):
+    query = f"ref={ref}&tool_name={tool}&per_page=100"
+    analyses = gh_api_list(f"repos/{repo}/code-scanning/analyses?{query}")
+    if category not in {normalized(analysis.get("category")) for analysis in analyses}:
+        return None
+    alerts = gh_api_list(f"repos/{repo}/code-scanning/alerts?{query}")
+    return [a for a in alerts if normalized(a.get("most_recent_instance", {}).get("category")) == category]
 
 
 def new_findings(head, baseline):
@@ -135,9 +148,9 @@ def run_alerts(args):
     levels = set(args.levels.split(","))
     failed = False
     for tool, head in sorted(load_sarif_dir(args.sarif, args.min_band, levels).items()):
-        alerts = fetch_alerts(args.repo, args.base_ref, tool)
+        alerts = fetch_baseline(args.repo, args.base_ref, tool, normalized(args.category))
         if alerts is None:
-            print(f"::warning::{tool}: {args.base_ref} has no analysis yet, so there is no baseline; the gate arms after the first one")
+            print(f"::warning::{tool} {args.category}: {args.base_ref} has no analysis yet, so there is no baseline; the gate arms after the first one")
             continue
         base = alert_findings(alerts, args.min_band, levels)
         fresh = new_findings(head, base)
@@ -168,6 +181,7 @@ def build_parser():
     alerts.add_argument("--repo", required=True)
     alerts.add_argument("--base-ref", required=True)
     alerts.add_argument("--sarif", required=True)
+    alerts.add_argument("--category", required=True)
     alerts.add_argument("--min-band", choices=BANDS, default="high")
     alerts.add_argument("--levels", default="error")
     alerts.set_defaults(run=run_alerts)
