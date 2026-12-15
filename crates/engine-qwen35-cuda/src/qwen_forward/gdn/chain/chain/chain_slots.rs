@@ -4,7 +4,7 @@ use crate::qwen_forward::gdn::shape_of;
 
 use super::{
     BindingIdentity, Cell, Chain, Context, DeviceBuffer, DeviceOperand, DeviceProduct, Error, GdnMatrixKind,
-    GdnMatrixLayout, GdnShape, Product, QkReturn, QkScratch, Rc, RefCell, Result, Role, TokenLayer, allocate,
+    GdnMatrixLayout, Product, QkReturn, QkScratch, Rc, RefCell, Result, Role, TokenLayer, allocate,
     dispatch_projection, download, driver_error, validate_values,
 };
 

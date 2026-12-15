@@ -2,9 +2,8 @@
 //! spans, gathers one expert into the group bank and enqueues its projection, refusing aliased buffers.
 
 use super::{
-    BOUNDS, Command, Context, D, Error, FORMATS, GU, H, HQ, IDENTITY, OriginalGpuStream,
-    OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember, Producer, ROW_IDS, Result,
-    TMP, WD, WG, X, XQ, ffi,
+    BOUNDS, Command, Context, D, Error, GU, H, HQ, IDENTITY, OriginalGpuStream, OriginalStreamAllGatheredGroup,
+    OriginalStreamAllGroupProducer, OriginalStreamAllMember, Producer, ROW_IDS, Result, TMP, WD, WG, X, XQ, ffi,
 };
 
 impl<'ctx> OriginalStreamAllGroupProducer<'ctx> for Producer<'_, '_, 'ctx> {

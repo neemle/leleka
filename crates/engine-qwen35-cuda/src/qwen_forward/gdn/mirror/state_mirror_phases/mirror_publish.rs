@@ -2,9 +2,8 @@
 //! a chunk, adopt a sealed chunk's state, and close. A hit key is never published before replacement cleanup is done.
 
 use super::{
-    Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnShape, GdnStateKey, GdnStateMirror, MirrorAuthority,
-    MirrorNext, MirrorReadout, PendingContents, Result, StepBuffers, TokenLayer, allocate, driver_error, shape_of,
-    validate_values,
+    Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror, MirrorAuthority, MirrorNext,
+    MirrorReadout, PendingContents, Result, StepBuffers, TokenLayer, allocate, driver_error, shape_of, validate_values,
 };
 
 impl<'ctx> GdnStateMirror<'ctx> {

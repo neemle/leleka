@@ -2,7 +2,7 @@
 
 use super::fill_workers::{run_fill_workers, straddling_cut};
 use super::{
-    Context, EXPERTS, Error, GIB, LAYERS, META_CAP, N, NONE, OriginalExpertCache, OriginalFileExpertSource,
+    Context, EXPERTS, Error, GIB, META_CAP, N, NONE, OriginalExpertCache, OriginalFileExpertSource,
     OriginalResidentOptions, Result, SOURCE_CAP, abi, available_memory, combine, size_of, thread, vec_filled,
 };
 use crate::CurrentGuard;

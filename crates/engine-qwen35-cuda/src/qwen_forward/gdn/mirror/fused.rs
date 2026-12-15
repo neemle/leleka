@@ -2,8 +2,7 @@
 //! private resident buffer, key and candidate constructor, and adds no new authority. The canonical immutable host
 //! prior stays canonical; the candidate it returns is exactly the `MirrorNext` the unchanged `publish` consumes.
 use super::{
-    DeviceBuffer, Error, GdnPrior, GdnShape, GdnStateMirror, MirrorNext, Result, allocate, driver_error,
-    validate_values,
+    DeviceBuffer, Error, GdnPrior, GdnStateMirror, MirrorNext, Result, allocate, driver_error, validate_values,
 };
 use crate::qwen_forward::gdn::shape_of;
 

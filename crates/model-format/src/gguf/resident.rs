@@ -189,6 +189,6 @@ mod retained_lease_test {
 }
 
 mod next_source_id;
-pub use next_source_id::*;
+use next_source_id::*;
 mod verified_gguf_capture_retention;
 mod verified_gguf_file;

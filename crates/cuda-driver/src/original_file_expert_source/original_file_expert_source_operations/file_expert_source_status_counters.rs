@@ -2,8 +2,8 @@
 //! residency and pinned-byte counters, per-layer begin, and the host metadata charge and admission of extra bytes.
 
 use super::{
-    Context, Error, Exchange, GIB, LAYERS, LayerRole, META_CAP, NONE, OriginalFileExpertSource,
-    OriginalFileSourceCounters, Result, SOURCE_CAP, Stage, abi, available_memory, size_of,
+    Context, Error, Exchange, GIB, LayerRole, META_CAP, NONE, OriginalFileExpertSource, OriginalFileSourceCounters,
+    Result, SOURCE_CAP, Stage, abi, available_memory, size_of,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {

@@ -2,8 +2,8 @@
 //! threads, accounts hits and fetches, and closes or retains the source's arenas and stages.
 
 use super::{
-    AtomicUsize, EXPERTS, Error, Instant, LAYERS, Mutex, N, NONE, Ordering, OriginalFileExpertSource, Result, abi,
-    combine, thread,
+    AtomicUsize, EXPERTS, Error, Instant, Mutex, N, NONE, Ordering, OriginalFileExpertSource, Result, abi, combine,
+    thread,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {

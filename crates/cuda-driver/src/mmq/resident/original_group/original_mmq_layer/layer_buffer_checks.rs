@@ -4,7 +4,7 @@
 use crate::mmq::resident::original_group::GroupWidths;
 
 use super::{
-    D, DeviceBuffer, Error, FORMATS, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
+    D, DeviceBuffer, Error, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
     QueuedCommand, ROW_IDS, Result, STATUS, TMP, WD, WG, XQ, commands, ffi, layout,
 };
 

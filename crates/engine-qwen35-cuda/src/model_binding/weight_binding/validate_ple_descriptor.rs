@@ -2,10 +2,9 @@
 //! bound layers with their kinds. Also the test fixtures for `InputConstants` and `BindingIdentity`.
 
 #[cfg(test)]
-use super::{BindingIdentity, InputConstants};
+use super::{BindingIdentity, InputConstants, PLE_ROWS};
 use super::{
-    BoundLayer, BoundLayerKind, GlobalRole, InputBindingError, InputResult, LayerRole, PLE_ROWS, Qwen4ExpArtifact,
-    TensorRole,
+    BoundLayer, BoundLayerKind, GlobalRole, InputBindingError, InputResult, LayerRole, Qwen4ExpArtifact, TensorRole,
 };
 
 /// Admits the IQ4_NL n-gram table of `width` values a row and returns its rows.

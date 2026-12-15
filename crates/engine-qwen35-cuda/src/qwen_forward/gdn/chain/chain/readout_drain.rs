@@ -2,7 +2,7 @@
 //! `drain` bumps the epoch (invalidating every product), returns pooled slots and frees the rest.
 use crate::qwen_forward::gdn::shape_of;
 
-use super::{Chain, DeviceBuffer, Error, GdnShape, Product, Rc, Result, Role, download, driver_error};
+use super::{Chain, DeviceBuffer, Error, Product, Rc, Result, Role, download, driver_error};
 
 impl<'ctx> Chain<'ctx> {
     pub(in super::super::super) fn import_chunk_readout(

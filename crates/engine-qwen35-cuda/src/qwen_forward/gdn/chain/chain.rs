@@ -3,8 +3,8 @@
 
 use super::{
     BindingIdentity, Cell, Chain, Context, DeviceBuffer, DeviceOperand, DeviceProduct, Error, GdnLayerInput,
-    GdnMatrixKind, GdnMatrixLayout, GdnRowQueue, GdnShape, Product, QkReturn, QkScratch, QkvInput, QueueInputs,
-    QueuedRow, Rc, ReadoutClaim, RecurrenceBorrow, RefCell, Result, Role, ScalarRecurrenceBorrow, TokenLayer, allocate,
+    GdnMatrixKind, GdnMatrixLayout, GdnRowQueue, Product, QkReturn, QkScratch, QkvInput, QueueInputs, QueuedRow, Rc,
+    ReadoutClaim, RecurrenceBorrow, RefCell, Result, Role, ScalarRecurrenceBorrow, TokenLayer, allocate,
     dispatch_projection, download, driver_error, normalize_retained_qk, validate_values,
 };
 

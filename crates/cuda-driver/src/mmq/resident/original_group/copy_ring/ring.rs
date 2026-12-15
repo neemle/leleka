@@ -1,10 +1,10 @@
 //! Module root of the copy Ring: shared imports of its construction, init, prefetch, stage and gather files.
 
 use super::{
-    Api, COMMAND_CAP, Command, Context, DeviceBuffer, Drain, Error, FORMATS, GatherDest, GroupArena, HostStage, Job,
-    MmqFormat, OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, OriginalMmqCopySchedule, Rc,
-    ResidentExpertBankSpan, Result, Ring, RingArena, RingExperts, Slot, Source, TMP, TensorRole, combine, ffi,
-    host_stage, kind, serialize_ring, skip_expert_dma,
+    Api, COMMAND_CAP, Command, Context, DeviceBuffer, Drain, Error, GatherDest, GroupArena, HostStage, Job, MmqFormat,
+    OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan,
+    Result, Ring, RingArena, RingExperts, Slot, Source, TMP, TensorRole, combine, ffi, host_stage, kind,
+    serialize_ring, skip_expert_dma,
 };
 
 mod ring_construction;
