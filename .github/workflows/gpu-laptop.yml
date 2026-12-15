@@ -1,0 +1,66 @@
+name: GPU laptop
+
+# Real-GPU tests on a laptop RTX 3080 (sm_86) through the self-hosted runner in ci/gpu-runner.
+# This repository is public and a self-hosted runner executes whatever a workflow says, so: manual dispatch only
+# (no pull_request, pull_request_target, push or schedule), and the job runs only for the repository owner.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit of this repository to test (empty = the dispatched commit)
+        type: string
+        default: ''
+      groups:
+        description: Smoke groups of scripts/gpu-bringup/run_gpu_smokes.sh
+        type: string
+        default: driver-basic,seal-loads,new-pins,transport,gr,gdn,moe-mmq,qsa,mtp,dispatch,runtime-gr,runtime-gdn,runtime-moe,runtime-qsa,runtime-mtp
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-laptop
+  cancel-in-progress: false
+
+jobs:
+  smokes:
+    if: github.repository == 'neemle/leleka' && github.actor == 'paveldhq' && github.triggering_actor == 'paveldhq'
+    runs-on: [self-hosted, linux, x64, gpu-laptop]
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      # The work directory of the runner container: it outlives the job, so the next run compiles only what changed.
+      CARGO_TARGET_DIR: /work/target
+      SMOKE_SM86: '1'
+      SMOKE_TIMEOUT: '600'
+    steps:
+      # Baked into the runner image (ci/gpu-runner/gpu-preflight.sh): cool, idle and uncapped, or the job fails here.
+      - name: GPU pre-flight
+        run: gpu-preflight
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Build the test binaries
+        run: |
+          cargo test --locked -p leleka-cuda-driver --features cuda-driver,sm86 --no-run
+          cargo test --locked -p leleka-engine-qwen35-cuda --features sm86 --no-run
+      - name: GPU smoke groups
+        env:
+          SMOKE_GROUPS: ${{ inputs.groups || 'driver-basic' }}
+        run: scripts/gpu-bringup/run_gpu_smokes.sh --run --groups "$SMOKE_GROUPS" --run-dir "$RUNNER_TEMP/smokes"
+      - name: GPU was not capped during the run
+        if: always()
+        run: gpu-preflight --after
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-smoke-results
+          path: |
+            ${{ runner.temp }}/smokes/results.tsv
+            ${{ runner.temp }}/smokes/*/*.log
+          if-no-files-found: warn
