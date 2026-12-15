@@ -161,11 +161,11 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         let mut completed_scans = 0usize;
         let launch = MicroKernels { kernels, finite };
         for (row, row_args) in arguments.iter_mut().enumerate() {
-            for stage in 0..6 {
+            for (stage, stage_args) in row_args.iter_mut().enumerate() {
                 if commands.is_err() {
                     break;
                 }
-                let args = (&mut row_args[stage], &mut *scans);
+                let args = (stage_args, &mut *scans);
                 commands = self.micro_stage(launch, (row, stage), args, &mut completed_scans);
             }
             if commands.is_err() {

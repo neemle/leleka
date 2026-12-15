@@ -14,11 +14,11 @@ const CALLS: usize = 64;
 /// The authoritative K/V: synthetic INT8 codes and positive fp16 scales.
 fn synthetic_image(rng: &mut Rng) -> [Vec<u8>; 4] {
     let mut image = PAGE.map(|n| vec![0u8; n * N_BLOCKS]);
-    for run in 0..2 {
-        image[run].iter_mut().for_each(|b| *b = (rng.below(255) as i32 - 127) as i8 as u8);
+    for run in &mut image[..2] {
+        run.iter_mut().for_each(|b| *b = (rng.below(255) as i32 - 127) as i8 as u8);
     }
-    for run in 2..4 {
-        for s in image[run].as_chunks_mut::<2>().0.iter_mut() {
+    for run in &mut image[2..4] {
+        for s in run.as_chunks_mut::<2>().0.iter_mut() {
             s.copy_from_slice(&f16_from_f32(0.002 + 0.03 * rng.unit()).to_le_bytes());
         }
     }
@@ -229,8 +229,8 @@ impl<'c> Stream<'c> {
         let mut transport = c.original_qsa_resident_transport().expect("transport");
         let stage = std::array::from_fn(|i| pools.stage[i].handle.unwrap());
         transport.copy_prefix(w, host, stage, N_BLOCKS).expect("stage copy");
-        for i in 0..4 {
-            assert!(pools.stage[i].copy_to_owned(image[i].len()).unwrap() == image[i], "staged run {i}");
+        for (i, (stage, run)) in pools.stage.iter().zip(image).enumerate() {
+            assert!(stage.copy_to_owned(run.len()).unwrap() == *run, "staged run {i}");
         }
         transport
     }

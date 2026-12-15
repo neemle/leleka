@@ -118,14 +118,14 @@ impl OriginalVerifyProfile {
         let per = self.windows as f64;
         let mut out = String::new();
         let mut total = 0.0;
-        for k in 0..2 {
+        for (k, sums) in self.sum.iter().enumerate() {
             out += if k == 0 { " GDN layers:" } else { " | QSA layers:" };
-            for i in 0..PROFILE_STAMPS_PER_LAYER {
-                if self.sum[k][i] <= 0.0 {
+            for (name, &sum) in NAMES.iter().zip(sums) {
+                if sum <= 0.0 {
                     continue;
                 }
-                total += self.sum[k][i];
-                out += &format!(" {} {:.2}", NAMES[i], self.sum[k][i] / 1e6 / per);
+                total += sum;
+                out += &format!(" {} {:.2}", name, sum / 1e6 / per);
             }
         }
         out += &format!(" | total {:.2} ms/window over {} windows", total / 1e6 / per, self.windows);

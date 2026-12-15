@@ -143,8 +143,8 @@ impl Context<'_> {
             return Err(Error::InvalidSize);
         }
         let mut capacities = [(0usize, 0usize); MAX_ASYNC_COPY_PAIRS];
-        for i in 0..pairs.len() {
-            capacities[i] = self.admit_owned_pair(pairs, i)?;
+        for (i, capacity) in capacities.iter_mut().take(pairs.len()).enumerate() {
+            *capacity = self.admit_owned_pair(pairs, i)?;
         }
         admit_count_and_capacities(&capacities[..pairs.len()], self.budget)?;
         if self.is_poisoned() {

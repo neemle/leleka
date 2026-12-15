@@ -179,8 +179,8 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     pub(crate) fn release_gpu_waits(&mut self) -> Result<()> {
         self.released = true;
         let m = &self.physical.mapped;
-        for i in 10..=12 {
-            m[i].try_borrow_mut()
+        for cell in &m[10..=12] {
+            cell.try_borrow_mut()
                 .map_err(|_| Error::InvalidQwenShape)?
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
