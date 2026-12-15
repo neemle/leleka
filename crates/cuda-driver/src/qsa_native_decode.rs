@@ -5,9 +5,10 @@ use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, checked};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 pub const QSA_NATIVE_DECODE_BYTES: usize = 53_899_268; //52,326,400B scratch +1,572,864B output +4B status
-/// The split-K scratch, the merge grid (24 heads), the 6144-float query row and the finiteness scan of this decode are the
-/// Flash-Next sizes. On another kernel set (Qwen4-35B has 16 heads) the merge would read partials of heads that do not exist
-/// and take the rows at the wrong stride, so the decode refuses by name; the serving paths of Qwen4 do not run it (STRA-414).
+/// The split-K scratch, the merge grid (24 heads), the 6144-float query row and the finiteness scan of this decode are
+/// the Flash-Next sizes. On another kernel set (Qwen4-35B has 16 heads) the merge would read partials of heads that do
+/// not exist and take the rows at the wrong stride, so the decode refuses by name; the serving paths of Qwen4 do not
+/// run it (STRA-414).
 fn native_decode_geometry(dims: leleka_model_profile::Dims) -> Result<()> {
     if dims.heads == leleka_model_profile::FLASH_NEXT.geometry.dims().heads {
         Ok(())

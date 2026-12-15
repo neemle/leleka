@@ -19,7 +19,8 @@ pub(super) struct ModelPins {
 }
 
 impl ModelPins {
-    /// The pins of the model a kernel set serves: the shard digests of the first shipped profile of the kernel set `id`.
+    /// The pins of the model a kernel set serves: the shard digests of the first shipped profile of the kernel set
+    /// `id`.
     pub(super) fn of_kernel_set(id: &str) -> Self {
         let catalog = Catalog::shipped();
         let files = catalog

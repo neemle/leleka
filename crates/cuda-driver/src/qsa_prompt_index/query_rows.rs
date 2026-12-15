@@ -1,9 +1,9 @@
 //! The query rows of the QSA index program, as the kernels of the active kernel set lay them out (STRA-414).
 //!
-//! `qsa_split_q` writes the query of a token as `LK_N_HEAD` heads of `LK_HEAD_DIM` floats one after the other, with no gap
-//! between the tokens: 24 heads on Flash-Next (a row of 6144 floats), 16 heads on Qwen4-35B (a row of 4096). The RMS, the
-//! rotary launch and the finiteness scan of that query must be sized by the same row; a Flash-Next row on Qwen4 rotates
-//! the heads of the wrong token and scans words the kernels never wrote.
+//! `qsa_split_q` writes the query of a token as `LK_N_HEAD` heads of `LK_HEAD_DIM` floats one after the other, with no
+//! gap between the tokens: 24 heads on Flash-Next (a row of 6144 floats), 16 heads on Qwen4-35B (a row of 4096). The
+//! RMS, the rotary launch and the finiteness scan of that query must be sized by the same row; a Flash-Next row on
+//! Qwen4 rotates the heads of the wrong token and scans words the kernels never wrote.
 
 use leleka_model_profile::Dims;
 
@@ -48,8 +48,8 @@ mod tests {
             .collect()
     }
 
-    /// STRA-414: the index program launched 24 heads at a 6144-float stride and scanned `t * 6144` floats on Qwen4-35B, whose
-    /// split kernel writes 16 heads at a 4096-float stride.
+    /// STRA-414: the index program launched 24 heads at a 6144-float stride and scanned `t * 6144` floats on
+    /// Qwen4-35B, whose split kernel writes 16 heads at a 4096-float stride.
     #[test]
     fn a_row_is_the_heads_of_the_kernel_set_times_the_head_dimension() {
         let flash = QueryRows::of(FLASH_NEXT.geometry.dims());
