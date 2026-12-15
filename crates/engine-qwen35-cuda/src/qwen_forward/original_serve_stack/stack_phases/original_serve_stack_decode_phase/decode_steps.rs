@@ -42,12 +42,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         crate::bringup_trace!("DBG[{:.0}s] decode_phase start", dbg_el());
         let sampling = RequestSampling::new(request.params, request.path)?;
-        let n = request.prompt.len();
         let base = session.original_verified_base()?;
-        crate::bringup_trace!("DBG[{:.0}s] decode: base position {} (n-1 = {})", dbg_el(), base.position, n as u64 - 1);
-        if base.position != (n as u64 - 1) {
-            return Err(Error::IdentityMismatch.into());
-        }
+        check_base_position(&base, request.prompt.len())?;
         let pcie_mode = decode_pcie_mode(config, expert_cache, moe, blobs)?;
         let resident_only = decode_resident_only(expert_cache);
         let p = profile::span("decode.seed_ple");
@@ -60,6 +56,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         crate::bringup_trace!("DBG[{:.0}s] decode: shared experts loaded", dbg_el());
         Ok((sampling, Staged { shared, base, pcie_mode, resident_only }))
     }
+}
+
+/// The session stands on the last token of the prompt of `prompt_len` tokens: the request continues what it cached.
+fn check_base_position(base: &OriginalVerifiedBase<'_>, prompt_len: usize) -> std::result::Result<(), SpecError> {
+    let last = prompt_len as u64 - 1;
+    crate::bringup_trace!("DBG[{:.0}s] decode: base position {} (n-1 = {})", dbg_el(), base.position, last);
+    if base.position != last {
+        return Err(Error::IdentityMismatch.into());
+    }
+    Ok(())
 }
 
 /// The owners the refill hook works on, from the view's groups.
