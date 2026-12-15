@@ -10,7 +10,8 @@ Usage:
       (open and dismissed) of the same tool and category. A base ref without an analysis of that tool and category passes with a warning:
       the gate arms itself once the first such analysis exists.
   sast_gate.py shellcheck --head HEAD.json --base BASE.json
-      head and baseline = ShellCheck json1 output of the head checkout and of the base checkout.
+      head and baseline = ShellCheck json1 output of the head checkout and of the base checkout; every comment counts, the caller
+      selects the security-relevant rules.
 
 Blocking: a finding with a CVSS-style security severity at or above --min-band (low, medium, high, critical), or, when the rule
 carries none, a finding whose level is in --levels. Exit 1 when a new blocking finding exists, 2 on a usage or data error.
@@ -164,7 +165,7 @@ def shellcheck_findings(path):
     if not file.is_file():
         return []
     comments = json.loads(file.read_text(encoding="utf-8") or "{}").get("comments", [])
-    return [Finding(f"SC{c['code']}", c["file"]) for c in comments if c.get("level") in ("error", "warning")]
+    return [Finding(f"SC{c['code']}", c["file"]) for c in comments]
 
 
 def run_shellcheck(args):

@@ -164,9 +164,10 @@ class ShellcheckModeTest(unittest.TestCase):
     def test_a_new_warning_fails(self):
         self.assertEqual(self.run_with(self.comments(("a.sh", "warning", 2086)), self.comments()), 1)
 
-    def test_a_known_warning_and_a_new_style_note_pass(self):
-        head = self.comments(("a.sh", "warning", 2086), ("a.sh", "style", 2250), ("a.sh", "info", 2181))
-        self.assertEqual(self.run_with(head, self.comments(("a.sh", "warning", 2086))), 0)
+    def test_a_known_finding_passes_and_a_second_one_of_the_same_rule_in_the_file_fails(self):
+        head = self.comments(("a.sh", "info", 2086), ("a.sh", "info", 2086))
+        self.assertEqual(self.run_with(head, self.comments(("a.sh", "info", 2086))), 1)
+        self.assertEqual(self.run_with(self.comments(("a.sh", "info", 2086)), self.comments(("a.sh", "info", 2086))), 0)
 
     def test_a_missing_base_file_means_every_finding_is_new(self):
         self.assertEqual(self.run_with(self.comments(("a.sh", "error", 1000)), None), 1)
