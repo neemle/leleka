@@ -1,7 +1,7 @@
 # Starts the laptop GPU runner for a given number of jobs. Run it explicitly; nothing starts it at boot.
 # Each job gets a fresh ephemeral container. Before every job the laptop is checked again.
 #
-#   .\ci\gpu-runner\start.ps1 -Jobs 2
+#   .\ci\gpu-runner\start.ps1
 #
 # Needs: Docker Desktop running, the image built (see Dockerfile), and `gh` logged in with admin on the repository.
 param(
