@@ -110,12 +110,11 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     }
     /// Enters the context; a failure marks both owners failed, poisons the context and retains the driver.
     fn enter_or_fail(&mut self, w: &mut NativeBatchWorkspace<'ctx>) -> Result<crate::CurrentGuard<'ctx, 'ctx>> {
-        self.context.enter().map_err(|e| {
+        self.context.enter().inspect_err(|e| {
             self.failed = true;
             w.mark_failed();
             self.context.poison();
             self.context.retain_driver();
-            e
         })
     }
     /// Runs one launch of the attention module under the failure bookkeeping of the resident owner.
@@ -202,10 +201,9 @@ impl Drop for OriginalQsaResidentAttention<'_> {
 /// Enters the context and loads the prompt attention module there; any failure poisons the context and retains the
 /// driver.
 fn load_resident_module(c: &Context<'_>) -> Result<Module> {
-    let g = c.enter().map_err(|e| {
+    let g = c.enter().inspect_err(|e| {
         c.poison();
         c.retain_driver();
-        e
     })?;
     let load = Module::load(
         include_bytes!("../qsa_prompt_attention.ptx"),

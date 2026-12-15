@@ -275,17 +275,15 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
             let mut at = 0;
             for (i, &page) in super::super::PAGE.iter().enumerate() {
                 let n = pages * page;
-                m.write(offsets[i] + first * page, &bytes[at..at + n]).map_err(|e| {
+                m.write(offsets[i] + first * page, &bytes[at..at + n]).inspect_err(|e| {
                     self.failed = true;
-                    e
                 })?;
                 at += n;
             }
         }
         let table = self.owner.pools.table()?;
-        self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, table).map_err(|e| {
+        self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, table).inspect_err(|e| {
             self.failed = true;
-            e
         })?;
         self.resolver_ready = true;
         Ok(())
@@ -304,9 +302,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         }
         Self::check_import_spans(geometry, spans, end)?;
         // no CPU host write may race a stream use of the old cells
-        self.owner.context.synchronize().map_err(|e| {
+        self.owner.context.synchronize().inspect_err(|e| {
             self.failed = true;
-            e
         })?;
         if !spans.is_empty() {
             self.write_import_spans(w, spans)?;

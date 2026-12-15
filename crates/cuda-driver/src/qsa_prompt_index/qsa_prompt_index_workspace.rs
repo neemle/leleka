@@ -37,11 +37,10 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         for (i, n) in self.sizes.into_iter().enumerate() {
             self.buffers[i] = Some(context.allocate(n)?);
         }
-        let g = context.enter().map_err(|error| {
+        let g = context.enter().inspect_err(|error| {
             self.failed = true;
             context.poison();
             context.retain_driver();
-            error
         })?;
         let loaded = Module::load(INDEX, SELECT, POSTOPS, DECODE_POSTOPS);
         let pop = g.finish();

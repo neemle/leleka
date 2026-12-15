@@ -35,10 +35,9 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
     fn init(&mut self) -> Result<()> {
         let context = self.context;
         self.transfer = Some(crate::qsa_prompt_index::resident_transfer::Transfer::new()?);
-        let g = context.enter().map_err(|e| {
+        let g = context.enter().inspect_err(|e| {
             context.poison();
             context.retain_driver();
-            e
         })?;
         let load = Module::load(
             include_bytes!("../qsa_prompt_kv.ptx"),
@@ -115,9 +114,8 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         self.validate(self.context)?;
         w.validate_context(self.context)?;
         let c = self.context;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|e| {
             self.fail_run(w);
-            e
         })?;
         let op = c.driver.api.synchronize().and_then(|()| self.launch_run(w, (index, geometry), &mut a));
         let sync = w.blas()?.synchronize();

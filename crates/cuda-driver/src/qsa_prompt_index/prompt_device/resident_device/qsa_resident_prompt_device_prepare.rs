@@ -139,10 +139,9 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     fn launch_gate(&mut self, ws: &mut NativeBatchWorkspace<'ctx>, mut args: KernelArguments) -> Result<()> {
         let context = self.owner.context;
         let blas = ws.blas()?;
-        let guard = context.enter().map_err(|e| {
+        let guard = context.enter().inspect_err(|e| {
             context.poison();
             context.retain_driver();
-            e
         })?;
         let blocks = (self.rows() * self.owner.widths().attended).div_ceil(256) as u32;
         let op = self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(

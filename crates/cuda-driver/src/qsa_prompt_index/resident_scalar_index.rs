@@ -64,10 +64,9 @@ impl<'ctx> Context<'ctx> {
         for (i, n) in sizes.into_iter().enumerate() {
             workspace.buffers[i] = Some(self.allocate(n)?)
         }
-        let g = self.enter().map_err(|e| {
+        let g = self.enter().inspect_err(|e| {
             self.poison();
             self.retain_driver();
-            e
         })?;
         let load = Module::load(INDEX, SELECT, POSTOPS, DECODE_POSTOPS);
         let pop = g.finish();

@@ -349,10 +349,9 @@ fn reject_mutual_alias(inputs: [&DeviceBuffer<'_>; 3]) -> Result<()> {
 
 /// Enters the context and loads the decode module there; a failed pop poisons the context.
 fn load_decode_module(c: &Context<'_>) -> Result<Module> {
-    let g = c.enter().map_err(|error| {
+    let g = c.enter().inspect_err(|error| {
         c.poison();
         c.retain_driver();
-        error
     })?;
     let load = Module::load(
         include_bytes!("qsa_native_decode.ptx"),

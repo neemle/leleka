@@ -11,11 +11,10 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(n).map_err(|_| Error::HostAllocation)?;
         bytes.resize(n, 0);
-        let g = self.context.enter().map_err(|error| {
+        let g = self.context.enter().inspect_err(|error| {
             self.failed = true;
             self.context.poison();
             self.context.retain_driver();
-            error
         })?;
         let copy = self.context.driver.api.copy_to(h, &mut bytes);
         let sync = self.context.driver.api.synchronize();
