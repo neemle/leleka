@@ -5,8 +5,8 @@ use crate::qwen_forward::gdn::shape_of;
 
 use super::{
     BindingIdentity, Cell, ChunkEdge, Context, DenseWeightCache, DeviceBuffer, Error, GdnChunkDevice, GdnChunkMicro,
-    GdnChunkRow, GdnChunkStart, GdnRowQueue, ModelBinding, Rc, Result, driver_error, micro_rows, preflight_budget,
-    upload, validate_values, GdnShape,
+    GdnChunkRow, GdnChunkStart, GdnRowQueue, GdnShape, ModelBinding, Rc, Result, driver_error, micro_rows,
+    preflight_budget, upload, validate_values,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {

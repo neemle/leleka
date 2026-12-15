@@ -4,8 +4,8 @@
 #[cfg(test)]
 use super::ObservedOutput;
 use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc,
-    Result, Role, Transport, admit, at, ple_driver_error, ple_values,
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role,
+    Transport, admit, at, ple_driver_error, ple_values,
 };
 use leleka_cuda_driver::PleClosedWeights;
 

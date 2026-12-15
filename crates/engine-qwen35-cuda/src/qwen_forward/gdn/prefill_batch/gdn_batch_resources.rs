@@ -5,8 +5,8 @@ use crate::qwen_forward::gdn::shape_of;
 
 use super::{
     BATCH_RESERVE, Bf16Profile, Buffers, Context, DeviceBuffer, EAGER_TOKENS, Error, GDN_BATCH_MAX_TOKENS,
-    GdnBatchResources, GdnMatrixKind, GdnNativeFormat, GdnPrefillBatch, Result, Stage, alpha_beta, batch_scratch_bytes,
-    driver_error, GdnShape,
+    GdnBatchResources, GdnMatrixKind, GdnNativeFormat, GdnPrefillBatch, GdnShape, Result, Stage, alpha_beta,
+    batch_scratch_bytes, driver_error,
 };
 
 impl<'ctx> GdnBatchResources<'ctx> {
@@ -185,21 +185,21 @@ pub(in crate::qwen_forward) fn batch_device_bytes(
     let images = tokens * mixed * 2;
     let lo = if profile == Bf16Profile::HighPlusLow { images } else { 0 };
     [
-        tokens * mixed * 4,       // mixed (f32 upload)
-        images,                   // mixed_h
-        images,                   // mixed_bf
-        lo,                       // mixed_bf_lo
-        tokens * channels * 4,    // qkv
-        tokens * values * 4,      // z
+        tokens * mixed * 4,             // mixed (f32 upload)
+        images,                         // mixed_h
+        images,                         // mixed_bf
+        lo,                             // mixed_bf_lo
+        tokens * channels * 4,          // qkv
+        tokens * values * 4,            // z
         tokens * alpha_beta(shape) * 4, // ab
-        tokens * heads * 4,       // gate
-        tokens * heads * 4,       // beta
-        history * 4,              // history
-        history * 4,              // next_history
-        tokens * channels * 4,    // h
-        tokens * values * 4,      // y
-        tokens * values * 2,      // y16
-        tokens * mixed * 4,       // bo
+        tokens * heads * 4,             // gate
+        tokens * heads * 4,             // beta
+        history * 4,                    // history
+        history * 4,                    // next_history
+        tokens * channels * 4,          // h
+        tokens * values * 4,            // y
+        tokens * values * 2,            // y16
+        tokens * mixed * 4,             // bo
     ]
     .into_iter()
     .try_fold(0usize, |sum, bytes| sum.checked_add(bytes))

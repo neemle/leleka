@@ -2,8 +2,8 @@
 //! controllers (`PcieLag` from copy lateness, `PcieAuto`) and ResidencyState (usage counts, round marks).
 
 use super::{
-    ExpertTierConfig, GpuExpertPool, PcieAuto, PcieLag, ResidencyState, ResidencyStats,
-    ResidentExpertBankSpan, Result, SpanCache, SwapSources, source_spans,
+    ExpertTierConfig, GpuExpertPool, PcieAuto, PcieLag, ResidencyState, ResidencyStats, ResidentExpertBankSpan, Result,
+    SpanCache, SwapSources, source_spans,
 };
 use crate::model_binding::weight_binding::RoutedShape;
 use crate::settings::MemorySettings;

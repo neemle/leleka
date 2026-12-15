@@ -7,9 +7,8 @@ use super::{
     AssembleFailure, AssembleInputs, Began, DecodeGraphKey, DecodeResources, Error, ModelBinding, OriginalServeStack,
     QsaOwnerHome, QsaOwners, RearmSeed, RefillOwners, RequestSampling, Result, ServeOutcome, ServeRequest, SpecError,
     TierResources, VerifyWeights, Why, assemble_decode, cluster_topk_requested, dbg_el, decode_pcie_mode,
-    decode_resident_only,
-    gpu_expert_pool, narrow_window_policy, operator_text, profile, resolve_assembled, retire_kept, return_owners,
-    seed_ple_history, settle_deferred_refill, vram_note,
+    decode_resident_only, gpu_expert_pool, narrow_window_policy, operator_text, profile, resolve_assembled,
+    retire_kept, return_owners, seed_ple_history, settle_deferred_refill, vram_note,
 };
 use crate::qwen_forward::moe_weight_cache::SharedKeys;
 use crate::qwen_forward::session::original_verified::OriginalVerifiedBase;

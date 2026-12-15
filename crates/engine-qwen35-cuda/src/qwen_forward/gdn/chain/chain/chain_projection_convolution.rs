@@ -3,8 +3,9 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    Chain, DeviceBuffer, Error, GdnMatrixKind, GdnMatrixLayout, Product, QkReturn, QkScratch, Rc, ReadoutClaim, Result,
-    Role, allocate, dispatch_projection, download, driver_error, normalize_retained_qk, validate_values, GdnShape,
+    Chain, DeviceBuffer, Error, GdnMatrixKind, GdnMatrixLayout, GdnShape, Product, QkReturn, QkScratch, Rc,
+    ReadoutClaim, Result, Role, allocate, dispatch_projection, download, driver_error, normalize_retained_qk,
+    validate_values,
 };
 
 impl<'ctx> Chain<'ctx> {

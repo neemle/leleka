@@ -3,9 +3,9 @@
 //! checks.
 
 use super::{
-    Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
-    PrefixState, QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId,
-    TokenLayer, VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
+    Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position, PrefixState,
+    QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, TokenLayer,
+    VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
 };
 use leleka_cuda_driver::Dims;
 

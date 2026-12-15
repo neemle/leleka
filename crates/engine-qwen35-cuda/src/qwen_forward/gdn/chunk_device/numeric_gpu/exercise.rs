@@ -3,10 +3,10 @@
 //! non-finite sources are refused without moving the owner.
 
 use super::{
-    BUDGET, BindingIdentity, CHUNK_DEVICE_CHARGE, ChunkReadout, Context, Counts, DeviceBuffer, Dimension, Driver, Error,
-    GdnChunkDevice, GdnChunkRow, GdnChunkSeal, GdnPrior, GdnStateFiniteGuard, LayerId, Operands, Rc, Reference, Result,
-    TestGdnComponentRows, component_owner, convolution_input, convolution_weights, convolve, difference, download,
-    driver_error, operands, reference, require, upload,
+    BUDGET, BindingIdentity, CHUNK_DEVICE_CHARGE, ChunkReadout, Context, Counts, DeviceBuffer, Dimension, Driver,
+    Error, GdnChunkDevice, GdnChunkRow, GdnChunkSeal, GdnPrior, GdnStateFiniteGuard, LayerId, Operands, Rc, Reference,
+    Result, TestGdnComponentRows, component_owner, convolution_input, convolution_weights, convolve, difference,
+    download, driver_error, operands, reference, require, upload,
 };
 
 // The prior, the same-PTX reference and the row sources every stage of the component proof uses.

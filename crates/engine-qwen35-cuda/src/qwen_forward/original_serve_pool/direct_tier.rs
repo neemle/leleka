@@ -6,8 +6,7 @@ use super::{
     ComputeSample, CpuExpertPool, CpuMissWorkspace, CrosscheckCounts, DirectCpuPool, DirectTier, EXPERTS, Error,
     LayerLayout, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, Opened, OriginalGpuStream,
     OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, PoolPath, ResidentExpertBankSpan, Result,
-    RouterLookahead, admit_job, binding_error, native_cpu_error, native_cpu_shape, open_job, runtime_error,
-    same_spans,
+    RouterLookahead, admit_job, binding_error, native_cpu_error, native_cpu_shape, open_job, runtime_error, same_spans,
 };
 
 impl DirectTier {

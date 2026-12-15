@@ -3,9 +3,9 @@
 
 use super::super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaPublication;
 use super::{
-    DenseWeightCache, DevicePhase, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior,
-    Position, PromptPublication, PromptWeights, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal,
-    Result, STATE_CAPACITY, TargetStepOrigin, TokenId, draft,
+    DenseWeightCache, DevicePhase, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior, Position,
+    PromptPublication, PromptWeights, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal, Result,
+    STATE_CAPACITY, TargetStepOrigin, TokenId, draft,
 };
 
 impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {

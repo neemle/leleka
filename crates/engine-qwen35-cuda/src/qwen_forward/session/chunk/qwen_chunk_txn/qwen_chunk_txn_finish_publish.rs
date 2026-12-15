@@ -3,8 +3,8 @@
 //! publication.
 
 use super::{
-    ChunkCommit, ChunkDraftPublication, ChunkRowResidual, Error, GrRole, InjectedResidual, LayerId,
-    Position, QwenChunkTxn, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TokenId,
+    ChunkCommit, ChunkDraftPublication, ChunkRowResidual, Error, GrRole, InjectedResidual, LayerId, Position,
+    QwenChunkTxn, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TokenId,
 };
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {

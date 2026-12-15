@@ -2,8 +2,8 @@
 //! validation, and the window finish: the head on the actual row state and one residual witness per row.
 
 use super::{
-    ChunkRowResidual, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn,
-    QwenStepTxn, Rc, Result, Row, STATE_CAPACITY, Stage, TokenId, TokenLayer, VerificationJournal,
+    ChunkRowResidual, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn, QwenStepTxn, Rc,
+    Result, Row, STATE_CAPACITY, Stage, TokenId, TokenLayer, VerificationJournal,
 };
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {

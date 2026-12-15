@@ -29,18 +29,13 @@ pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
 }
 /// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all
 /// experts.
-pub(crate) fn effective_tail_rank(
-    cache: &OriginalExpertCache<'_>,
-    memory: &MemorySettings,
-    shape: RoutedShape,
-) -> u32 {
+pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>, memory: &MemorySettings, shape: RoutedShape) -> u32 {
     let rank = tail_skip_rank(memory);
     if rank == 0 {
         return 0;
     }
-    let cached: usize = (0..shape.layers)
-        .map(|l| (0..shape.experts).filter(|&e| cache.resident_slot(l, e).is_some()).count())
-        .sum();
+    let cached: usize =
+        (0..shape.layers).map(|l| (0..shape.experts).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
     let percent = 100.0 * cached as f64 / shape.table_len() as f64;
     let limit = memory.route_tail_skip_max_cached;
     let effective = if percent >= limit { 0 } else { rank };

@@ -8,11 +8,11 @@
 //! * `LELEKA_Q4_PROMPT_IDS` (comma separated token ids) or `LELEKA_Q4_PROMPT` (text, tokenized by the model's own
 //!   tokenizer); `LELEKA_Q4_MAX_NEW` (default 16);
 //! * `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto` and the other `LELEKA_ORIGINAL_SERVE_*` settings of the other smokes.
-use super::{
-    ModelBinding, PathBuf, Qwen4ExpArtifact, StackConfig, Tokenizer, VerifiedGgufFile, collect, dbg_el, env,
-    env_or, open_stack, optin, report_timing, request, required_path,
-};
 use super::{Driver, Rc};
+use super::{
+    ModelBinding, PathBuf, Qwen4ExpArtifact, StackConfig, Tokenizer, VerifiedGgufFile, collect, dbg_el, env, env_or,
+    open_stack, optin, report_timing, request, required_path,
+};
 use crate::model_binding::weight_binding::ServedArtifact;
 use leleka_cuda_driver::{QWEN4_35B, ServingContext};
 

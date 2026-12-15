@@ -50,7 +50,8 @@ impl Geometry {
     }
     /// The bytes of every routed expert of the model, each in a slot of its own layer's size.
     pub(crate) fn experts_bytes(&self) -> Result<usize> {
-        let layers = self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
+        let layers =
+            self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
         layers.checked_mul(self.shape.experts).ok_or(Error::Overflow)
     }
     /// The aligned slot bytes of one expert of each layer, in layer order.

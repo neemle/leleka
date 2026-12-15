@@ -3,9 +3,9 @@
 //! The deferred form only records rows for the chunk-wide device gather; it never materialises per-row host values.
 
 use super::{
-    Context, Dimension, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding,
-    Position, QwenStepTxn, ResidualStreams, Result, Stage, StagedInput, TokenId, VOCABULARY, binding_error,
-    PleTable, gather_rows, hash, kar_cache,
+    Context, Dimension, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding, PleTable, Position,
+    QwenStepTxn, ResidualStreams, Result, Stage, StagedInput, TokenId, VOCABULARY, binding_error, gather_rows, hash,
+    kar_cache,
 };
 
 /// A prompt token with the position it occupies in the transaction.

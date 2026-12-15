@@ -1,8 +1,8 @@
 //! Finite GR weight access from the retained verified artifact.
+use super::part_rows::stream_part_rows;
 use super::{
     BindingIdentity, GlobalRole, InputBindingError, InputResult, LayerRole, ModelBinding, TensorRole, TensorSignature,
 };
-use super::part_rows::stream_part_rows;
 use leleka_cuda_driver::Dims;
 
 mod q8_0_rows;
@@ -77,10 +77,7 @@ fn read_norm(artifact: &mut super::Qwen4ExpArtifact, tensor: HcTensor) -> InputR
 type GrTensors = (Box<[f32]>, Box<[u16]>, Box<[u16]>, Option<Box<[u16]>>);
 
 /// The norm row, then the down, up and optional inject matrices, read in this order.
-fn read_gr_tensors(
-    artifact: &mut super::Qwen4ExpArtifact,
-    roles: &[Option<HcTensor>; 4],
-) -> InputResult<GrTensors> {
+fn read_gr_tensors(artifact: &mut super::Qwen4ExpArtifact, roles: &[Option<HcTensor>; 4]) -> InputResult<GrTensors> {
     let norm = read_norm(artifact, roles[0].ok_or(InputBindingError::Geometry)?)?;
     let down = read_bf16(artifact, roles[1].ok_or(InputBindingError::Geometry)?)?;
     let up = read_bf16(artifact, roles[2].ok_or(InputBindingError::Geometry)?)?;
@@ -252,7 +249,8 @@ fn validate_descriptor(tensor: TensorSignature<'_>, columns: usize, rows: usize,
         return Err(InputBindingError::UnsupportedKind);
     }
     let expected_shape = if norm { vec![columns as u64] } else { vec![columns as u64, rows as u64] };
-    let expected_bytes = super::decode::row_bytes(kind, columns)?.checked_mul(rows).ok_or(InputBindingError::Geometry)?;
+    let expected_bytes =
+        super::decode::row_bytes(kind, columns)?.checked_mul(rows).ok_or(InputBindingError::Geometry)?;
     if shape != expected_shape || bytes != expected_bytes as u64 {
         return Err(InputBindingError::Geometry);
     }

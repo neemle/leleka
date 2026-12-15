@@ -1,8 +1,8 @@
 //! Numerical transport proof of the MTP verification journal (test-only).
 const COUNTS: [usize; 4] = [10_240, 10_240, 48, 48];
 use super::{
-    CandidatePair, Context, DeviceBuffer, Error, GdnStateFiniteGuard, Result, VerifiedRowBuffers, allocate, compute_row,
-    download, driver_error, upload,
+    CandidatePair, Context, DeviceBuffer, Error, GdnStateFiniteGuard, Result, VerifiedRowBuffers, allocate,
+    compute_row, download, driver_error, upload,
 };
 use leleka_cuda_driver::Driver;
 
@@ -228,8 +228,7 @@ fn replay_accepted(
         let actual = workspace.row(context, index, index.checked_sub(1).map(|n| n % 2), index % 2)?;
         exact(&actual, &pair.1, words)?;
     }
-    let actual =
-        download(workspace.rolling[(accepted - 1) % 2].as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
+    let actual = download(workspace.rolling[(accepted - 1) % 2].as_ref().ok_or(Error::IdentityMismatch)?, 786_432)?;
     exact(&actual, &expected[accepted - 1].0, words)
 }
 /// Provisional full T3, then discard/replay each real accepted length.

@@ -48,11 +48,7 @@ impl InputConstants {
 }
 
 /// The trunk layers of a file of `file_blocks` blocks; blocks past the trunk are the in-file predictor.
-pub(super) fn bind_layers(
-    artifact: &Qwen4ExpArtifact,
-    trunk: u32,
-    file_blocks: u32,
-) -> InputResult<Box<[BoundLayer]>> {
+pub(super) fn bind_layers(artifact: &Qwen4ExpArtifact, trunk: u32, file_blocks: u32) -> InputResult<Box<[BoundLayer]>> {
     let interval = artifact.topology().full_attention_interval();
     if artifact.topology().block_count() != file_blocks || interval != 4 {
         return Err(InputBindingError::Metadata);

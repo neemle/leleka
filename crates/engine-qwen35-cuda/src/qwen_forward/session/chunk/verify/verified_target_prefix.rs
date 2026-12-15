@@ -1,9 +1,7 @@
 //! The accepted-prefix decision of a verification window: the count, the extra host charge of the journaled states
 //! and the pure greedy rule (a row is accepted while its token equals the previous head and is not EOS).
 
-use super::{
-    Error, PrefixState, Result, TokenId, VerifiedTargetPrefix, attention_pointer_bytes, rolling_state_bytes,
-};
+use super::{Error, PrefixState, Result, TokenId, VerifiedTargetPrefix, attention_pointer_bytes, rolling_state_bytes};
 use leleka_cuda_driver::Dims;
 
 impl VerifiedTargetPrefix {

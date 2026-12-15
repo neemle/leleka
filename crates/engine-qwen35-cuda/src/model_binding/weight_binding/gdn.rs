@@ -1,11 +1,11 @@
 //! Bounded GDN rows from the retained verified artifact; no reopened paths.
 // Original core/layer.cpp46 RMS_EPS, not a nearby rounded metadata value.
 const NATIVE_EPSILON: f32 = 1.0e-6;
+use super::part_rows::stream_part_rows;
 use super::{
     BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
     TensorRole, TensorSignature,
 };
-use super::part_rows::stream_part_rows;
 use leleka_cuda_driver::Dims;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GdnMatrixRole {

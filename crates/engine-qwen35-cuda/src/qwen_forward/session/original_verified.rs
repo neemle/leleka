@@ -19,9 +19,7 @@
 //! describe a position the session does not hold); a checkpoint restore replaces every prior and ends it.
 use super::super::qsa_index::prompt_device::resident_device::ResidentQsaPrior;
 use super::checkpoint::{committed_origin, origin_at};
-use super::{
-    Error, GdnPrior, LayerId, PlePrior, Position, QwenSession, Result, STATE_CAPACITY, TargetStepOrigin,
-};
+use super::{Error, GdnPrior, LayerId, PlePrior, Position, QwenSession, Result, STATE_CAPACITY, TargetStepOrigin};
 
 /// Largest verified window (`kVerifyMaxT`).
 pub(in crate::qwen_forward) const MAX_WINDOW_ROWS: usize = 8;

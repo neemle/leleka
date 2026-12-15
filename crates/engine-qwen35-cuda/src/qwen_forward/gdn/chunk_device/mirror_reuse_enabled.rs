@@ -3,8 +3,8 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    Cell, ChunkEdge, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkMicro, GdnChunkRow, Rc, Result, driver_error,
-    validate_values, GdnShape,
+    Cell, ChunkEdge, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkMicro, GdnChunkRow, GdnShape, Rc, Result,
+    driver_error, validate_values,
 };
 
 impl ChunkEdge {
