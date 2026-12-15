@@ -1,7 +1,7 @@
 name: Desktop foundation
 on:
   push:
-    # Main pushes exclude CLI release tags; feature branches use pull requests.
+    # Only main pushes (no tags); feature branches use pull requests.
     branches: [main]
     paths: ['desktop-core/**', 'desktop/**', '.github/workflows/desktop.yml', 'rust-toolchain.toml', 'scripts/install-pinned-rustup.sh', 'Cargo.toml', 'Cargo.lock']
   pull_request:
