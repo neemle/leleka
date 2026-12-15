@@ -1,0 +1,4 @@
+**
+!ci/gpu-runner/entrypoint.sh
+!ci/gpu-runner/gpu-preflight.sh
+!scripts/install-pinned-rustup.sh
