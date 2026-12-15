@@ -2,6 +2,8 @@
 #
 # Rules this file encodes:
 #   - weekly, bounded: at most 5 open pull requests per ecosystem directory;
+#   - cooldown: a release must be 7 days old before a version update proposes it (30 days for a major, where the ecosystem
+#     supports a per-semver cooldown: cargo and nuget); security updates are not delayed;
 #   - minor and patch updates are grouped, but the crates that can change numeric output, hashing, serialization, the wire
 #     or the random stream are NOT mixed with the rest: each of those families is its own group, so a pull request names the
 #     family it moves and is reviewed against the engine equality gates (identity and A/B) before it is accepted;
@@ -22,6 +24,9 @@ updates:
       day: monday
       time: '04:00'
       timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     open-pull-requests-limit: 5
     labels: [dependencies, rust]
     commit-message:
@@ -61,6 +66,9 @@ updates:
       day: monday
       time: '04:30'
       timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     open-pull-requests-limit: 2
     labels: [dependencies, rust]
     commit-message:
@@ -80,6 +88,9 @@ updates:
       day: monday
       time: '04:30'
       timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     open-pull-requests-limit: 2
     labels: [dependencies, rust]
     commit-message:
@@ -99,6 +110,8 @@ updates:
       day: monday
       time: '05:00'
       timezone: Etc/UTC
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels: [dependencies, github-actions]
     commit-message:
@@ -116,6 +129,9 @@ updates:
       day: monday
       time: '05:30'
       timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     open-pull-requests-limit: 3
     labels: [dependencies, dotnet]
     commit-message:
@@ -135,6 +151,8 @@ updates:
       day: monday
       time: '06:00'
       timezone: Etc/UTC
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     labels: [dependencies, docker]
     commit-message:
