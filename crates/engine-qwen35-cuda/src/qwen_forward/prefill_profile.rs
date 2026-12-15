@@ -155,6 +155,10 @@ pub(crate) fn span<'a>(stage: Stage, drain: Option<&'a Context<'a>>) -> Span<'a>
     }
     Span { stage, start: Some(Instant::now()), drain: if sync_enabled() { drain } else { None } }
 }
+pub(crate) fn timed<T>(stage: Stage, work: impl FnOnce() -> T) -> T {
+    let _span = span(stage, None);
+    work()
+}
 impl Drop for Span<'_> {
     fn drop(&mut self) {
         let Some(start) = self.start else { return };
