@@ -47,6 +47,8 @@ pub mod qwen_forward {
     pub mod original_sampled_serve;
 }
 RS
+# resolve with the workspace's locked versions: offline, only those are sure to be in the cargo cache
+cp "$root/Cargo.lock" "$work/Cargo.lock"
 # the repo's rust-toolchain.toml pins the compiler; honour it from outside the repo
 toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$root/rust-toolchain.toml")
 RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-$toolchain} cargo test --offline --manifest-path "$work/Cargo.toml" --target-dir "${CARGO_TARGET_DIR:-$work/target}"
