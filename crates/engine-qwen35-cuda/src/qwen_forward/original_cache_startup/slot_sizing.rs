@@ -40,7 +40,7 @@ pub(super) fn initial_slots(
         .and_then(|n| n.checked_add(pending_mtp_bind_bytes))
         .ok_or(Error::Overflow)?;
     let slots = free.saturating_sub(reserved) / geometry.max_blob;
-    Ok(profile.filter(|p| !p.is_empty()).map_or(slots, |profile| slots.min(profile.pairs.len())))
+    Ok(profile.filter(|p| !p.is_empty()).map_or(slots, |profile| slots.min(profile.pairs().len())))
 }
 
 /// Row "5090 gap to vanilla": the per-layer cache took `slots` slots of the LARGEST layer blob (2.54 MiB; 8,702 slots
@@ -77,9 +77,9 @@ fn size_by_profile(
     let (geometry, slots, reserve) = state;
     let free = room(context)?;
     let cap = slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
-    plan.sizes.try_reserve_exact(profile.pairs.len()).map_err(|_| Error::InputAllocation)?;
+    plan.sizes.try_reserve_exact(profile.pairs().len()).map_err(|_| Error::InputAllocation)?;
     let mut used = 0usize;
-    for &(layer, _) in &profile.pairs {
+    for &(layer, _) in profile.pairs() {
         let bytes = geometry.layer_bytes[usize::from(layer)];
         let next = used.checked_add(align(bytes)?).ok_or(Error::Overflow)?;
         if next > cap {
