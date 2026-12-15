@@ -95,8 +95,8 @@ pub(super) fn bytes_i32(v: &[i32]) -> BenchResult<Vec<u8>> {
 pub(super) fn floats(v: Vec<u8>) -> BenchResult<Vec<f32>> {
     let mut out = Vec::new();
     out.try_reserve_exact(v.len() / 4).map_err(|_| "F32 readback allocation")?;
-    for x in v.chunks_exact(4) {
-        out.push(f32::from_le_bytes(x.try_into().map_err(|_| "F32 readback extent")?));
+    for x in v.as_chunks::<4>().0.iter() {
+        out.push(f32::from_le_bytes(*x));
     }
     Ok(out)
 }

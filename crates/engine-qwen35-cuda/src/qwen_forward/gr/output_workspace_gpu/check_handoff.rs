@@ -33,6 +33,9 @@ pub(super) fn check_handoff<'ctx>(
     Ok((3 * 10240 + GR_OUTPUT_DEVICE_BYTES / 4 + 4, differences))
 }
 
+// The reference residual and the reference FFN trace.
+type HandoffReference = (Box<[f32]>, Vec<Vec<u8>>);
+
 // Original fresh allocation/kernel/readback plus canonical host H2D FIRST. The following fresh FFN trace cannot
 // come from the candidate. Returns the reference residual and the reference FFN trace.
 fn handoff_reference<'ctx>(
@@ -41,7 +44,7 @@ fn handoff_reference<'ctx>(
     binding: &BindingIdentity,
     (input, block, coefficients): (&[f32], &[f32], &[f32; 4]),
     weights: &[DeviceBuffer<'_>; 4],
-) -> Result<(Box<[f32]>, Vec<Vec<u8>>)> {
+) -> Result<HandoffReference> {
     scratch.write(binding, context, input)?;
     let reference = fresh_inject(context, scratch.buffer(context)?, block, coefficients)?;
     scratch.write(binding, context, &reference)?;
@@ -70,10 +73,17 @@ fn ffn_differences(scratch: &GrScratch<'_>, ffn: ReadCandidate, reference_ffn: &
     for (buffer, expected) in outputs.iter().zip(reference_ffn) {
         let mut bytes = vec![0; buffer.len()];
         buffer.copy_to(&mut bytes).map_err(driver_error)?;
-        differences += bytes.chunks_exact(4).zip(expected.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        differences +=
+            bytes.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
     }
     let injected: Vec<u8> = ffn.inject.ok_or(Error::InvalidDimension)?.into_iter().flat_map(f32::to_le_bytes).collect();
-    differences += injected.chunks_exact(4).zip(reference_ffn[6].chunks_exact(4)).filter(|(a, b)| a != b).count();
+    differences += injected
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference_ffn[6].as_chunks::<4>().0.iter())
+        .filter(|(a, b)| a != b)
+        .count();
     if ffn.mixed.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>() != reference_ffn[5] {
         differences += 1;
     }

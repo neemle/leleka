@@ -120,9 +120,8 @@ impl Transfer {
         ranges: &[(u64, u64, usize)],
     ) -> Result<()> {
         let side = self.begin_preflight(c, w, ranges)?;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             poison_failed(c, w);
-            e
         })?;
         let b = w.blas()?;
         let op = self.enqueue_side(side, b.stream() as *mut c_void, ranges);
@@ -196,11 +195,10 @@ impl Transfer {
         let side = self.side.as_ref().ok_or(Error::ContextPoisoned)?;
         let (_, _, e2) = self.handles.get().ok_or(Error::ContextPoisoned)?;
         w.validate_context(c)?;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             w.mark_failed();
             c.poison();
             c.retain_driver();
-            e
         })?;
         let b = w.blas()?;
         // SAFETY: live event and the workspace's retained compute stream.
@@ -224,10 +222,9 @@ impl Transfer {
         }
         let side = self.side.as_ref().ok_or(Error::ContextPoisoned)?;
         let (stream, _, _) = self.handles.get().ok_or(Error::ContextPoisoned)?;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             c.poison();
             c.retain_driver();
-            e
         })?;
         // SAFETY: live side stream.
         let code = unsafe { (side.stream_sync)(stream as *mut c_void) };
@@ -255,9 +252,8 @@ impl Transfer {
         // Private callers derive each address and checked byte extent from actual
         // initialized mapped/device owners; reject overflow and overlap prewrite.
         check_ranges(ranges)?;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             poison_failed(c, w);
-            e
         })?;
         let b = w.blas()?;
         let op = c.driver.api.synchronize().and_then(|()| self.enqueue_copies(ranges, b.stream() as *mut c_void));
@@ -281,9 +277,8 @@ impl Transfer {
             return Err(Error::ContextPoisoned);
         }
         check_ranges(ranges)?;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             poison_failed(c, w);
-            e
         })?;
         let b = w.blas()?;
         // The caller's fence replaces the context synchronize.

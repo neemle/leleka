@@ -96,31 +96,6 @@ impl Blas {
     }
     // Only the original interleaved Alpha/Beta whole bank: N = value heads, K = hidden width, ldy = 2 * value heads.
     // Caller authenticates the actual whole bank and derives no public span.
-    pub(crate) fn gemm_bf16_interleaved_ab(
-        &self,
-        operands: GemmOperands,
-        t: i32,
-        beta_role: bool,
-        scalars: GemmScalars<'_>,
-    ) -> Result<()> {
-        let GemmOperands { x, w, y: ab } = operands;
-        let GemmScalars { alpha, beta } = scalars;
-        if !(1..=8192).contains(&t) || *alpha != 1.0 || (*beta != 0.0 && *beta != 1.0) {
-            return Err(Error::InvalidQwenShape);
-        }
-        let model = compiled_model();
-        let (heads, n) = (model.value_heads, model.n);
-        x.validate_projection_extent(t as usize * n * 2, 2)?;
-        w.validate_projection_extent(heads * n * 2, 2)?;
-        let whole = t as usize * 2 * heads * 4;
-        ab.validate_projection_extent(whole, 4)?;
-        let offset = if beta_role { heads * 4 } else { 0 };
-        let bytes = ((t as usize - 1) * 2 * heads + heads) * 4;
-        let y = ab.checked_subspan(whole, offset, bytes)?;
-        // fixed exact originalABstride; actual owners retained by the GDN producer until same-stream drain
-        let call = GemmEx { x, w, y, dtype: 14, dims: (t, heads as i32, n as i32), ldy: 2 * heads as i32, alpha, beta };
-        self.gemm_ex(call)
-    }
     /// Closed Original Option-B layouts. WHOLE owner checks are made by
     /// NativeGdnGemm before these private admitted addresses reach cuBLAS.
     /// F16 admits QKV/Z/Out and Original shared expert; BF16 admits

@@ -171,8 +171,8 @@ pub fn naive_f32(w: &Weights, x: &[f32]) -> Vec<f32> {
     (0..w.n_out)
         .map(|o| {
             let mut acc = 0.0f32;
-            for e in 0..w.n_in {
-                acc += w.weight(o, e) * x[e];
+            for (e, xe) in x.iter().enumerate().take(w.n_in) {
+                acc += w.weight(o, e) * xe;
             }
             acc
         })

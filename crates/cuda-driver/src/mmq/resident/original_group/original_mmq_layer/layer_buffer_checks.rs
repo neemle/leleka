@@ -4,7 +4,7 @@
 use crate::mmq::resident::original_group::GroupWidths;
 
 use super::{
-    D, DeviceBuffer, Error, FORMATS, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
+    D, DeviceBuffer, Error, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
     QueuedCommand, ROW_IDS, Result, STATUS, TMP, WD, WG, XQ, commands, ffi, layout,
 };
 
@@ -15,10 +15,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     }
     pub(in super::super) fn span(&self, index: usize) -> Result<(ffi::BufferHandle, usize)> {
         let b = self.bank()?;
-        if index != TMP {
-            if let Some(arena) = self.arena {
-                return arena.span(index);
-            }
+        if index != TMP
+            && let Some(arena) = self.arena
+        {
+            return arena.span(index);
         }
         let owner = b.buffer(index)?;
         Ok((owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes))
@@ -109,7 +109,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.quantizer.ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn quantize_device_mixed(&self, input: ffi::BufferHandle) -> Result<()> {
-        let b = self.bank()?;
+        self.bank()?;
         let l = layout(MmqFormat::Iq3XxsGateUp, GroupWidths::active().gate_up(), self.total, 64)?;
         let qh = self.handle(XQ, 0, l.packed, 16)?;
         let ids = self.handle(ROW_IDS, 0, self.total as usize * 4, 4)?;

@@ -94,7 +94,7 @@ impl OriginalMtpTensorKind {
         match self {
             Self::F32 => columns.checked_mul(4),
             Self::Bf16 => columns.checked_mul(2),
-            Self::Q8_0 if columns % 32 == 0 => (columns / 32).checked_mul(34),
+            Self::Q8_0 if columns.is_multiple_of(32) => (columns / 32).checked_mul(34),
             Self::Q8_0 => None,
         }
     }
@@ -181,13 +181,13 @@ impl DenseIndex {
             let bytes = self.slice(t, dense)?;
             let finite = match t.kind {
                 OriginalMtpTensorKind::Bf16 => {
-                    bytes.chunks_exact(2).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7f80 != 0x7f80)
+                    bytes.as_chunks::<2>().0.iter().all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7f80 != 0x7f80)
                 }
                 OriginalMtpTensorKind::F32 => {
-                    bytes.chunks_exact(4).all(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).is_finite())
+                    bytes.as_chunks::<4>().0.iter().all(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).is_finite())
                 }
                 OriginalMtpTensorKind::Q8_0 => {
-                    bytes.chunks_exact(34).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00)
+                    bytes.as_chunks::<34>().0.iter().all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00)
                 }
             };
             if !finite {

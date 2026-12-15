@@ -101,7 +101,7 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
         &self,
         experts: ResidentExperts<'_, 'c>,
         outputs: [&mut DeviceBuffer<'c>; 4],
-        mut run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         let binding = self.group.binding;
         binding.with_moe_routed_source(&self.members, binding_error, |source| {
@@ -148,7 +148,7 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
     fn compose_copy<'c>(
         &self,
         compose: ResidentCompose<'_, '_, '_, 'c>,
-        mut run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         tail: SourceTail<'_, '_, '_, '_>,
     ) -> Result<()> {
         let ResidentCompose { queue, raw, outputs } = compose;

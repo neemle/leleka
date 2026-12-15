@@ -1,10 +1,10 @@
 //! `leleka verify`: the quick offline check and the full verification against a running engine.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::quick_health::{Health, report_logs_and_requests, report_model_files, report_service};
 use super::{PathBuf, UpOptions, say};
 use crate::{config::RunConfig, layout::Paths};
 use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps, sha256_of_file};
+use leleka_obs::time::{Clock as _, SystemClock};
 use std::path::Path;
 
 /// The run configuration of the installation, or the exit code of the refusal (already printed).
@@ -104,14 +104,9 @@ fn prepare_stamp_dir(paths: &Paths) -> Result<PathBuf, i32> {
 /// The token the engine needs, from the environment file of the installation.
 fn runtime_token(paths: &Paths) -> Result<String, i32> {
     use crate::{config::RUNTIME_TOKEN_ENV, facts::parse_env_file};
-    let env = std::fs::read_to_string(paths.env_file())
-        .map(|text| parse_env_file(&text))
-        .unwrap_or_default();
+    let env = std::fs::read_to_string(paths.env_file()).map(|text| parse_env_file(&text)).unwrap_or_default();
     env.get(RUNTIME_TOKEN_ENV).cloned().ok_or_else(|| {
-        eprintln!(
-            "leleka: {} has no {RUNTIME_TOKEN_ENV}; run `leleka up`",
-            paths.env_file().display()
-        );
+        eprintln!("leleka: {} has no {RUNTIME_TOKEN_ENV}; run `leleka up`", paths.env_file().display());
         2
     })
 }
@@ -134,16 +129,11 @@ fn engine_outcome(engine: std::io::Result<std::process::ExitStatus>, paths: &Pat
     match engine {
         Ok(status) if status.success() => 0,
         Ok(status) => {
-            eprintln!(
-                "leleka: the engine's verification failed ({status}); a file does not match its pinned digest"
-            );
+            eprintln!("leleka: the engine's verification failed ({status}); a file does not match its pinned digest");
             1
         }
         Err(error) => {
-            eprintln!(
-                "leleka: cannot run {}: {error}",
-                paths.bin("leleka-inference").display()
-            );
+            eprintln!("leleka: cannot run {}: {error}", paths.bin("leleka-inference").display());
             1
         }
     }
@@ -160,25 +150,16 @@ async fn hash_archive_file(paths: &Paths, config: &RunConfig, stamp_dir: PathBuf
     tokio::task::spawn_blocking(move || hash_and_stamp_archive(&kar, memfd, &stamps)).await
 }
 
-fn hash_and_stamp_archive(
-    kar: &Path,
-    memfd: bool,
-    stamps: &VerifyStamps,
-) -> Result<Option<f64>, String> {
+fn hash_and_stamp_archive(kar: &Path, memfd: bool, stamps: &VerifyStamps) -> Result<Option<f64>, String> {
     if !memfd {
         return Ok(None);
     }
     let begun = SystemClock.now();
-    let file =
-        std::fs::File::open(kar).map_err(|e| format!("cannot open {}: {e}", kar.display()))?;
+    let file = std::fs::File::open(kar).map_err(|e| format!("cannot open {}: {e}", kar.display()))?;
     let before = file.metadata().ok().and_then(|m| FileIdentity::of(&m));
-    let digest =
-        sha256_of_file(&file).map_err(|e| format!("cannot read {}: {e}", kar.display()))?;
+    let digest = sha256_of_file(&file).map_err(|e| format!("cannot read {}: {e}", kar.display()))?;
     if digest != crate::profile::archive_sha256() {
-        return Err(format!(
-            "{} does not match the pinned archive digest",
-            kar.display()
-        ));
+        return Err(format!("{} does not match the pinned archive digest", kar.display()));
     }
     let after = file.metadata().ok().and_then(|m| FileIdentity::of(&m));
     if let (Some(before), true) = (before, before == after) {
@@ -192,9 +173,7 @@ fn hash_and_stamp_archive(
 fn archive_outcome(archive: ArchiveHash) -> i32 {
     match archive {
         Ok(Ok(Some(seconds))) => {
-            say(&format!(
-                "archive file matches the pinned SHA-256 ({seconds:.1}s); stamped"
-            ));
+            say(&format!("archive file matches the pinned SHA-256 ({seconds:.1}s); stamped"));
             0
         }
         Ok(Ok(None)) => 0,

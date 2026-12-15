@@ -21,11 +21,7 @@ fn missing_gpu(facts: &Facts, needs: &Needs) -> Check {
     } else if let Some(error) = &facts.nvidia_smi_error {
         format!("nvidia-smi failed: {error}")
     } else {
-        format!(
-            "GPU {} is not present (found {} GPU(s))",
-            needs.gpu_index,
-            facts.gpus.len()
-        )
+        format!("GPU {} is not present (found {} GPU(s))", needs.gpu_index, facts.gpus.len())
     };
     let fix = if facts.wsl {
         "WSL2: install the NVIDIA Windows driver (not a Linux driver inside WSL) and run `wsl --shutdown` once; \
@@ -54,11 +50,9 @@ fn found_gpu(gpu: &Gpu) -> Check {
 
 fn driver_check(facts: &Facts, profile: &Profile, gpu: &Gpu) -> Check {
     match gpu.driver_major() {
-        Some(major) if major >= profile.min_driver_major => pass(
-            "driver",
-            "driver version",
-            format!("{} (>= {})", gpu.driver, profile.min_driver_major),
-        ),
+        Some(major) if major >= profile.min_driver_major => {
+            pass("driver", "driver version", format!("{} (>= {})", gpu.driver, profile.min_driver_major))
+        }
         Some(_) => driver_too_old(facts, profile, gpu),
         None => check(
             "driver",
@@ -71,34 +65,22 @@ fn driver_check(facts: &Facts, profile: &Profile, gpu: &Gpu) -> Check {
 }
 
 fn driver_too_old(facts: &Facts, profile: &Profile, gpu: &Gpu) -> Check {
-    let source = if facts.wsl {
-        "the Windows driver on the host"
-    } else {
-        "e.g. the nvidia-driver-595 package"
-    };
+    let source = if facts.wsl { "the Windows driver on the host" } else { "e.g. the nvidia-driver-595 package" };
     check(
         "driver",
         Level::Fail,
         "driver version",
-        format!(
-            "{} is older than {}; the sealed PTX needs ISA 9.2 (CUDA 13.2)",
-            gpu.driver, profile.min_driver_major
-        ),
-        Some(format!(
-            "update the NVIDIA driver to {} or newer ({source})",
-            profile.min_driver_major
-        )),
+        format!("{} is older than {}; the sealed PTX needs ISA 9.2 (CUDA 13.2)", gpu.driver, profile.min_driver_major),
+        Some(format!("update the NVIDIA driver to {} or newer ({source})", profile.min_driver_major)),
     )
 }
 
 /// Which sealed PTX serves this card.
 fn arch_check(needs: &Needs, gpu: &Gpu) -> Check {
     match gpu.sm {
-        Some(sm) if (120..130).contains(&sm) => pass(
-            "arch",
-            "architecture",
-            format!("sm_{sm}: the sealed sm_120 PTX is used as is"),
-        ),
+        Some(sm) if (120..130).contains(&sm) => {
+            pass("arch", "architecture", format!("sm_{sm}: the sealed sm_120 PTX is used as is"))
+        }
         Some(sm) if (86..120).contains(&sm) => sm86_check(sm, needs.binary_has_sm86),
         Some(sm) => check(
             "arch",
@@ -162,11 +144,7 @@ fn vram_check(facts: &Facts, profile: &Profile, gpu: &Gpu) -> Check {
     if gpu.vram_free_mib < need_mib {
         return vram_taken(facts, profile, gpu, need_mib);
     }
-    pass(
-        "vram",
-        "GPU memory",
-        format!("{} MiB free, budget {} MiB", gpu.vram_free_mib, budget_mib),
-    )
+    pass("vram", "GPU memory", format!("{} MiB free, budget {} MiB", gpu.vram_free_mib, budget_mib))
 }
 
 fn vram_taken(facts: &Facts, profile: &Profile, gpu: &Gpu, need_mib: u64) -> Check {

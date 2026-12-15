@@ -87,7 +87,7 @@ pub(super) fn typed(error: String) -> KarError {
         return KarError::Integrity("KAR payload CRC-32 mismatch");
     }
     match FORMAT_MESSAGES.iter().find(|message| **message == error) {
-        Some(message) => KarError::Format(*message),
+        Some(message) => KarError::Format(message),
         None => KarError::Io(std::io::Error::other(error)),
     }
 }

@@ -89,10 +89,9 @@ fn the_layer_count_is_bounded_by_the_table_capacity() {
 #[test]
 fn flash_next_bytes_are_unchanged() {
     // 48 layers x 512 experts of IQ3_S gate/up (1100 B per row, 640 rows) and IQ4_NL down (360 B per row, 2560 rows).
-    let (per_layer, maximum) = expert_bytes_of(48, |_, role| {
-        Ok(if role == LayerRole::FfnDownExperts { 360 * 2560 } else { 1100 * 640 })
-    })
-    .unwrap();
+    let (per_layer, maximum) =
+        expert_bytes_of(48, |_, role| Ok(if role == LayerRole::FfnDownExperts { 360 * 2560 } else { 1100 * 640 }))
+            .unwrap();
     assert_eq!(per_layer[47], 2 * 1100 * 640 + 360 * 2560);
     assert_eq!(maximum, 2_329_600);
     assert_eq!(experts_of(48, |_, _| Ok(512)), Ok(512));

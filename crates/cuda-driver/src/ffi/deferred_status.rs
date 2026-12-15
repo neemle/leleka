@@ -41,9 +41,7 @@ impl HostBuffer {
 pub(crate) struct Api {
     library: usize,
     host_alloc: HostAlloc,
-    host_free: HandleCall,
     event_create: EventCreate,
-    event_destroy: HandleCall,
     event_sync: HandleCall,
     event_record: EventRecord,
     stream_wait: StreamWait,
@@ -90,9 +88,7 @@ impl Api {
         let result = Self {
             library: l as usize,
             host_alloc: sym!(c"cuMemHostAlloc", HostAlloc),
-            host_free: sym!(c"cuMemFreeHost", HandleCall),
             event_create: sym!(c"cuEventCreate", EventCreate),
-            event_destroy: sym!(c"cuEventDestroy_v2", HandleCall),
             event_sync: sym!(c"cuEventSynchronize", HandleCall),
             event_record: sym!(c"cuEventRecord", EventRecord),
             stream_wait: sym!(c"cuStreamWaitEvent", StreamWait),
@@ -114,19 +110,11 @@ impl Api {
         }
         Ok(HostBuffer { address: p as usize, bytes })
     }
-    pub(crate) fn free_host(&self, buffer: HostBuffer) -> Result<()> {
-        // SAFETY: the address came from `host_buffer`; the caller has waited for every copy into it.
-        check("cuMemFreeHost", unsafe { (self.host_free)(buffer.address as Handle) })
-    }
     pub(crate) fn event(&self) -> Result<usize> {
         let mut e = std::ptr::null_mut();
         // SAFETY: valid out pointer; flags 2 = CU_EVENT_DISABLE_TIMING.
         check("cuEventCreate", unsafe { (self.event_create)(&mut e, 2) })?;
         Ok(e as usize)
-    }
-    pub(crate) fn destroy_event(&self, event: usize) -> Result<()> {
-        // SAFETY: event created by `event`, no pending waits the caller still needs.
-        check("cuEventDestroy_v2", unsafe { (self.event_destroy)(event as Handle) })
     }
     pub(crate) fn record(&self, event: usize, stream: usize) -> Result<()> {
         // SAFETY: live event and stream handles of the current context.

@@ -1,7 +1,7 @@
 //! Fixed full-vocabulary integer comparison. This is not a model-state capability.
-use super::{Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
 #[cfg(test)]
 use super::Driver;
+use super::{Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
 
 const WORDS: usize = 248_320;
 const SOURCE_BYTES: usize = WORDS * 4;
@@ -159,7 +159,7 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         functions: [ffi::FunctionHandle; 2],
         result_handle: ffi::BufferHandle,
         (first, second): (&mut ffi::HeadGreedyArguments, &mut ffi::HeadGreedyArguments),
-        staging: &mut Vec<u8>,
+        staging: &mut [u8],
     ) -> Result<()> {
         let api = &self.context.driver.api;
         api.launch_head_greedy(functions[0], false, first)?;

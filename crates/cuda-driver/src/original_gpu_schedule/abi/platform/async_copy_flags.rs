@@ -55,24 +55,15 @@ impl Api {
         };
         code == 0
     }
-    pub(crate) fn can_write_u32(&self) -> bool {
-        self.write_value.is_some()
-    }
-    /// `cuStreamWriteValue32` of a device-visible mapped host word after every earlier operation of the stream
-    /// (no host callback thread). `MissingSymbol` when the driver lacks the call.
-    pub(crate) fn write_u32_after(&self, s: usize, device_address: u64, value: u32) -> Result<()> {
-        let f = self.write_value.ok_or(Error::MissingSymbol("cuStreamWriteValue32_v2"))?;
-        // SAFETY: `device_address` is the device alias of a live 4-byte mapped host word the caller keeps allocated
-        // past this stream's fence.
-        check("cuStreamWriteValue32_v2", unsafe { f(s as Handle, device_address, value, 0) })
-    }
     /// Flag B after the copies: a stream write of the device alias when the driver takes it, else (or after one
     /// refusal) the host callback raising the mapped host word.
     pub(crate) fn raise_flag_after(&self, s: usize, host_word: usize, device_address: u64, value: u32) -> Result<()> {
         use std::sync::atomic::Ordering::Relaxed;
-        if let (Some(f), false, true) =
-            (self.write_value, self.write_refused.load(Relaxed), device_address != 0 && device_address % 4 == 0)
-        {
+        if let (Some(f), false, true) = (
+            self.write_value,
+            self.write_refused.load(Relaxed),
+            device_address != 0 && device_address.is_multiple_of(4),
+        ) {
             // SAFETY: as `write_u32_after`; the alias is non-null and 4-byte aligned (checked in the condition).
             if unsafe { f(s as Handle, device_address, value, 0) } == 0 {
                 return Ok(());
@@ -84,7 +75,7 @@ impl Api {
     /// `cudaLaunchHostFunc(raise_flag)` of `fetch_dma`: `word` rises to at least `value` once every earlier
     /// operation of the stream completed. `word` must be a live 4-byte-aligned mapped host word.
     pub(crate) fn raise_u32_after(&self, s: usize, word: usize, value: u32) -> Result<()> {
-        if word == 0 || word % 4 != 0 {
+        if word == 0 || !word.is_multiple_of(4) {
             return Err(Error::InvalidSize);
         }
         let data = Box::into_raw(Box::new(Raise { word, value }));

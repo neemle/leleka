@@ -5,8 +5,7 @@
 use super::{
     Context, DenseWeightCache, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalDeviceBlock,
     OriginalDeviceGrRead, OriginalDeviceNormedResidual, OriginalPromptDevice, OriginalPromptTxn,
-    PromptDeviceNormedRows, PromptDeviceRead, PromptWeights, QwenStepTxn, Result, TokenLayer, micro_driver_error,
-    run_transfer,
+    PromptDeviceNormedRows, PromptDeviceRead, PromptWeights, Result, micro_driver_error, run_transfer,
 };
 
 use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
@@ -241,20 +240,6 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
         cache: &DenseWeightCache<'_>,
     ) -> Result<()> {
         self.sources.original_all(binding, cache, false)
-    }
-    pub(in crate::qwen_forward) fn validate_row(
-        &mut self,
-        weights: PromptWeights<'_, '_>,
-        txn: &QwenStepTxn<'_, '_>,
-        index: usize,
-        role: GrRole,
-    ) -> Result<TokenLayer> {
-        if index != self.sources.validated {
-            return Err(Error::IdentityMismatch);
-        }
-        let id = self.sources.current(weights, txn, index, role)?;
-        self.sources.validated += 1;
-        Ok(id)
     }
     pub(in crate::qwen_forward) fn read(
         self,

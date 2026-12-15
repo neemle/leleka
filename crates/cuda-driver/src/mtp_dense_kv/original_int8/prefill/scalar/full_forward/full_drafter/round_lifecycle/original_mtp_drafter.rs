@@ -2,10 +2,8 @@
 //! from the host pools, and the array-based draft_public / draft_first_public adapters over the graph executor.
 
 use super::{
-    CompletedOriginalMtpDraft, DraftSettings, Error, FM, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,
-    MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalRingResources, OriginalDeviceResidual, OriginalMtpDrafter,
-    OriginalMtpPrefillPlan, OriginalMtpPrefillRequest, OriginalMtpPrefillSync, OriginalMtpResumePlan, PAGE_BYTES,
-    PUBLIC_HEADS, PUBLIC_RECORD_WORDS, Rc, Result, combine, public_step,
+    CompletedOriginalMtpDraft, Error, FM, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot, MtpOriginalInt8,
+    MtpOriginalRingResources, OriginalMtpDrafter, OriginalMtpResumePlan, PAGE_BYTES, Rc, Result, combine,
 };
 use crate::{AcceptedWindow, DraftOutput, DraftSampling, DraftTarget, RepeatRowWindow};
 
@@ -32,72 +30,6 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             self.context.retain_driver();
         }
         result
-    }
-
-    /// Concrete genuine-source preparation for the literal public prefill host
-    /// loop. This returns NO successful-KV product and enqueues no CUDA work.
-    pub(crate) fn plan_public_prefill<'source, 'arena, 'loan>(
-        &self,
-        request: OriginalMtpPrefillRequest<'source, 'arena, 'loan, 'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        settings: &DraftSettings,
-    ) -> Result<OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx>> {
-        let OriginalMtpPrefillRequest { residual, tokens, cell0, sync } = request;
-        self.check_prefill_inputs(request, ring, prior)?;
-        // Loaded existing owner is the literal fixed-window branch. A future
-        // custom-window SessionState must expose its own authenticated geometry,
-        // not pass a guessed cutoff to this method.
-        let first_needed = settings.first_needed(MTP_ORIGINAL_WINDOW as i64).map_err(|_| Error::InvalidSize)?;
-        let mut plan = OriginalMtpPrefillPlan {
-            residual,
-            tokens,
-            records: Vec::new(),
-            cell0,
-            first_needed,
-            max_t: self.max_t,
-            row_bytes: self.context.serving().draft_shape().hc_width() * 4,
-            sync,
-        };
-        if sync == OriginalMtpPrefillSync::Once && !tokens.is_empty() {
-            fill_public_records(&mut plan.records, tokens, cell0)?;
-        }
-        Ok(plan)
-    }
-    fn check_prefill_inputs(
-        &self,
-        request: OriginalMtpPrefillRequest<'_, '_, '_, 'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-    ) -> Result<()> {
-        let OriginalMtpPrefillRequest { residual, tokens, cell0, .. } = request;
-        self.check_prefill_ring(ring, prior)?;
-        if cell0.checked_add(tokens.len()).is_none_or(|e| e > MTP_ORIGINAL_MAX_CELLS) {
-            return Err(Error::InvalidProjectionShape);
-        }
-        self.check_prefill_residual(residual, tokens.len())
-    }
-    fn check_prefill_ring(&self, ring: &MtpOriginalInt8<'ctx>, prior: &MtpInt8Snapshot) -> Result<()> {
-        self.validate_context(self.context)?;
-        ring.validate_context(self.context)?;
-        ring.validate_snapshot(prior)?;
-        if ring.max_t != self.max_t {
-            return Err(Error::InvalidQwenShape);
-        }
-        Ok(())
-    }
-    fn check_prefill_residual(
-        &self,
-        residual: Option<&OriginalDeviceResidual<'_, '_, 'ctx>>,
-        token_count: usize,
-    ) -> Result<()> {
-        match residual {
-            Some(r) if r.context_matches(self.context) && r.rows() == token_count => {}
-            None if token_count == 0 => {}
-            Some(r) if !r.context_matches(self.context) => return Err(Error::ContextMismatch),
-            _ => return Err(Error::InvalidProjectionShape),
-        }
-        Ok(())
     }
 
     /// Literal kv_restore wrapping-run copies from actual mapped host pools to
@@ -247,9 +179,30 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
 }
 
+impl OriginalMtpResumePlan {
+    pub(super) fn from_ring(ring: &MtpOriginalInt8<'_>, upto: i64) -> Result<Option<Self>> {
+        ring.validate()?;
+        // Existing selected owner represents Original mode2 unless its genuine
+        // fully-resident fallback succeeded. Optional alternate modes are not
+        // accepted by this type and are not guessed from a caller integer.
+        if upto <= 0 || ring.fully_resident()? {
+            return Ok(None);
+        }
+        let upto = usize::try_from(upto).map_err(|_| Error::InvalidSize)?;
+        if upto > MTP_ORIGINAL_MAX_CELLS || ring.slots == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        let end = upto.div_ceil(4);
+        Ok(Some(Self { begin: end.saturating_sub(ring.slots), end, slots: ring.slots }))
+    }
+}
+
+/// One resume copy: the device address, the host address and the byte count.
+type ResumeCopy = (u64, u64, usize);
+
 /// At most two wrapping runs * four actual INT8 runs. ALL bounds and
 /// source/whole-owner loans are established before the first command.
-fn resume_copies(ring: &MtpOriginalInt8<'_>, plan: &OriginalMtpResumePlan) -> Result<([(u64, u64, usize); 8], usize)> {
+fn resume_copies(ring: &MtpOriginalInt8<'_>, plan: &OriginalMtpResumePlan) -> Result<([ResumeCopy; 8], usize)> {
     let mut copies = [(0u64, 0u64, 0usize); 8];
     let mut count = 0;
     let mut block = plan.begin;
@@ -268,25 +221,4 @@ fn resume_copies(ring: &MtpOriginalInt8<'_>, plan: &OriginalMtpResumePlan) -> Re
         block += run;
     }
     Ok((copies, count))
-}
-
-/// The public prefill records (token, step words and head words per row) of a once-synchronised plan.
-fn fill_public_records(records: &mut Vec<u8>, tokens: &[i32], cell0: usize) -> Result<()> {
-    let n = tokens.len();
-    let bytes = n.checked_mul(PUBLIC_RECORD_WORDS * 4).ok_or(Error::InvalidSize)?;
-    records.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
-    records.resize(bytes, 0);
-    for (i, token) in tokens.iter().enumerate() {
-        records[i * 4..i * 4 + 4].copy_from_slice(&token.to_ne_bytes());
-        let step = public_step(cell0 + i)?;
-        for (j, value) in step.into_iter().enumerate() {
-            let offset = (n + i * 4 + j) * 4;
-            records[offset..offset + 4].copy_from_slice(&value.to_ne_bytes());
-        }
-        for h in 0..PUBLIC_HEADS {
-            let offset = (5 * n + i * PUBLIC_HEADS + h) * 4;
-            records[offset..offset + 4].copy_from_slice(&step[0].to_ne_bytes());
-        }
-    }
-    Ok(())
 }

@@ -85,7 +85,7 @@ pub(crate) fn plan_hits_combine(
     if rows.begin >= rows.end || rows.end > g.max_t || rows.group > 1 {
         return Err(Error::InvalidQwenShape);
     }
-    if !site.native_combine || g.k != ROUTED_EXPERTS || g.n % 4 != 0 {
+    if !site.native_combine || g.k != ROUTED_EXPERTS || !g.n.is_multiple_of(4) {
         return Ok(None);
     }
     let spans = Spans::of(arena, g, rows)?;

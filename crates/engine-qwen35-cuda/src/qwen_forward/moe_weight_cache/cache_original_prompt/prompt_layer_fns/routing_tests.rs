@@ -4,8 +4,8 @@
 
 use super::{LayerId, record_routing};
 use crate::model_binding::weight_binding::RoutedShape;
-use leleka_cuda_driver::{FLASH_NEXT, QWEN4_35B};
 use crate::qwen_forward::contract::Dimension;
+use leleka_cuda_driver::{FLASH_NEXT, QWEN4_35B};
 
 fn layer(index: u64, layers: usize) -> LayerId {
     LayerId::new(index, Dimension::new(layers as u64).unwrap()).unwrap()

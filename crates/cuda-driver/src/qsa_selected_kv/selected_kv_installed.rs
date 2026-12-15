@@ -151,7 +151,6 @@ impl<'a> Proof<'a> {
         compare_prefixes(self.env.context, &products, (&keys, &values), &mut self.tally)?;
         let prior_output = attend_and_refuse(&self.env, &products, &mut self.buffers, &mut self.tally)?;
         check_output_unchanged(&self.buffers[2], (&prior_output, &expected), &mut self.tally)?;
-        drop(products);
         refuse_bad_prepares(self.env.context, owner, layer, &mut self.tally)
     }
 
@@ -177,7 +176,6 @@ impl<'a> Proof<'a> {
         products.attend(&query_owner[0], &mut output_owner[0])?;
         let actual_output = read(&output_owner[0], 24576)?;
         tally_output(&expected_output, &actual_output, "QSA max-width finite output", &mut self.tally)?;
-        drop(products);
         Ok(())
     }
 

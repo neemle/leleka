@@ -3,9 +3,9 @@
 use super::super::session::chunk::GdnChunkMicro;
 use super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 use super::{
-    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GdnPrior, ModelBinding, Result, TokenLayer,
-    allocate, download, download_unchecked, driver_error, pool_enabled, preflight_budget, upload, validate_values,
-    GdnShape,
+    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GdnPrior, GdnShape, ModelBinding, Result,
+    TokenLayer, allocate, download, download_unchecked, driver_error, pool_enabled, preflight_budget, upload,
+    validate_values,
 };
 use leleka_cuda_driver::{GdnRowQueue, GdnStateFiniteGuard};
 use std::{cell::Cell, rc::Rc};

@@ -129,7 +129,7 @@ fn assemble_attempt<'a, 'ctx>(
     inputs.assemble(owners, max_t, queue_refill).map_err(|mut lost| {
         let cap = lost.window_cap.filter(|&cap| cap < max_t);
         if cap.is_some() {
-            *owners_slot = lost.owners.take();
+            *owners_slot = lost.owners.take().map(|owners| *owners);
         }
         (lost, cap)
     })
@@ -171,7 +171,7 @@ pub(super) fn resolve_assembled<'ctx>(
     };
     operator_line("assemble", &lost.failure);
     if let Some(owners) = lost.owners {
-        if let Err(error) = home.adopt(owners) {
+        if let Err(error) = home.adopt(*owners) {
             broken.get_or_insert(error);
         }
     } else {
@@ -215,11 +215,8 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
     let TierResources { moe, cache, cpu, state } = resources;
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let pcie_num = tier.pcie_num_for(bank.pageable());
-    let tail_rank = original_serve_residency::effective_tail_rank(
-        &*cache,
-        &binding.settings().memory,
-        binding.routed_shape(),
-    );
+    let tail_rank =
+        original_serve_residency::effective_tail_rank(&*cache, &binding.settings().memory, binding.routed_shape());
     let pcie_locked =
         if pcie_num > 0 && binding.settings().memory.pcie_locked_only { bank.locked_experts() } else { Vec::new() };
     Ok(GpuExpertPool {

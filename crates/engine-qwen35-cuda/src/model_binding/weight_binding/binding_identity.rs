@@ -109,7 +109,7 @@ impl InputConstants {
     }
     /// The serving context in cells (the bound of every `Position`): 262144 unless the backend served a
     /// larger one. NOT the artifact's metadata value; that is [`Self::trained_context`].
-    pub(crate) fn context_length(&self) -> u32 {
+    pub(crate) fn serving_context_cells(&self) -> u32 {
         self.serving_cells
     }
     /// The same bound as `u64`, the width of a sequence position.

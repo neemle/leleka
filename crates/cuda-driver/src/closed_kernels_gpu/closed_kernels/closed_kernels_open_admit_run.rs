@@ -153,17 +153,6 @@ impl<'c> ClosedKernels<'c> {
         Ok(ffi::KarArgument::Scalar64(at.qwen_address()))
     }
 
-    /// The slots agree with the entry and the geometry is non-empty and within 1024 threads per block.
-    fn check_launch(&self, entry: usize, grid: [u32; 3], block: [u32; 3], slots: &[Slot]) -> Result<()> {
-        if !conforms(&self.program.entries()[entry], slots) {
-            return invalid("closed launch arguments differ from the entry's fixed signature");
-        }
-        if block.contains(&0) || grid.contains(&0) || block.iter().map(|b| u64::from(*b)).product::<u64>() > 1024 {
-            return invalid("closed launch geometry is empty or exceeds 1024 threads per block");
-        }
-        Ok(())
-    }
-
     /// Launch in order and drain with exactly one synchronize.
     pub(in super::super) fn run(&self, mut launches: Vec<Launch>) -> Result<()> {
         let context = self.context;

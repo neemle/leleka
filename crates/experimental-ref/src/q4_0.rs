@@ -143,9 +143,7 @@ pub fn quantize_group_host_reference_with(x: &[f32; QK4_0], c: Contraction) -> B
 /// One KV head of `head_dim` (a multiple of 32) values -> `head_dim / 32` blocks.
 pub fn quantize_head(x: &[f32], c: Contraction) -> Vec<BlockQ4_0> {
     assert!(x.len().is_multiple_of(QK4_0));
-    x.chunks_exact(QK4_0)
-        .map(|g| quantize_group(g.try_into().expect("group"), c))
-        .collect()
+    x.chunks_exact(QK4_0).map(|g| quantize_group(g.try_into().expect("group"), c)).collect()
 }
 
 /// Bytes per cell and KV head (`kv_q4_bytes_per_head`): 8 blocks of 32 for head_dim 256 -> 144.
@@ -195,11 +193,7 @@ mod tests {
         let mut seed = 99;
         for i in 0..2000 {
             let g = group(&mut seed, 1.0 + i as f32 * 0.01);
-            assert_eq!(
-                quantize_group(&g, Contraction::Separate),
-                quantize_group_host_reference(&g),
-                "{i}"
-            );
+            assert_eq!(quantize_group(&g, Contraction::Separate), quantize_group_host_reference(&g), "{i}");
         }
     }
 
@@ -238,9 +232,7 @@ mod tests {
         for _ in 0..500 {
             let g = group(&mut seed, 10.0);
             let b = quantize_group(&g, Contraction::Separate);
-            let imax = (0..32)
-                .max_by(|&i, &j| g[i].abs().partial_cmp(&g[j].abs()).unwrap())
-                .unwrap();
+            let imax = (0..32).max_by(|&i, &j| g[i].abs().partial_cmp(&g[j].abs()).unwrap()).unwrap();
             // d = max / -8, so x / d = -8 -> code 0 (the extreme negative nibble)
             assert_eq!(b.code(imax) + 8, 0, "{:?}", g[imax]);
         }
@@ -269,10 +261,7 @@ mod tests {
             let want = b.code(t);
             let nib = if t < 16 { b.qs[t] & 0xF } else { b.qs[t - 16] >> 4 };
             assert_eq!(i32::from(nib) - 8, want);
-            assert_eq!(
-                b.gather_bits(t),
-                f16_from_f32(want as f32 * f32_from_f16(b.d))
-            );
+            assert_eq!(b.gather_bits(t), f16_from_f32(want as f32 * f32_from_f16(b.d)));
         }
     }
 }

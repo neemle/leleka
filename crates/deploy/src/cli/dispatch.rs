@@ -12,18 +12,15 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
     match command.as_str() {
         "-h" | "--help" | "help" => Ok(Command::Help),
         "version" | "--version" | "-V" => Ok(Command::Version),
-        "up" | "preflight" | "status" | "down" | "verify" | "reconfigure" | "logs" | "report"
-        | "service" => parse_installation_command(command, rest, env),
+        "up" | "preflight" | "status" | "down" | "verify" | "reconfigure" | "logs" | "report" | "service" => {
+            parse_installation_command(command, rest, env)
+        }
         other => parse_small_command(other, rest),
     }
 }
 
 /// The commands that work on an installation: they locate it with the options of `up`.
-fn parse_installation_command(
-    command: &str,
-    rest: &[String],
-    env: &Environment,
-) -> Result<Command, String> {
+fn parse_installation_command(command: &str, rest: &[String], env: &Environment) -> Result<Command, String> {
     match command {
         "reconfigure" => reconfigure_command(rest, env),
         "logs" => logs_command(rest, env),
@@ -70,10 +67,7 @@ fn parse_run(rest: &[String]) -> Result<Command, String> {
     let config = text(&flags, "--config").ok_or("leleka run needs --config FILE")?;
     Ok(Command::Run {
         config: PathBuf::from(config),
-        kar_fd: flags
-            .get("--kar-fd")
-            .map(|_| number(&flags, "--kar-fd", 0u32))
-            .transpose()?,
+        kar_fd: flags.get("--kar-fd").map(|_| number(&flags, "--kar-fd", 0u32)).transpose()?,
     })
 }
 
@@ -89,9 +83,7 @@ fn parse_service(rest: &[String], env: &Environment) -> Result<Command, String> 
         "stop" => ServiceAction::Stop,
         "hold" => ServiceAction::Hold,
         other => {
-            return Err(format!(
-                "unknown service action {other:?}; use install, uninstall, status, start or stop"
-            ));
+            return Err(format!("unknown service action {other:?}; use install, uninstall, status, start or stop"));
         }
     };
     up_options(rest, env).map(|options| Command::Service(action, options))

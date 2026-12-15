@@ -15,6 +15,7 @@ use std::sync::Mutex;
 static FORCED: Mutex<Option<Vec<i32>>> = Mutex::new(None);
 
 /// Install (or, with `None`, remove) the forced sequence: prompt followed by the tokens to force.
+#[cfg(test)]
 pub(crate) fn set(sequence: Option<Vec<i32>>) {
     *FORCED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = sequence;
 }

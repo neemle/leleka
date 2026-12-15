@@ -39,6 +39,17 @@ pub(super) fn draft_refusal_only(target_failed: bool, draft: Option<&Error>, dra
     !target_failed && !draft_failed_by_device && draft == Some(&Error::IdentityMismatch)
 }
 
+pub(super) fn draft_driver_error(error: leleka_cuda_driver::Error) -> Error {
+    match error {
+        leleka_cuda_driver::Error::ContextMismatch => Error::IdentityMismatch,
+        leleka_cuda_driver::Error::InvalidQwenShape | leleka_cuda_driver::Error::InvalidSize => Error::InvalidDimension,
+        leleka_cuda_driver::Error::BudgetExceeded | leleka_cuda_driver::Error::HostAllocation => Error::InputAllocation,
+        leleka_cuda_driver::Error::NonFiniteMmqOutput(_) => Error::NonFinite,
+        leleka_cuda_driver::Error::UnsupportedQwenOperation => Error::Unsupported(Stage::Session),
+        _ => Error::CudaExecution,
+    }
+}
+
 #[cfg(test)]
 mod refusal_tests {
     use super::{Error, draft_refusal_only, window_refused};
@@ -70,16 +81,5 @@ mod refusal_tests {
         assert!(!draft_refusal_only(false, Some(&refusal), true), "the ring failed on the device");
         assert!(!draft_refusal_only(false, Some(&Error::CudaExecution), false));
         assert!(!draft_refusal_only(false, None, false), "nothing to forgive");
-    }
-}
-
-pub(super) fn draft_driver_error(error: leleka_cuda_driver::Error) -> Error {
-    match error {
-        leleka_cuda_driver::Error::ContextMismatch => Error::IdentityMismatch,
-        leleka_cuda_driver::Error::InvalidQwenShape | leleka_cuda_driver::Error::InvalidSize => Error::InvalidDimension,
-        leleka_cuda_driver::Error::BudgetExceeded | leleka_cuda_driver::Error::HostAllocation => Error::InputAllocation,
-        leleka_cuda_driver::Error::NonFiniteMmqOutput(_) => Error::NonFinite,
-        leleka_cuda_driver::Error::UnsupportedQwenOperation => Error::Unsupported(Stage::Session),
-        _ => Error::CudaExecution,
     }
 }

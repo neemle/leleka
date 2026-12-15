@@ -2,8 +2,10 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `ple_batch_ffi.rs` declares stub types for
 //! every other build.
 
+#[cfg(test)]
+use super::ClusterShape;
 use super::{
-    BatchArg, BufferHandle, CStr, ClusterShape, Error, GdnGemmLayout, GemmDims, GemmOperands, GemmScalars, InputType,
+    BatchArg, BufferHandle, CStr, Error, GdnGemmLayout, GemmDims, GemmOperands, GemmScalars, InputType,
     KernelArguments, LinearLaunch, Result, combine,
 };
 use libc::{c_int, c_uint, c_void};
@@ -49,7 +51,7 @@ type Launch = unsafe extern "C" fn(
     *mut *mut c_void,
     *mut *mut c_void,
 ) -> c_int;
-use crate::launch_ex::{FuncSetAttribute, LaunchAttribute, LaunchConfig, LaunchEx};
+use crate::launch_ex::FuncSetAttribute;
 struct Library(*mut c_void);
 macro_rules! symbol {
     ($l:ident,$name:literal,$ty:ty) => {{

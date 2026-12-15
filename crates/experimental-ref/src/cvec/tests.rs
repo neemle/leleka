@@ -59,11 +59,7 @@ fn vec_of(n: usize, seed: f32) -> Vec<f32> {
 #[test]
 fn parses_and_ignores_layer_zero_and_past_the_model() {
     let n = 8;
-    let tensors = [
-        ("direction.0", vec_of(n, 0.0)),
-        ("direction.2", vec_of(n, 2.0)),
-        ("direction.9", vec_of(n, 9.0)),
-    ];
+    let tensors = [("direction.0", vec_of(n, 0.0)), ("direction.2", vec_of(n, 2.0)), ("direction.9", vec_of(n, 9.0))];
     let bytes = gguf("controlvector", Some("qwen4exp"), &tensors);
     let f = parse_gguf(&bytes).unwrap();
     assert_eq!(f.architecture.as_deref(), Some("controlvector"));
@@ -111,9 +107,7 @@ fn single_layer_direction_steers_every_layer() {
 fn rejections() {
     let n = 8;
     let ok = gguf("controlvector", None, &[("direction.1", vec_of(n, 1.0))]);
-    let load = |bytes: Vec<u8>, o: CvecOptions| {
-        load_control_vectors(&[("f".into(), bytes, 1.0)], 4, n as i64, 2, &o)
-    };
+    let load = |bytes: Vec<u8>, o: CvecOptions| load_control_vectors(&[("f".into(), bytes, 1.0)], 4, n as i64, 2, &o);
     let d = CvecOptions::default();
     let llama = gguf("llama", None, &[("direction.1", vec_of(n, 1.0))]);
     assert!(matches!(load(llama, d), Err(CvecError::NotAControlVector(_))));
@@ -195,9 +189,7 @@ fn assert_projection_removes_the_component(tp: &CvecTables, r0: &[f32], (n, hc, 
     apply(CvecRows { residual: &mut r, row_count: t_count, row_stride: r_ld }, tp, true, 2, None);
     for t in 0..t_count {
         for c in 0..hc {
-            let after: f64 = (0..n)
-                .map(|j| f64::from(r[t * r_ld + c * n + j]) * f64::from(tp.dir[2 * n + j]))
-                .sum();
+            let after: f64 = (0..n).map(|j| f64::from(r[t * r_ld + c * n + j]) * f64::from(tp.dir[2 * n + j])).sum();
             assert!(after.abs() < 1e-3, "{after}");
         }
     }

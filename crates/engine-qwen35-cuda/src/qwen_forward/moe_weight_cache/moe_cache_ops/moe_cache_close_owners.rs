@@ -91,10 +91,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 failed |= buffer.release().is_err();
             }
         }
-        if let Some(bank) = self.bank.take() {
-            if let Ok(bank) = Rc::try_unwrap(bank) {
-                failed |= bank.release().is_err();
-            }
+        if let Some(bank) = self.bank.take()
+            && let Ok(bank) = Rc::try_unwrap(bank)
+        {
+            failed |= bank.release().is_err();
         }
         failed
     }

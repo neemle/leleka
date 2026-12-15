@@ -222,7 +222,7 @@ pub(super) fn assemble_rows(
 pub(super) fn assemble_products<'ctx>(
     binding: &ModelBinding,
     layer: LayerId,
-    mut buffers: Buffers<'ctx>,
+    buffers: Buffers<'ctx>,
     route: &MoeRouteBatch,
     plan: MicroPlan,
 ) -> Result<MoeMicroProducts<'ctx>> {

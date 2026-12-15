@@ -2,8 +2,8 @@
 //! buffer allocation and bounds-checked buffer/handle access for the original prompt expert groups; Drop frees them.
 
 use super::{
-    Context, DeviceBuffer, Error, FORMATS, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS, combine, ffi,
-    GroupWidths, kind, served, shared,
+    Context, DeviceBuffer, Error, FORMATS, GroupWidths, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS,
+    combine, kind, served, shared,
 };
 
 pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
@@ -230,17 +230,6 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         self.buffers.get(index).and_then(Option::as_ref).ok_or(Error::ContextPoisoned)
-    }
-    pub(super) fn handle(&self, index: usize, offset: usize, bytes: usize, align: u64) -> Result<ffi::BufferHandle> {
-        let b = self.buffer(index)?;
-        if !std::ptr::eq(self.context, b.context) {
-            return Err(Error::ContextMismatch);
-        }
-        let h = b.handle.ok_or(Error::ContextPoisoned)?;
-        h.validate_projection_extent(b.bytes, align)?;
-        let h = h.checked_subspan(b.bytes, offset, bytes)?;
-        h.validate_projection_extent(bytes, align)?;
-        Ok(h)
     }
     pub(in super::super) fn allocated_bytes(&self) -> usize {
         self.buffers.iter().flatten().map(|b| b.bytes).sum()

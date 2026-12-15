@@ -26,6 +26,9 @@ mod proof {
         pub(super) refusals: usize,
     }
 
+    /// The device buffers of one round, each with the host bytes it was staged from.
+    type StagedPairs<'c> = Vec<(DeviceBuffer<'c>, Vec<u8>)>;
+
     /// The original-first reference bytes of one round and the staging pointers of its host buffers.
     struct Reference {
         expected: Vec<Vec<u8>>,
@@ -62,7 +65,7 @@ mod proof {
     }
 
     /// Stages one round: every pair's bytes go through the original borrowed synchronous copy FIRST.
-    fn stage_round<'c>(context: &'c Context<'c>, round: u32) -> Result<(Vec<(DeviceBuffer<'c>, Vec<u8>)>, Reference)> {
+    fn stage_round<'c>(context: &'c Context<'c>, round: u32) -> Result<(StagedPairs<'c>, Reference)> {
         let mut pairs = Vec::new();
         pairs.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
         let mut expected = Vec::new();

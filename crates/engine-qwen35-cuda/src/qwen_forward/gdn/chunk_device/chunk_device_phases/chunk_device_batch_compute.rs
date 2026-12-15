@@ -7,7 +7,7 @@ use crate::qwen_forward::gdn::shape_of;
 use super::upload;
 use super::{
     ChunkEdge, ChunkReadout, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, Rc, ReadoutDownload, Result, allocate,
-    download, driver_error, preflight_budget, validate_values, GdnShape,
+    download, driver_error, preflight_budget, validate_values,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {

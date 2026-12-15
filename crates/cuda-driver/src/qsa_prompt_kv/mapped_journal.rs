@@ -1,12 +1,12 @@
 //! Original positional mapped KV is one authoritative initialized-address owner.
 //! Prefix checkpoints are coverage, not byte copies or finite certificates.
+#[cfg(test)]
+use super::PAGE;
 use super::{
     Arg, Arguments, Context, DeviceBuffer, Error, LaunchGeometry, NativeBatchWorkspace, OriginalQsaResidentTransport,
     PoolAddresses, QSA_PROMPT_HOST_PAGE_BYTES, QsaKvOwnerId, QsaPromptKv, Rc, Result, SelectedRows, checked,
     stage_runs,
 };
-#[cfg(test)]
-use super::PAGE;
 use crate::OriginalDeviceGrRead;
 use std::cell::Cell;
 struct Coverage {

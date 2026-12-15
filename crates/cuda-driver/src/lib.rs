@@ -37,12 +37,11 @@ pub use leleka_cuda_model::{
 };
 use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_context};
 pub use leleka_model_profile::{
-    Dims, FLASH_NEXT, KERNEL_SETS, KernelSet, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED, QWEN4_35B,
+    Allocation, Budget, Catalog, ContextTooLarge, ExpertResidency, KvSpec, KvWindowInputs, MeasuredHost, Placement,
+    Residency, allocate as allocate_experts, decide, placement_order,
 };
 pub use leleka_model_profile::{
-    Allocation, Budget, Catalog, ContextTooLarge, ExpertResidency, KvSpec, KvWindowInputs, MeasuredHost, Placement,
-    Residency,
-    allocate as allocate_experts, decide, placement_order,
+    Dims, FLASH_NEXT, KERNEL_SETS, KernelSet, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED, QWEN4_35B,
 };
 
 // STRA-338: the plain `pub use` re-exports of the crate root live in `root_exports.rs`.
@@ -167,7 +166,12 @@ mod async_owned_copy;
 // The lent-slot refill's batched copies (`LELEKA_REFILL_BATCH`): the call plan (pure) and its issue.
 mod refill_batch_copy;
 pub use refill_batch_copy::RefillBatchReport;
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
 mod refill_batch_copy_gpu;
 
 // Explicit experimental resident pipeline; original entry bodies remain unchanged.
@@ -227,9 +231,9 @@ mod original_sampler_ffi;
 #[allow(unsafe_code)]
 mod original_sampler_mapped;
 mod original_sampler_params;
+mod q4lite;
 mod sealed_ptx;
 mod sm86_table;
-mod q4lite;
 pub use q4lite::{q4_lite_added_module, q4_lite_image};
 
 mod gdn_prefill_tc;
@@ -282,10 +286,10 @@ use q6_k_shape::q6_k_shape;
 use q6_k_shape::vector_shape;
 mod context;
 mod context_gate_up_projection_admission;
-mod context_serving;
 mod context_matvec_k_quant_projections;
 mod context_projection_kernel_slots;
 mod context_routed_gate_up_projection;
+mod context_serving;
 mod context_unload_close_destroy;
 mod device_buffer;
 

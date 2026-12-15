@@ -1,11 +1,11 @@
 //! Bounded GDN rows from the retained verified artifact; no reopened paths.
 // Original core/layer.cpp46 RMS_EPS, not a nearby rounded metadata value.
 const NATIVE_EPSILON: f32 = 1.0e-6;
+use super::part_rows::stream_part_rows;
 use super::{
     BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
     TensorRole, TensorSignature,
 };
-use super::part_rows::stream_part_rows;
 use leleka_cuda_driver::Dims;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GdnMatrixRole {
@@ -315,12 +315,11 @@ fn read_block_bytes(
     append_gdn_rows(&mut bytes, &packed, m, row_size)?;
     Ok(bytes)
 }
+/// The conv, A, dt-bias and norm vectors of a GDN layer, in this order.
+type SmallWeights = (Box<[f32]>, Box<[f32]>, Box<[f32]>, Box<[f32]>);
+
 /// The conv, A, dt-bias and norm vectors of a GDN layer, read in this order.
-fn read_small_weights(
-    artifact: &mut Qwen4ExpArtifact,
-    layer: u8,
-    dims: Dims,
-) -> InputResult<(Box<[f32]>, Box<[f32]>, Box<[f32]>, Box<[f32]>)> {
+fn read_small_weights(artifact: &mut Qwen4ExpArtifact, layer: u8, dims: Dims) -> InputResult<SmallWeights> {
     let conv = read_f32(artifact, gdn_role(layer, LayerRole::SsmConv1d), 4, dims.conv_channels())?;
     let a = read_f32(artifact, gdn_role(layer, LayerRole::SsmA), dims.value_heads, 1)?;
     let dt = read_f32(artifact, gdn_role(layer, LayerRole::SsmDtBias), dims.value_heads, 1)?;

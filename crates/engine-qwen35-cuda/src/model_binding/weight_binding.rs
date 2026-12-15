@@ -6,8 +6,8 @@ use std::{cell::RefCell, fmt, rc::Rc};
 
 mod decode;
 
-mod served_artifact;
 mod part_rows;
+mod served_artifact;
 pub(crate) use served_artifact::ServedArtifact;
 
 mod gr;
@@ -169,8 +169,8 @@ pub(crate) use native_output::NativeOutputRole;
 
 mod binding_identity;
 mod model_binding;
-mod validate_ple_descriptor;
 #[cfg(test)]
 mod qwen4_real_shards_tests;
+mod validate_ple_descriptor;
 use validate_ple_descriptor::bind_layers;
 use validate_ple_descriptor::validate_ple_descriptor;

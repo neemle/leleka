@@ -198,7 +198,7 @@ impl Module {
     }
     fn launch_cluster(&self, f: usize, stream: usize, c: &mut Command) -> Result<()> {
         let launch_ex = self.launch_ex.ok_or(Error::MissingSymbol("cuLaunchKernelEx"))?;
-        if c.grid[0] % c.cluster != 0 {
+        if !c.grid[0].is_multiple_of(c.cluster) {
             return Err(Error::InvalidQwenShape);
         }
         let mut attribute = crate::launch_ex::LaunchAttribute::cluster_x(c.cluster);
@@ -237,10 +237,10 @@ impl Module {
     fn close_inner(&mut self) -> Result<()> {
         if let Some(h) = self.handle.take() {
             let result = check("cuModuleUnload", unsafe { (self.unload)(h as Handle) });
-            if result.is_err() {
-                if let Some(l) = self.library.take() {
-                    std::mem::forget(l);
-                }
+            if result.is_err()
+                && let Some(l) = self.library.take()
+            {
+                std::mem::forget(l);
             }
             result
         } else {

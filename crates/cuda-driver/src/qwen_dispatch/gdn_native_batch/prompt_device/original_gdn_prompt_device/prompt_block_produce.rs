@@ -2,9 +2,9 @@
 //! aliases, shapes, finite history), builds the command list and drains it, returning the completed block and history.
 
 use super::{
-    Binder, Bindings, Carve, Carved, DeviceBuffer, Error, GdnWidths, Handles, NativeBatchWorkspace, OriginalDeviceBlock,
-    OriginalDeviceGrRead, OriginalGdnPromptDevice, OriginalGdnPromptState, OriginalGdnPromptWeights,
-    OriginalPromptSpan, Phase, Result, Role, ffi,
+    Binder, Bindings, Carve, Carved, DeviceBuffer, Error, GdnWidths, Handles, NativeBatchWorkspace,
+    OriginalDeviceBlock, OriginalDeviceGrRead, OriginalGdnPromptDevice, OriginalGdnPromptState,
+    OriginalGdnPromptWeights, OriginalPromptSpan, Phase, Result, Role, ffi,
 };
 use crate::OriginalPromptRows;
 
@@ -25,7 +25,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         self.prepare_tensor_core()?;
         let commands = self.build_commands(&handles, weights.formats, t)?;
         let values = self.drain(workspace, commands, history, (&handles, t))?;
-        Ok((read.from_completed_block(), values))
+        Ok((read.into_completed_block(), values))
     }
     fn admit(
         &self,

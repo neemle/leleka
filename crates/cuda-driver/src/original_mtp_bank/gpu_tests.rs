@@ -118,7 +118,6 @@ fn bank_budget_refusal(tight: &Context<'_>, dir: &TempDir, experts: &[u8]) {
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn draft_head_gather_matches_a_host_gather_for_each_kernel_width() {
-    
     assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
     let driver = Driver::load().expect("driver");
     let device = driver.device(0).expect("device");
@@ -157,11 +156,9 @@ fn gather_width_matches<'c>(
     let expected: Vec<u8> =
         ids.iter().flat_map(|&id| host[id as usize * row_bytes..(id as usize + 1) * row_bytes].to_vec()).collect();
     assert_eq!(read(&draft.rows()), expected, "columns {columns}");
-    let ids_back: Vec<i32> =
-        read(&draft.ids()).chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let ids_back: Vec<i32> = read(&draft.ids()).as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect();
     assert_eq!(ids_back, ids);
-    let inverse: Vec<i32> =
-        read(&draft.inverse()).chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let inverse: Vec<i32> = read(&draft.inverse()).as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect();
     assert_eq!(inverse, subset_inverse(vocabulary, ids).unwrap());
     assert_eq!(inverse[3], 1, "first occurrence wins");
     head

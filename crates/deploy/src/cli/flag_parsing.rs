@@ -28,9 +28,7 @@ pub(super) fn next_value(
         Some(value) => Ok(value),
         None => {
             *index += 1;
-            args.get(*index)
-                .cloned()
-                .ok_or_else(|| format!("{name} needs a value"))
+            args.get(*index).cloned().ok_or_else(|| format!("{name} needs a value"))
         }
     }
 }
@@ -69,18 +67,10 @@ pub(super) fn parse_flags(args: &[String], table: &[(&str, bool)]) -> Result<Fla
     Ok(flags)
 }
 
-pub(super) fn number<T: std::str::FromStr>(
-    flags: &Flags,
-    name: &str,
-    default: T,
-) -> Result<T, String> {
+pub(super) fn number<T: std::str::FromStr>(flags: &Flags, name: &str, default: T) -> Result<T, String> {
     match flags.get(name) {
         None => Ok(default),
-        Some(value) => value
-            .as_deref()
-            .unwrap_or("")
-            .parse()
-            .map_err(|_| format!("{name} needs a number")),
+        Some(value) => value.as_deref().unwrap_or("").parse().map_err(|_| format!("{name} needs a number")),
     }
 }
 
@@ -138,14 +128,7 @@ pub(super) fn up_options(args: &[String], env: &Environment) -> Result<UpOptions
     let ports = up_ports(&flags)?;
     let (cublas_dir, expert_profile_file) = up_files(&flags)?;
     let numbers = UpNumbers::read(&flags, env)?;
-    let chosen = Chosen {
-        dirs,
-        mode,
-        kar_fd,
-        ports,
-        cublas_dir,
-        expert_profile_file,
-    };
+    let chosen = Chosen { dirs, mode, kar_fd, ports, cublas_dir, expert_profile_file };
     Ok(assemble_up_options(&flags, chosen, numbers))
 }
 
@@ -202,10 +185,7 @@ fn up_dirs(flags: &Flags, env: &Environment) -> Result<Dirs, String> {
     let abs = |name: &str, fallback: PathBuf| -> Result<PathBuf, String> {
         let path = text(flags, name).map(PathBuf::from).unwrap_or(fallback);
         if !is_absolute(&path) {
-            return Err(format!(
-                "{name} must be an absolute path (got {})",
-                path.display()
-            ));
+            return Err(format!("{name} must be an absolute path (got {})", path.display()));
         }
         Ok(path)
     };
@@ -229,9 +209,7 @@ fn up_mode(flags: &Flags) -> Result<ModeChoice, String> {
         "user" => Ok(ModeChoice::User),
         "foreground" => Ok(ModeChoice::Foreground),
         "none" => Ok(ModeChoice::None),
-        other => Err(format!(
-            "--mode must be auto, system, user, foreground or none, not {other:?}"
-        )),
+        other => Err(format!("--mode must be auto, system, user, foreground or none, not {other:?}")),
     }
 }
 
@@ -256,11 +234,9 @@ fn up_kar_fd(flags: &Flags, mode: ModeChoice) -> Result<Option<u32>, String> {
 /// A systemd mode needs systemd, and the system one needs root.
 fn check_mode_for_host(mode: ModeChoice, env: &Environment) -> Result<(), String> {
     if cfg!(windows) && matches!(mode, ModeChoice::System | ModeChoice::User) {
-        return Err(
-            "--mode system/user need systemd; on Windows use --foreground (or --mode none to only \
+        return Err("--mode system/user need systemd; on Windows use --foreground (or --mode none to only \
             prepare)"
-                .into(),
-        );
+            .into());
     }
     if mode == ModeChoice::System && !env.root {
         return Err("--mode system needs root (use sudo), or --mode user / --foreground".into());

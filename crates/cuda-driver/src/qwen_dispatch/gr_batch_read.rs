@@ -133,6 +133,13 @@ mod installed {
         pass.front(context, weights)?;
         pass.back(context, weights, block)
     }
+    fn release_in_reverse(buffers: Vec<DeviceBuffer<'_>>) -> Result<()> {
+        let mut result = Ok(());
+        for buffer in buffers.into_iter().rev() {
+            result = combine(result, buffer.release());
+        }
+        result
+    }
     fn original(
         context: &Context<'_>,
         weights: [&DeviceBuffer<'_>; 4],
@@ -145,7 +152,7 @@ mod installed {
             buffers.push(context.allocate(*bytes)?);
         }
         let result = original_pass(context, weights, (streams, block), &mut buffers);
-        let cleanup = buffers.into_iter().rev().fold(Ok(()), |old, buffer| combine(old, buffer.release()));
+        let cleanup = release_in_reverse(buffers);
         combine(result, cleanup)
     }
 
@@ -369,7 +376,7 @@ mod installed {
         let context = device.create_context(192 * 1024 * 1024).unwrap();
         let weights = weight_buffers(&context);
         let result = check_rig(&context, &weights);
-        let cleanup = weights.into_iter().rev().fold(Ok(()), |old, buffer| combine(old, buffer.release()));
+        let cleanup = release_in_reverse(weights);
         let allocated = context.allocated_bytes();
         let closed = context.close();
         let words = combine(combine(result, cleanup), closed).unwrap();

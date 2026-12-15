@@ -12,22 +12,6 @@ fn schedule_serves_ring(schedule_slots: usize, arena_slots: usize) -> bool {
     arena_slots <= schedule_slots
 }
 
-#[cfg(test)]
-mod schedule_tests {
-    use super::schedule_serves_ring;
-
-    #[test]
-    fn a_smaller_ring_uses_the_first_events_of_a_larger_schedule() {
-        assert!(schedule_serves_ring(384, 384));
-        assert!(schedule_serves_ring(384, 8));
-    }
-
-    #[test]
-    fn a_schedule_with_fewer_events_than_the_ring_is_refused() {
-        assert!(!schedule_serves_ring(8, 384));
-    }
-}
-
 impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -67,5 +51,21 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             return Err(e);
         }
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::schedule_serves_ring;
+
+    #[test]
+    fn a_smaller_ring_uses_the_first_events_of_a_larger_schedule() {
+        assert!(schedule_serves_ring(384, 384));
+        assert!(schedule_serves_ring(384, 8));
+    }
+
+    #[test]
+    fn a_schedule_with_fewer_events_than_the_ring_is_refused() {
+        assert!(!schedule_serves_ring(8, 384));
     }
 }

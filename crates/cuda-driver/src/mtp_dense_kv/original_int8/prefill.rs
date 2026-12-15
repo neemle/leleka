@@ -9,8 +9,8 @@ use super::{
 };
 use crate::ffi::BufferHandle;
 use crate::original_prefill_arena::OriginalPromptSpan;
-use leleka_cuda_model::DraftShape;
 use crate::{OriginalDeviceResidual, OriginalPromptRows};
+use leleka_cuda_model::DraftShape;
 #[allow(unsafe_code)]
 mod prefill_abi;
 use prefill_abi::{Arg as A, Arguments as Args, Geometry as PrefillGeometry, Module as Mod};

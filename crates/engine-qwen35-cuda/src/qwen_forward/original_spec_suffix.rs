@@ -53,14 +53,6 @@ impl SuffixDrafter {
         self.sparse_reset = sparse;
         self
     }
-    pub(crate) fn metadata_bytes(&self) -> Result<usize> {
-        self.history
-            .capacity()
-            .checked_mul(std::mem::size_of::<i32>())
-            .and_then(|n| n.checked_add(self.table.len().checked_mul(std::mem::size_of::<Slot>())?))
-            .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
-            .ok_or(Error::Overflow)
-    }
     pub(crate) fn reset(&mut self) {
         self.history.clear();
         self.last_match = 0;
@@ -180,6 +172,7 @@ impl SuffixDrafter {
     pub(crate) fn last_match(&self) -> usize {
         self.last_match
     }
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.history.len()
     }

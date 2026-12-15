@@ -8,8 +8,8 @@ use super::produce_original_gdn::{
 use super::{
     Context, DenseWeightCache, Dimension, Error, GrRole, LayerId, ModelBinding, OriginalDeviceGrRead,
     OriginalPromptDevice, OriginalPromptPhase, OriginalPromptTxn, PromptDeviceNormedRows, PromptDeviceRead,
-    PromptDeviceRows, PromptWeights, QwenStepTxn, Result, TokenLayer, micro_driver_error, produce_original_gdn,
-    produce_original_qsa, run_transfer,
+    PromptDeviceRows, PromptWeights, Result, micro_driver_error, produce_original_gdn, produce_original_qsa,
+    run_transfer,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::moe_weight_cache::PromptWeightOwners;
@@ -21,23 +21,6 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         cache: &DenseWeightCache<'_>,
     ) -> Result<()> {
         self.sources.original_all(binding, cache, true)
-    }
-    pub(in crate::qwen_forward) fn validate_row(
-        &mut self,
-        weights: PromptWeights<'_, '_>,
-        txn: &QwenStepTxn<'_, '_>,
-        index: usize,
-        role: GrRole,
-    ) -> Result<TokenLayer> {
-        if index != self.sources.validated {
-            return Err(Error::IdentityMismatch);
-        }
-        let id = self.sources.current(weights, txn, index, role)?;
-        self.sources.validated += 1;
-        Ok(id)
-    }
-    pub(in crate::qwen_forward) fn device(&self) -> &OriginalDeviceGrRead<'arena, 'loan, 'ctx> {
-        &self.device
     }
     /// The attention layer these rows are at (the producer's layer id) and the context, in the phase `same_phase`
     /// accepts.

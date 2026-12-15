@@ -19,10 +19,10 @@ pub(super) fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], ro
 impl Ahead {
     /// Wait for the outstanding read-ahead and keep what it read.
     pub(super) fn collect(&mut self) {
-        if let Some(handle) = self.pending.take() {
-            if let Ok(rows) = handle.join() {
-                self.ready.extend(rows);
-            }
+        if let Some(handle) = self.pending.take()
+            && let Ok(rows) = handle.join()
+        {
+            self.ready.extend(rows);
         }
     }
 }

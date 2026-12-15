@@ -10,7 +10,9 @@
 //! callbacks, target/draft lineage checkpoints, the MTP ring and drafter, and the
 //! verified-window session publication; see `original_serve_host.rs`). Nothing here fabricates one of them.
 use super::contract::{Error, Result};
-use super::original_serve_engine::{CommittedWindow, DraftCompletion, DraftLimits, FirstDraftSeed, OriginalServePort};
+#[cfg(test)]
+use super::original_serve_engine::FirstDraftSeed;
+use super::original_serve_engine::{CommittedWindow, DraftCompletion, DraftLimits, OriginalServePort};
 use super::original_serve_profile as profile;
 use leleka_cuda_driver::{
     NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalVerifier,
@@ -86,12 +88,14 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
     /// ...and completed AFTER it, over the published branch.
     fn finish_draft(&mut self) -> Result<DraftCompletion>;
     fn drain_draft(&mut self) -> Result<()>;
+    #[cfg(test)]
     fn draft_first(
         &mut self,
         first: FirstDraftSeed<'_, Self::Seed>,
         limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion>;
+    #[cfg(test)]
     fn drain_first(&mut self) -> Result<()>;
 }
 
@@ -141,5 +145,6 @@ mod tests {
 mod native_window;
 #[cfg(test)]
 use native_window::draft_waits_for_commit_from;
+#[cfg(test)]
 use native_window::trace_draft_line;
 mod native_serve_port_original_serve_port;

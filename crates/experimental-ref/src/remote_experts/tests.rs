@@ -56,18 +56,14 @@ fn selection_skips_primary_claimed_duplicates_and_out_of_range() {
         open_shape(3, 4, 8),
         candidates(&ranked, &primary, &mut claimed),
         &sizes,
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(plan.selected, [(0, 1), (1, 5), (3, 3)]);
     assert_eq!(plan.slot_of(1, 5), 1);
     assert_eq!(plan.slot_of(1, 2), -1);
     assert_eq!(plan.layers_present, [1, 1, 0, 1]);
     // claimed now marks the helper's experts, and nothing else new
-    let marked: Vec<usize> = claimed
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| **v == 1)
-        .map(|(i, _)| i)
-        .collect();
+    let marked: Vec<usize> = claimed.iter().enumerate().filter(|(_, v)| **v == 1).map(|(i, _)| i).collect();
     let want: std::collections::BTreeSet<usize> = [1, 2 * 8 + 3, 8 + 5, 3 * 8 + 3].into_iter().collect();
     assert_eq!(marked, want.into_iter().collect::<Vec<_>>());
     assert_eq!(plan.needed_bytes, 3 * 1_382_400);
@@ -114,10 +110,7 @@ fn assert_resource_failures(claimed: &mut [u8], sizes: &ExpertSizes) {
     let two = candidates(&[(0, 0), (0, 1)], &none, claimed);
     let e = plan_open(remote_device(1, 2, 512 << 20), open_shape(2, 4, 8), two, sizes).unwrap_err();
     assert!(matches!(e, RemoteError::SlotsLeaveLessThanReserve { .. }));
-    assert_eq!(
-        e.message(1),
-        "CUDA1 experts: slots leave less than 512 MiB free; reduce --expert-cache-device1"
-    );
+    assert_eq!(e.message(1), "CUDA1 experts: slots leave less than 512 MiB free; reduce --expert-cache-device1");
 }
 
 #[test]

@@ -2,8 +2,8 @@
 //! threads, accounts hits and fetches, and closes or retains the source's arenas and stages.
 
 use super::{
-    AtomicUsize, EXPERTS, Error, Instant, LAYERS, Mutex, N, NONE, Ordering, OriginalFileExpertSource, Result, abi,
-    combine, thread,
+    AtomicUsize, EXPERTS, Error, Instant, Mutex, N, NONE, Ordering, OriginalFileExpertSource, Result, abi, combine,
+    thread,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
@@ -144,10 +144,10 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
     pub(in super::super) fn retain(&mut self) {
         if let Some(a) = self.arena.take() {
-            std::mem::forget(a);
+            let _ = std::mem::ManuallyDrop::new(a);
         }
         if let Some(a) = self.exchange.take() {
-            std::mem::forget(a);
+            let _ = std::mem::ManuallyDrop::new(a);
         }
         if let Some(a) = self.api.take() {
             std::mem::forget(a);
@@ -168,11 +168,13 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
 }
 
-/// Per-job outcome of a prefetch (result and elapsed microseconds), filled in by the workers.
-type FetchOutcomes = Vec<Mutex<Option<(Result<()>, u64)>>>;
+/// Outcome of one prefetch job (result and elapsed microseconds), filled in by a worker.
+type FetchOutcome = Mutex<Option<(Result<()>, u64)>>;
+/// Per-job outcomes of a prefetch.
+type FetchOutcomes = Vec<FetchOutcome>;
 
 /// One prefetch worker: claims jobs until none are left.
-fn fetch_worker(jobs: &[abi::Copy], next: &AtomicUsize, result: &[Mutex<Option<(Result<()>, u64)>>]) {
+fn fetch_worker(jobs: &[abi::Copy], next: &AtomicUsize, result: &[FetchOutcome]) {
     loop {
         let i = next.fetch_add(1, Ordering::Relaxed);
         if i >= jobs.len() {
@@ -188,12 +190,7 @@ fn fetch_worker(jobs: &[abi::Copy], next: &AtomicUsize, result: &[Mutex<Option<(
 }
 
 /// The calling thread plus `nt - 1` scoped workers drain the jobs.
-fn scoped_fetch(
-    jobs: &[abi::Copy],
-    result: &[Mutex<Option<(Result<()>, u64)>>],
-    nt: usize,
-    stack: usize,
-) -> Result<()> {
+fn scoped_fetch(jobs: &[abi::Copy], result: &[FetchOutcome], nt: usize, stack: usize) -> Result<()> {
     let next = AtomicUsize::new(0);
     let work = || fetch_worker(jobs, &next, result);
     thread::scope(|s| {

@@ -159,13 +159,7 @@ impl MmvqFixture {
 
     fn plan(&self, layer: usize, projection: Projection, r: Rows) -> Result<Launch> {
         let d = NativeHeadDispatch::default();
-        plan_window_mmvq(
-            &self.m,
-            &self.geo,
-            WindowProjectionSite { layer: layer, projection: projection, rows: r },
-            &self.w,
-            d,
-        )
+        plan_window_mmvq(&self.m, &self.geo, WindowProjectionSite { layer, projection, rows: r }, &self.w, d)
     }
 }
 

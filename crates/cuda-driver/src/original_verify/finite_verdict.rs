@@ -121,7 +121,7 @@ mod tests {
         for stale in [VERDICT_PENDING, 2, -1, i32::MAX] {
             assert!(matches!(decode_verdict(stale), Err(Error::InvalidDriverValue(_))), "{stale}");
         }
-        assert!(VERDICT_PENDING != 0 && VERDICT_PENDING != 1);
+        const { assert!(VERDICT_PENDING != 0 && VERDICT_PENDING != 1) };
     }
 
     #[test]

@@ -10,8 +10,7 @@ use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
 use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
-    CacheWish, Entry, Governor, GovernorConfig, HostFacts, KarForm, MemoryServices, PlanInput, Space,
-    VramFacts, When,
+    CacheWish, Entry, Governor, GovernorConfig, HostFacts, KarForm, MemoryServices, PlanInput, Space, VramFacts, When,
 };
 use leleka_memory_os::{HostProc, real_governor};
 

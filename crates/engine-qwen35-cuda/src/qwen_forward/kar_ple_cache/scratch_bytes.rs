@@ -109,10 +109,11 @@ impl Residents {
                 break;
             }
             examined += 1;
-            if let Some(e) = self.map.get(&row) {
-                if e.age == age && !skip(row) {
-                    out.push((row, e.slot));
-                }
+            if let Some(e) = self.map.get(&row)
+                && e.age == age
+                && !skip(row)
+            {
+                out.push((row, e.slot));
             }
         }
         examined

@@ -1,9 +1,11 @@
 //! The store side of PrefixServe: construction over a namespace and clock, shedding to the memory governor's
 //! directive, bypass mode, and read-only accessors (bytes, budget, nodes, blocks, summary, `prefix_match`).
 
+#[cfg(test)]
+use super::Stats;
 use super::{
     AnyClock, ByteSize, Clock, Error, PrefixConfig, PrefixDevice, PrefixMatch, PrefixServe, PrefixStore, PrefixSummary,
-    Req, Start, Stats, Stopwatch, StoreConfig, fingerprint, lcp,
+    Req, Start, Stopwatch, StoreConfig, fingerprint, lcp,
 };
 use crate::prefix_cache::store::Match;
 
@@ -135,6 +137,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     pub(in super::super::super) fn namespace(&self) -> u64 {
         self.namespace
     }
+    #[cfg(test)]
     pub(in super::super::super) fn stats(&self) -> &Stats {
         self.store.stats()
     }
@@ -144,9 +147,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     pub(in super::super::super) fn budget_bytes(&self) -> usize {
         self.store.config().budget_bytes
     }
+    #[cfg(test)]
     pub(in super::super::super) fn node_count(&self) -> usize {
         self.store.node_count()
     }
+    #[cfg(test)]
     pub(in super::super::super) fn block_count(&self) -> usize {
         self.store.block_count()
     }

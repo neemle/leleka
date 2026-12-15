@@ -159,7 +159,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         let (mut commands, bo, t) = self.combine_commands()?;
         self.program.scan(&mut commands, ScanTarget::float32(bo, t * self.program.widths.n), 0)?;
         self.program.run(workspace, commands, &["MoE combine"])?;
-        Ok(self.read.from_completed_block())
+        Ok(self.read.into_completed_block())
     }
     /// The slot_dev weighted combine kernel; also returns its output span and the row count.
     fn combine_commands(&self) -> Result<(Vec<Command>, BufferHandle, usize)> {

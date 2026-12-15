@@ -54,7 +54,7 @@ fn native_dims(shape: &[u64]) -> InputResult<(usize, usize)> {
         || shape[1] == 0
         || shape[0] > i32::MAX as u64
         || shape[1] > i32::MAX as u64
-        || shape[0] % 256 != 0
+        || !shape[0].is_multiple_of(256)
     {
         return Err(InputBindingError::Geometry);
     }

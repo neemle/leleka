@@ -113,11 +113,15 @@ impl<'ctx> OriginalGpuStream<'ctx> {
     /// here
     fn destroy_side(&self, side: Option<SideStreams>) -> Result<()> {
         match side {
-            Some(side) => (0..2).fold(Ok(()), |r, i| {
-                let r = combine(r, self.inner.api.event_destroy(side.fork[i]));
-                let r = combine(r, self.inner.api.event_destroy(side.join[i]));
-                combine(r, self.inner.api.stream_destroy(side.streams[i]))
-            }),
+            Some(side) => {
+                let mut result = Ok(());
+                for ((fork, join), stream) in side.fork.into_iter().zip(side.join).zip(side.streams) {
+                    result = combine(result, self.inner.api.event_destroy(fork));
+                    result = combine(result, self.inner.api.event_destroy(join));
+                    result = combine(result, self.inner.api.stream_destroy(stream));
+                }
+                result
+            }
             None => Ok(()),
         }
     }

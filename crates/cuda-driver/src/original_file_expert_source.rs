@@ -107,21 +107,6 @@ pub struct OriginalSourceSwap {
     pub outgoing: usize,
 }
 
-/// Genuine prefill source classification. Transient GGUF roles assemble in the
-/// Stager ring, unpinned durable complement copies once into that ring, and a
-/// wholly registered complement skips that host copy and issues one direct H2D.
-/// The actor must retain this actual borrow until issuer+workers+DMA drain.
-pub(crate) enum OriginalFileStreamSource<'source, 'ctx> {
-    Pinned(OriginalFileSourceBlob<'source, 'ctx>),
-    Durable(OriginalFileSourceBlob<'source, 'ctx>),
-    Transient {
-        source: &'source OriginalFileExpertSource<'ctx>,
-        layer: usize,
-        expert: usize,
-        parts: [&'source [u8]; 3],
-    },
-}
-
 mod original_file_source_blob;
 use original_file_source_blob::vec_filled;
 mod file_expert_source_swap_exchanges;

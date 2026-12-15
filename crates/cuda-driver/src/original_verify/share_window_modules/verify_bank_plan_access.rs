@@ -3,10 +3,9 @@
 
 use super::{
     Context, DeviceBuffer, DeviceRef, Error, MappedAllocation, OriginalGdnShape, OriginalGraphResources,
-    OriginalVerifyBank,
-    OriginalVerifyCanonicalGdn, OriginalVerifyGdnJournal, OriginalVerifyGdnWeights, OriginalVerifyRow,
-    OriginalVerifyWindow, Rc, RefCell, Result, admit, combine, handle, kernels, poison, profile, resources, transport,
-    zero,
+    OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyGdnJournal, OriginalVerifyGdnWeights,
+    OriginalVerifyRow, OriginalVerifyWindow, Rc, RefCell, Result, admit, combine, handle, kernels, poison, profile,
+    resources, transport, zero,
 };
 
 impl<'ctx> OriginalVerifyBank<'ctx> {
@@ -132,8 +131,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         let shape = OriginalGdnShape::of_geometry(&self.physical.layout.geometry);
         let [conv, alpha, beta, dt, a, norm] = shape.weight_bytes();
         for w in weights {
-            for (b, n) in
-                [(&w.conv, conv), (&w.alpha, alpha), (&w.beta, beta), (&w.dt, dt), (&w.a, a), (&w.norm, norm)]
+            for (b, n) in [(&w.conv, conv), (&w.alpha, alpha), (&w.beta, beta), (&w.dt, dt), (&w.a, a), (&w.norm, norm)]
             {
                 admit(self.physical.context, b, n)?;
                 if handle(b)?.overlaps(n, handle(owned)?, owned.len())
@@ -171,13 +169,6 @@ impl<'ctx> OriginalVerifyRow<'ctx> {
         }
         Ok(())
     }
-    pub(crate) fn residual(&self) -> Result<crate::ffi::BufferHandle> {
-        self.validate_context(self.physical.context)?;
-        let bytes = self.physical.layout.geometry.hc * self.physical.layout.geometry.n * 4;
-        let s = self.physical.layout.span("R")?;
-        let b = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        handle(b)?.checked_subspan(b.len(), s.offset + self.row * bytes, bytes)
-    }
 }
 impl<'ctx> OriginalVerifyWindow<'ctx> {
     pub fn rows(&self) -> usize {
@@ -213,9 +204,6 @@ impl<'ctx> OriginalVerifyWindow<'ctx> {
     }
     pub(crate) fn residuals(&self) -> Result<crate::ffi::BufferHandle> {
         self.alias("R", self.rows * self.physical.layout.geometry.hc * self.physical.layout.geometry.n * 4)
-    }
-    pub(crate) fn tokens(&self) -> Result<crate::ffi::BufferHandle> {
-        self.alias("tok", self.rows * 4)
     }
     pub(in super::super) fn alias(&self, name: &str, bytes: usize) -> Result<crate::ffi::BufferHandle> {
         self.validate_context(self.physical.context)?;

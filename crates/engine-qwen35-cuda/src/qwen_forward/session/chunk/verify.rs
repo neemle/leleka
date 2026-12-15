@@ -1,13 +1,13 @@
 //! Private complete-state journal for a bounded target verification window.
 //! No provisional row is a committed TargetStepProduct or an origin.
 use super::{
-    ChunkCommit, ChunkRowResidual, Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, GrRole,
-    InjectedResidual, LayerId, ModelBinding, PlePrior, Position, QsaIndexPrior, QwenChunkTxn, QwenSession, QwenStepTxn,
-    Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepOrigin, TokenId, TokenLayer, attention_pointer_bytes,
-    host_charge_bounded, rolling_state_bytes,
+    ChunkCommit, ChunkRowResidual, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, GrRole, InjectedResidual, LayerId,
+    ModelBinding, PlePrior, Position, QsaIndexPrior, QwenChunkTxn, QwenSession, QwenStepTxn, Rc, Result, Row,
+    STATE_CAPACITY, Stage, TargetStepOrigin, TokenId, TokenLayer, attention_pointer_bytes, host_charge_bounded,
+    rolling_state_bytes,
 };
 #[cfg(test)]
-use super::{GdnChunkStart, PromptInit};
+use super::{Dimension, GdnChunkStart, PromptInit};
 use crate::qwen_forward::executor::TargetStepProduct;
 
 const HOST_LIMIT: usize = 512 * 1024 * 1024;

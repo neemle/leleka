@@ -50,7 +50,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     /// The mapped window address the `rows` repeated residual rows are copied to; it must not overlap the source row.
     fn check_staging_window(&self, source: u64, rows: usize) -> Result<u64> {
         let o = &self.inner;
-        if source % 16 != 0 {
+        if !source.is_multiple_of(16) {
             return Err(Error::InvalidSize);
         }
         let row_bytes = self.residual_row_bytes();
@@ -278,7 +278,10 @@ fn row0_self_copy(window: &OriginalVerifyWindow<'_>, rows: usize) -> Result<(u64
 }
 /// The verifier's bank and the scalar destination must be 16-byte aligned and disjoint.
 fn check_direct_bank(source: u64, dest: u64, (rows, row_bytes): (usize, usize)) -> Result<()> {
-    if source % 16 != 0 || dest % 16 != 0 || overlap(source, rows * row_bytes, dest, rows * row_bytes)? {
+    if !source.is_multiple_of(16)
+        || !dest.is_multiple_of(16)
+        || overlap(source, rows * row_bytes, dest, rows * row_bytes)?
+    {
         return Err(Error::OutputAliasesInput);
     }
     Ok(())

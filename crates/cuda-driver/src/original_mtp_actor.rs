@@ -28,6 +28,7 @@ pub use loaded::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter
 
 /// Original `load` default. It becomes an effective window only after actual
 /// geometry/KV admission; storing this number does not select a ring.
+#[cfg(test)]
 pub const DEFAULT_WINDOW: i64 = 32768;
 pub const DEFAULT_MAX_DRAFTS: i32 = 1 << 30;
 pub const VERIFY_MAX_T: i32 = 8;
@@ -112,6 +113,7 @@ pub fn validate_max_t(max_t: i32) -> ActorResult<()> {
 /// aliases never become independent frees. C++ has no reset() method:
 /// conversation resume uses kv_restore on the retained actual state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub(crate) enum ReleaseSlot {
     DrainCaptureStream,
     PrefillGraphs,
@@ -143,6 +145,7 @@ pub(crate) enum ReleaseSlot {
     MappedProbabilities,
 }
 
+#[cfg(test)]
 pub(crate) const RELEASE_SLOTS: [ReleaseSlot; 28] = [
     ReleaseSlot::DrainCaptureStream,
     ReleaseSlot::PrefillGraphs,

@@ -210,7 +210,7 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
         let position = Position::new(3, self.bounds)?;
         let stream = product.streams(self.binding, self.ids[3], position, self.session)?;
         let logit_differences = count_differences(&base.logits, &logits, |a, b| a == b);
-        let residual_differences = count_differences(&base.bits, &stream, |a, b| *a == b.to_bits());
+        let residual_differences = count_differences(&base.bits, stream, |a, b| *a == b.to_bits());
         let greedy_equal = base.greedy == product.predicted(self.session)?;
         let target_equal = base.target.numeric_eq(&self.snapshot()?);
         let draft_equal = draft.test_chunk_eq(&base.mtp);

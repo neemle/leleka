@@ -24,6 +24,9 @@ struct ProfileFill<'a> {
     reusable_spill_floor: usize,
 }
 
+/// The descriptors of every layer's first expert and their layout charges.
+type ProfileLayerKeys = (Vec<[MoeWeightDescriptor; 3]>, [[usize; 3]; 48]);
+
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Private candidate only. The caller creates all eager Dense owners first.
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile(
@@ -99,7 +102,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Ok(())
     }
     /// The genuine bound tensor descriptors of every layer's first expert and their layout charges.
-    fn profile_layer_keys(&self, binding: &ModelBinding) -> Result<(Vec<[MoeWeightDescriptor; 3]>, [[usize; 3]; 48])> {
+    fn profile_layer_keys(&self, binding: &ModelBinding) -> Result<ProfileLayerKeys> {
         let mut layer_keys = Vec::new();
         layer_keys.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
         let mut charges = [[0usize; 3]; 48];

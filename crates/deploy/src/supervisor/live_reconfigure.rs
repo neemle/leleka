@@ -35,17 +35,13 @@ impl ServiceSupervisor {
         let verdict = self.plan_on_stopped_host(&request, resident).await?;
         let previous = self.config.clone();
         let failure = match verdict {
-            Ok(planned) => {
-                self.start_reconfigured(planned.config, &request, &previous, (engine, gateway, api))
-                    .await?
-            }
+            Ok(planned) => self.start_reconfigured(planned.config, &request, &previous, (engine, gateway, api)).await?,
             Err(why) => Some(why),
         };
         let Some(refusal) = failure else {
             return Ok(());
         };
-        self.restore_previous(Rollback { previous, refusal }, &request, engine, gateway)
-            .await
+        self.restore_previous(Rollback { previous, refusal }, &request, engine, gateway).await
     }
 
     /// Log the request; a request without a budget or preset change is recorded and done. True when it was.
@@ -78,12 +74,7 @@ impl ServiceSupervisor {
             Ok(changed) => {
                 self.config = next;
                 let (persisted, note) = self.persist_note(request.persist);
-                self.answer(
-                    id,
-                    reconfigure::State::Done,
-                    format!("recorded {changed:?}; {note}"),
-                    persisted,
-                );
+                self.answer(id, reconfigure::State::Done, format!("recorded {changed:?}; {note}"), persisted);
             }
         }
     }
@@ -105,24 +96,12 @@ impl ServiceSupervisor {
         let id = &request.id;
         match self.plan_on_optimistic_host(request, resident) {
             Err(why) => {
-                self.log.line(&format!(
-                    "reconfigure {id} refused before any change: {why}"
-                ));
-                self.answer(
-                    id,
-                    reconfigure::State::Refused,
-                    format!("{why}; nothing was changed"),
-                    false,
-                );
+                self.log.line(&format!("reconfigure {id} refused before any change: {why}"));
+                self.answer(id, reconfigure::State::Refused, format!("{why}; nothing was changed"), false);
                 true
             }
             Ok(planned) if planned.unchanged => {
-                self.answer(
-                    id,
-                    reconfigure::State::Done,
-                    "the engine already runs with these settings",
-                    false,
-                );
+                self.answer(id, reconfigure::State::Done, "the engine already runs with these settings", false);
                 true
             }
             Ok(_) => false,
@@ -136,28 +115,13 @@ impl ServiceSupervisor {
         resident: bool,
     ) -> Result<reconfigure::Planned, String> {
         let facts = self.host_facts();
-        reconfigure::plan(
-            &self.config,
-            request,
-            &reconfigure::optimistic(&facts),
-            resident,
-        )
+        reconfigure::plan(&self.config, request, &reconfigure::optimistic(&facts), resident)
     }
 
     async fn stop_engine_for(&mut self, request: &reconfigure::Request, engine: &mut Child) {
-        self.answer(
-            &request.id,
-            reconfigure::State::Running,
-            "stopping the engine",
-            false,
-        );
-        self.set_phase(
-            Phase::EngineRestarting,
-            "reconfiguring: restarting the engine",
-        );
-        self.log.line(
-            "reconfigure: stopping the engine (the sealed archive stays with the supervisor)",
-        );
+        self.answer(&request.id, reconfigure::State::Running, "stopping the engine", false);
+        self.set_phase(Phase::EngineRestarting, "reconfiguring: restarting the engine");
+        self.log.line("reconfigure: stopping the engine (the sealed archive stays with the supervisor)");
         self.kill_children(&mut [Some(&mut *engine)]).await;
         self.pids[0] = None;
     }
@@ -192,10 +156,7 @@ impl ServiceSupervisor {
         (engine, gateway, api): (&mut Child, &mut Child, &mut Child),
     ) -> Result<Option<String>, Flow> {
         self.config = planned;
-        self.log.line(&format!(
-            "reconfigure: starting the engine with {}",
-            reconfigure::effective(&self.config)
-        ));
+        self.log.line(&format!("reconfigure: starting the engine with {}", reconfigure::effective(&self.config)));
         match self.start_engine(gateway).await {
             Ok(child) => {
                 *engine = child;
@@ -247,10 +208,7 @@ impl ServiceSupervisor {
     ) -> Result<(), Flow> {
         let Rollback { previous, refusal } = rollback;
         self.config = previous;
-        self.log.line(&format!(
-            "reconfigure {}: {refusal}; restoring the previous settings",
-            request.id
-        ));
+        self.log.line(&format!("reconfigure {}: {refusal}; restoring the previous settings", request.id));
         let child = match self.start_engine(gateway).await {
             Ok(child) => child,
             Err(flow) => return Err(self.restore_failed(&request.id, &refusal, flow)),

@@ -71,7 +71,11 @@ impl Mem<'_, '_> {
     }
     /// A cancelled request (in the prefill probes or after the first round); a cancel that did not happen is fine.
     fn cancel_request(&mut self, i: usize, prompt: &[u32], cancelled: &mut usize) -> Result<(), ServeError> {
-        let r = if i % 2 == 0 { self.serve(prompt, 32, Some(3), None) } else { self.serve(prompt, 64, None, Some(1)) };
+        let r = if i.is_multiple_of(2) {
+            self.serve(prompt, 32, Some(3), None)
+        } else {
+            self.serve(prompt, 64, None, Some(1))
+        };
         match r {
             Err(ServeError::Cancelled) => {
                 *cancelled += 1;

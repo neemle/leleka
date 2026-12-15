@@ -21,11 +21,6 @@
 //! <producer>: <why>`, and a kernel asset that is not sealed refuses the whole window
 //! BEFORE capture with `... asset unsealed: <file> (<what>)` (`unsealed_window_assets`
 //! lists them). A partially bound window can therefore never be recorded or replayed.
-use super::{
-    Arg, Command, Context, Error, OriginalCapture, OriginalGraphResources, OriginalVerifier, OriginalVerifyGdnJournal,
-    OriginalVerifyGdnStage, OriginalVerifyGeometry, OriginalVerifyGraphResources, OriginalVerifyResources, Result,
-    chain, combine_head, command, down, ffn, gdn_fused, handle, resources, sm120,
-};
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
 use super::kernels::{A, AssetSpec, Launch, LaunchExtent};
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
@@ -35,6 +30,11 @@ use super::qsa::{self, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, Qsa
 use super::window_plan::{PlanLayout, WINDOW_LAYERS, staging_blobs_per_group};
 use super::window_plan::{gdn_index, qsa_layer};
 use super::window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window};
+use super::{
+    Arg, Command, Context, Error, OriginalCapture, OriginalGraphResources, OriginalVerifier, OriginalVerifyGdnJournal,
+    OriginalVerifyGdnStage, OriginalVerifyGeometry, OriginalVerifyGraphResources, OriginalVerifyResources, Result,
+    chain, combine_head, command, down, ffn, gdn_fused, handle, resources, sm120,
+};
 use crate::{OriginalNativeEmbedRows, OriginalNativeHeadGraphResources};
 
 /// Producers with no genuine capturable owner in this tree: none. Every `WindowOps` call is bound; what is
@@ -111,11 +111,11 @@ pub use all_window_assets::unsealed_window_assets;
 mod gdn_stages;
 mod hits_combine;
 mod original_verifier;
-mod window_launches;
 mod qsa_prelude_ops;
 mod side_qsa_branches;
 mod side_shared_expert;
-mod window_step_recording;
 mod wait_rows;
+mod window_launches;
+mod window_step_recording;
 #[cfg(test)]
 pub(crate) use original_verifier::graph_oom_at;

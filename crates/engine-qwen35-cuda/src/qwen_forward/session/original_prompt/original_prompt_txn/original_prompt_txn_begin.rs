@@ -244,7 +244,7 @@ fn check_prompt_session(session: &QwenSession<'_>, binding: &ModelBinding, count
 /// the vocabulary.
 fn prompt_end(session: &QwenSession<'_>, binding: &ModelBinding, tokens: &[TokenId]) -> Result<u64> {
     let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
-    let limit = u64::from(binding.input_constants().context_length());
+    let limit = u64::from(binding.input_constants().serving_context_cells());
     // A subsequent sampled token requires one remaining valid position.
     if end >= limit {
         return Err(Error::InvalidPosition);

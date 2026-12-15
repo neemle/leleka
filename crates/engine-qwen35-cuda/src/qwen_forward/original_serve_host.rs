@@ -16,7 +16,7 @@
 //! Nothing here computes a model number or certifies one: it moves the owners' own receipts between each
 //! other in the order generate.cpp does, and refuses every receipt that does not match the session.
 use super::{
-    contract::{Error, Result, Stage},
+    contract::{Error, Result},
     dense_weight_cache::DenseWeightCache,
     executor::original_prompt::OriginalPromptExecutor,
     gdn::GdnPrior,

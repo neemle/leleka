@@ -49,7 +49,7 @@ impl<'ctx> NativeParity<'ctx> {
         let raw = read(&self.state, &diag[1], H * FF * 2)?;
         let mut h = Vec::new();
         h.try_reserve_exact(H * FF).map_err(|_| "half readback allocation")?;
-        for v in raw.chunks_exact(2) {
+        for v in raw.as_chunks::<2>().0.iter() {
             h.push(u16::from_le_bytes([v[0], v[1]]));
         }
         Ok((f, h))

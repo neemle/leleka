@@ -102,6 +102,7 @@ pub enum GdnFusedStage {
     /// The updated recurrent state `[128][48][128]`.
     State,
 }
+#[cfg(test)]
 const STAGES: [GdnFusedStage; SLOTS] = [
     GdnFusedStage::Qkv,
     GdnFusedStage::Z,
@@ -210,15 +211,18 @@ pub struct GdnReplayBuffers<'a> {
     pub readout: &'a DeviceBuffer<'a>,
 }
 
+/// The candidate state and history as words, in the order fetched.
+type CandidateWords = (Box<[f32]>, Box<[f32]>);
+
 /// Completed drain. A numerical refusal withholds the candidate state and history.
 pub struct GdnFusedCompletion {
     refusal: Option<GdnFusedStage>,
-    fetched: Option<(Box<[f32]>, Box<[f32]>)>,
+    fetched: Option<CandidateWords>,
 }
 struct Drained {
     refusal: Option<GdnFusedStage>,
     deferred: Option<Error>,
-    fetched: Option<(Box<[f32]>, Box<[f32]>)>,
+    fetched: Option<CandidateWords>,
 }
 
 #[cfg(test)]
@@ -290,7 +294,7 @@ mod tests {
         // fused_gdn_conv_l2: channels / S blocks of S; fused_gdn_ab: (2 h_v + 7) / 8 blocks of 256;
         // fused_gdn_step_norm: h_v blocks of (S, RG).
         assert_eq!(C / S, 80);
-        assert_eq!((2 * HV + 7) / 8, 12);
+        assert_eq!((2 * HV).div_ceil(8), 12);
         assert_eq!(HV, 48);
         // The closed ABI carries at most eight scalar parameters per launch (gdn_native_batch_abi::MAX_ARGS = 8):
         // step_norm 8, ab 8 (two private raw-status words), conv_l2 5, finite 3, copy 3, zero 2.

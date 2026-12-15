@@ -34,8 +34,8 @@ pub(in crate::qwen_forward) struct GrMicroAttentionBank<'ctx> {
 // guessed from T, cache contents or env. Legacy and Native owners keep their
 // own whole-buffer arithmetic and completion rules.
 pub(super) enum GrMicroDevice<'ctx> {
-    Legacy(leleka_cuda_driver::GrMicrobatchRead<'ctx>),
-    Native(leleka_cuda_driver::GrNativeBatch<'ctx>),
+    Legacy(Box<leleka_cuda_driver::GrMicrobatchRead<'ctx>>),
+    Native(Box<leleka_cuda_driver::GrNativeBatch<'ctx>>),
 }
 
 /// Consumes no row state: actual block and current real transaction were

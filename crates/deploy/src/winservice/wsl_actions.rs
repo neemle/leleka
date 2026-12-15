@@ -10,13 +10,7 @@ use std::time::Duration;
 /// Does the distribution have the user unit that `leleka up` installs?
 fn unit_exists(bridge: &Bridge) -> bool {
     bridge
-        .capture(
-            "sh",
-            &[
-                "-c",
-                "test -f \"$HOME/.config/systemd/user/leleka.service\" && echo yes",
-            ],
-        )
+        .capture("sh", &["-c", "test -f \"$HOME/.config/systemd/user/leleka.service\" && echo yes"])
         .unwrap_or_default()
         .trim()
         == "yes"
@@ -35,15 +29,11 @@ fn note_missing_unit(distro: &str) {
 
 /// Where the task definition is written before `schtasks` reads it.
 fn task_xml_dir() -> std::path::PathBuf {
-    crate::env_settings::local_app_data()
-        .map(|d| d.join("leleka"))
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
+    crate::env_settings::local_app_data().map(|d| d.join("leleka")).unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
 pub(super) fn install(bridge: &Bridge) -> i32 {
-    let exe = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "leleka.exe".into());
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "leleka.exe".into());
     let xml_dir = task_xml_dir();
     if !unit_exists(bridge) {
         note_missing_unit(&bridge.distro);
@@ -60,9 +50,7 @@ pub(super) fn install(bridge: &Bridge) -> i32 {
             0
         }
         Err(message) => {
-            note(&format!(
-                "the unit is enabled, but the task could not be registered: {message}"
-            ));
+            note(&format!("the unit is enabled, but the task could not be registered: {message}"));
             1
         }
     }
@@ -82,10 +70,7 @@ fn say_installed(distro: &str, user: &str) {
 pub(super) fn uninstall(bridge: &Bridge) -> i32 {
     let _ = bridge.capture("systemctl", &["--user", "disable", "--now", WSL_UNIT]);
     match schtasks(&["/Delete", "/TN", WSL_TASK, "/F"]) {
-        Ok(_) => println!(
-            "disabled {WSL_UNIT} in {} and removed the task {WSL_TASK}",
-            bridge.distro
-        ),
+        Ok(_) => println!("disabled {WSL_UNIT} in {} and removed the task {WSL_TASK}", bridge.distro),
         Err(message) => note(&format!("unit disabled; task not removed: {message}")),
     }
     0
@@ -94,10 +79,7 @@ pub(super) fn uninstall(bridge: &Bridge) -> i32 {
 pub(super) fn start(bridge: &Bridge) -> i32 {
     match bridge.capture("systemctl", &["--user", "start", WSL_UNIT]) {
         Ok(_) => {
-            println!(
-                "started {WSL_UNIT} in {}; `leleka status` shows the load",
-                bridge.distro
-            );
+            println!("started {WSL_UNIT} in {}; `leleka status` shows the load", bridge.distro);
             0
         }
         Err(message) => {
@@ -121,11 +103,8 @@ pub(super) fn stop(bridge: &Bridge) -> i32 {
 }
 
 pub(super) fn status(bridge: &Bridge) -> i32 {
-    let unit_state = bridge
-        .capture("systemctl", &["--user", "is-active", WSL_UNIT])
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    let unit_state =
+        bridge.capture("systemctl", &["--user", "is-active", WSL_UNIT]).unwrap_or_default().trim().to_owned();
     println!(
         "unit {WSL_UNIT} in {}: {} ({})",
         bridge.distro,

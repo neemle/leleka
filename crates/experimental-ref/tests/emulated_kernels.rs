@@ -103,10 +103,7 @@ fn check_attention(name: &str, got: &[f32], q: &[Vec<f32>], selections: &[Vec<i3
         let want = attn::reference(&q[b], &gqa_tensors(ids, deq.k), &gqa_tensors(ids, deq.v), shape);
         let (l2, max) = attn::errors(&got[b * NH * 256..(b + 1) * NH * 256], &want);
         eprintln!("{name} query {b}: relative L2 {l2:e}, max abs {max:e}");
-        assert!(
-            l2 < 1e-5 && max < 1e-5,
-            "{name} query {b}: relative L2 {l2:e}, max abs {max:e}"
-        );
+        assert!(l2 < 1e-5 && max < 1e-5, "{name} query {b}: relative L2 {l2:e}, max abs {max:e}");
     }
 }
 

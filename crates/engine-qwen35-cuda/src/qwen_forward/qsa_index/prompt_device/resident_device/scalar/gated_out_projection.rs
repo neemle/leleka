@@ -50,10 +50,10 @@ pub(super) fn project_gated_out<'ctx>(
 pub(super) fn release_gate_buffers(buffers: GateBuffers<'_>) -> Result<()> {
     let mut cleanup = Ok(());
     for buffer in buffers.into_iter().flatten() {
-        if let Err(error) = buffer.release().map_err(driver) {
-            if cleanup.is_ok() {
-                cleanup = Err(error);
-            }
+        if let Err(error) = buffer.release().map_err(driver)
+            && cleanup.is_ok()
+        {
+            cleanup = Err(error);
         }
     }
     cleanup

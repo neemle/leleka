@@ -321,10 +321,10 @@ fn gate_and_out<'ctx>(
 fn release_all(buffers: [Option<DeviceBuffer<'_>>; 4]) -> Result<()> {
     let mut cleanup = Ok(());
     for buffer in buffers.into_iter().flatten() {
-        if let Err(error) = buffer.release().map_err(driver) {
-            if cleanup.is_ok() {
-                cleanup = Err(error);
-            }
+        if let Err(error) = buffer.release().map_err(driver)
+            && cleanup.is_ok()
+        {
+            cleanup = Err(error);
         }
     }
     cleanup

@@ -14,7 +14,6 @@ type StreamSync = unsafe extern "C" fn(*mut c_void) -> i32;
 type Copy = unsafe extern "C" fn(u64, u64, usize, *mut c_void) -> i32;
 type C2D = unsafe extern "C" fn(*const Copy2D, *mut c_void) -> i32;
 type Memset = unsafe extern "C" fn(u64, u8, usize) -> i32;
-type H2D = unsafe extern "C" fn(u64, *const c_void, usize, *mut c_void) -> i32;
 type Device = unsafe extern "C" fn(*mut i32) -> i32;
 type Attr = unsafe extern "C" fn(*mut i32, i32, i32) -> i32;
 type Launch = unsafe extern "C" fn(
@@ -88,7 +87,7 @@ fn device_attribute(attr: Attr, device: i32, key: i32, name: &'static str) -> Re
 fn check_launch_geometry(grid: [u32; 3], block: [u32; 3], shared: u32, stream: usize) -> Result<()> {
     if grid.contains(&0)
         || !(matches!(block, [32, 4, 1] | [32, 8, 1])
-            || block[1..] == [1, 1] && (block[0] == 1 || block[0] <= 1024 && block[0] % 32 == 0))
+            || block[1..] == [1, 1] && (block[0] == 1 || block[0] <= 1024 && block[0].is_multiple_of(32)))
         || shared > 131072
         || stream == 0
     {
@@ -119,7 +118,6 @@ pub(crate) struct Module {
     copy: Copy,
     copy_sync: CopySync,
     stream_sync: StreamSync,
-    h2d: H2D,
     memset: Memset,
     c2d: C2D,
     attr: FunctionAttr,
@@ -155,7 +153,6 @@ impl Module {
             copy: sym!(l, c"cuMemcpyAsync", Copy),
             copy_sync: sym!(l, c"cuMemcpy", CopySync),
             stream_sync: sym!(l, c"cuStreamSynchronize", StreamSync),
-            h2d: sym!(l, c"cuMemcpyHtoDAsync_v2", H2D),
             memset: sym!(l, c"cuMemsetD8_v2", Memset),
             c2d: sym!(l, c"cuMemcpy2DAsync_v2", C2D),
             attr: sym!(l, c"cuFuncSetAttribute", FunctionAttr),
@@ -304,18 +301,6 @@ impl Module {
             return Err(Error::InvalidQwenShape);
         }
         check("cuMemcpy2DAsync_v2", unsafe { (self.c2d)(descriptor, stream as *mut c_void) })
-    }
-    pub(crate) fn copy_host(&self, dst: u64, source: &[u8], stream: usize) -> Result<()> {
-        if dst == 0 || source.is_empty() || stream == 0 {
-            return Err(Error::InvalidSize);
-        }
-        // SAFETY: `source` is a live slice for the whole call and `dst` a checked device address. A pageable
-        // source is staged by the driver before return; callers additionally retain the bytes
-        // (OriginalMtpScalarPrefill::pending_host) until the stream is drained, so even a pinned-source (fully
-        // asynchronous) copy would read valid memory.
-        check("cuMemcpyHtoDAsync_v2", unsafe {
-            (self.h2d)(dst, source.as_ptr().cast(), source.len(), stream as *mut c_void)
-        })
     }
     pub(crate) fn close(mut self) -> Result<()> {
         self.close_inner()

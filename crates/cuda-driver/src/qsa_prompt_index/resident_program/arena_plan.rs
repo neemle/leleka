@@ -240,7 +240,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let p = io.p0 as usize;
         let end = p + io.t as usize;
         let first = if p <= 3 { 0 } else { (p - 3).div_ceil(4) };
-        let hi = if end - 1 >= 3 { Some((end - 4) / 4) } else { None };
+        let hi = if end > 3 { Some((end - 4) / 4) } else { None };
         let Some(hi) = hi.filter(|hi| *hi >= first) else {
             return Ok(());
         };

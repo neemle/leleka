@@ -72,7 +72,9 @@ fn prove_trace(ctx: &Context<'_>, matrices: &Matrices<'_>, charged: usize, zero:
     println!("PLE_KEY_RETAINED zero={zero} trace_words=166404 returned_words=102400 exact=true");
 }
 
-fn check_trace((actual, trace): (PleCandidate, Vec<(Role, Box<[f32]>)>), expected: &[(Role, Box<[f32]>)]) {
+type RoleTrace = Vec<(Role, Box<[f32]>)>;
+
+fn check_trace((actual, trace): (PleCandidate, RoleTrace), expected: &[(Role, Box<[f32]>)]) {
     assert_eq!(trace.len(), 10);
     assert_eq!(trace.iter().map(|(_, v)| v.len()).sum::<usize>(), 166404);
     for ((role, values), (wanted_role, wanted)) in trace.iter().zip(expected) {

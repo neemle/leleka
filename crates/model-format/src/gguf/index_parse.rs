@@ -236,7 +236,7 @@ fn tensor_byte_count(tensor: &TensorInfo) -> Result<u64> {
         .iter()
         .try_fold(1u64, |product, dim| product.checked_mul(*dim))
         .ok_or("GGUF tensor element count overflow")?;
-    if tensor.dimensions[0] % block_elements != 0 {
+    if !tensor.dimensions[0].is_multiple_of(block_elements) {
         return Err(format!("{}: tensor row is not block aligned", tensor.name).into());
     }
     Ok(elements

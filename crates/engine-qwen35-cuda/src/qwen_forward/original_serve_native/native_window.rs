@@ -7,11 +7,7 @@ use super::{
     OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyGraphResources, Result, profile,
 };
 
-impl NativeWindow {
-    pub(in crate::qwen_forward) fn generation(&self) -> u64 {
-        self.generation
-    }
-}
+impl NativeWindow {}
 impl<'ctx, R, H> NativeServePort<'ctx, R, H>
 where
     R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
@@ -23,15 +19,6 @@ where
         decode: crate::settings::DecodeSettings,
     ) -> Self {
         Self { verifier, host, decode, pending_publish: None, failed: false }
-    }
-    pub(in crate::qwen_forward) fn verifier(&self) -> &OriginalVerifier<'ctx, R> {
-        &self.verifier
-    }
-    pub(in crate::qwen_forward) fn verifier_mut(&mut self) -> &mut OriginalVerifier<'ctx, R> {
-        &mut self.verifier
-    }
-    pub(in crate::qwen_forward) fn host(&self) -> &H {
-        &self.host
     }
     pub(in crate::qwen_forward) fn into_parts(self) -> (OriginalVerifier<'ctx, R>, H) {
         (self.verifier, self.host)

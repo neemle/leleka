@@ -201,10 +201,10 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             idle();
             graph.mtp_finish_step(stream)
         });
-        if let Some((a, b)) = timing.as_ref() {
-            if let Ok(ms) = a.elapsed_ms(b) {
-                crate::host_profile::add("gpu.mtp_chain_step", f64::from(ms));
-            }
+        if let Some((a, b)) = timing.as_ref()
+            && let Ok(ms) = a.elapsed_ms(b)
+        {
+            crate::host_profile::add("gpu.mtp_chain_step", f64::from(ms));
         }
         step_result
     }

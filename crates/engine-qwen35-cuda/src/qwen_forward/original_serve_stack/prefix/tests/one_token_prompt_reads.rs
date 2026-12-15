@@ -130,7 +130,7 @@ fn churn_under_random_shed_directives_keeps_every_resume_exact_and_the_store_ins
         if p.len() < 40 * G {
             p.extend(doc(turn + 7000, 1, 3));
         }
-        let (_, digest) = request(&mut s, &mut d, p, if next() % 9 == 0 { Some(1) } else { None });
+        let (_, digest) = request(&mut s, &mut d, p, if next().is_multiple_of(9) { Some(1) } else { None });
         // a cancelled request ends mid-prefill: its digest is a partial read, only complete ones are compared
         assert_the_store_stays_inside_its_budget(&s, digest == full_digest(p), turn, budget);
     }
@@ -228,5 +228,5 @@ fn config_resolution_follows_the_operator() {
     assert!(PrefixConfig::auto().resolve_budget(Some(80 << 30)) > (30 << 30));
     // the 5090 server after the expert source: a few GiB, not nothing
     let server = PrefixConfig::auto().resolve_budget(Some(14 << 30));
-    assert!(server >= (7 << 30) && server <= (8 << 30), "{server}");
+    assert!((7 << 30..=8 << 30).contains(&server), "{server}");
 }

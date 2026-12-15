@@ -14,8 +14,8 @@ use super::super::session::chunk::GdnChunkMicro;
 use super::chunk_device::GdnChunkDevice;
 use super::chunk_producer::ChunkReady;
 use super::{
-    BoundLayerKind, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnMatrixKind, GdnMatrixRole, GdnStage,
-    LayerId, ModelBinding, PromptLayer, Result, Stage, TokenLayer, download, driver_error, validate_values, GdnShape,
+    BoundLayerKind, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnMatrixKind, GdnMatrixRole, GdnShape,
+    GdnStage, LayerId, ModelBinding, PromptLayer, Result, Stage, TokenLayer, download, driver_error, validate_values,
 };
 use leleka_cuda_driver::{GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnGemm, GdnNativeFormat, GdnPrefillBatch};
 

@@ -14,10 +14,10 @@ pub(super) fn independent_handles(file: &File, n: usize) -> Vec<File> {
             Err(_) => break,
         }
     }
-    if out.is_empty() {
-        if let Ok(f) = file.try_clone() {
-            out.push(f);
-        }
+    if out.is_empty()
+        && let Ok(f) = file.try_clone()
+    {
+        out.push(f);
     }
     out
 }

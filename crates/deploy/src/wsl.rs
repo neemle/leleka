@@ -8,13 +8,8 @@ use std::path::{Path, PathBuf};
 
 const GIB: u64 = 1 << 30;
 /// Distributions that exist for other products and cannot run the engine.
-const FOREIGN_DISTROS: [&str; 5] = [
-    "docker-desktop",
-    "docker-desktop-data",
-    "rancher-desktop",
-    "rancher-desktop-data",
-    "podman-machine-default",
-];
+const FOREIGN_DISTROS: [&str; 5] =
+    ["docker-desktop", "docker-desktop-data", "rancher-desktop", "rancher-desktop-data", "podman-machine-default"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Distro {
@@ -93,6 +88,6 @@ mod bridge;
 mod wsl_translation;
 pub use bridge::{effective_wsl_memory, list_distros, parse_wslconfig, wsl_exe, wslconfig_advice};
 pub use wsl_translation::{
-    decode_console_text, is_drvfs, linux_to_unc, parse_distro_list, parse_size, pick_distro,
-    to_wsl_path, translate_args,
+    decode_console_text, is_drvfs, linux_to_unc, parse_distro_list, parse_size, pick_distro, to_wsl_path,
+    translate_args,
 };

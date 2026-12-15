@@ -74,13 +74,10 @@ impl Tuning {
         // a block larger than the (possibly new) prefill chunk is refused by the stack;
         // catch it here with a clear message
         let chunk = applied.next.prefill_capacity.unwrap_or(2048);
-        if let Some(prefix) = &applied.next.prefix_cache {
-            if prefix.block_tokens > chunk {
-                return Err(format!(
-                    "prefix_cache_block {} is larger than the prefill chunk {chunk}",
-                    prefix.block_tokens
-                ));
-            }
+        if let Some(prefix) = &applied.next.prefix_cache
+            && prefix.block_tokens > chunk
+        {
+            return Err(format!("prefix_cache_block {} is larger than the prefill chunk {chunk}", prefix.block_tokens));
         }
         applied.next.validate_for_tuning()?;
         *options = applied.next;
@@ -224,7 +221,7 @@ fn prefix_tail(tail: &str) -> Result<PrefixTail, String> {
 
 /// The prefix block size named by the document: a multiple of 256, at most 8192.
 fn prefix_block(block: usize) -> Result<usize, String> {
-    if block % 256 != 0 || block > 8192 {
+    if !block.is_multiple_of(256) || block > 8192 {
         return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
     }
     Ok(block)

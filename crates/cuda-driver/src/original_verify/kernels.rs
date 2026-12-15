@@ -189,6 +189,7 @@ impl Launch {
             .map(|c| c.with_cluster(self.cluster))
     }
     /// Short text used by unit tests and by diagnostics: `asset:entry <<<g,b,s>>>`.
+    #[cfg(test)]
     pub(crate) fn label(&self) -> String {
         format!("{}:{} <<<{:?},{:?},{}>>>", self.asset.name, self.entry, self.grid, self.block, self.shared)
     }

@@ -1,9 +1,9 @@
 //! A session with the WSL bridge: routing a command, forwarding it and announcing readiness.
 
 use super::{
-    Bridge, BridgeState, Duration, ProbeRequest, Session, Value, down, effective_wsl_memory, is_drvfs,
-    linux_to_unc, local_app_data, note, open_session, parse_wslconfig, probe, probe_ready_with_key, reconfigure,
-    status, wslconfig_advice,
+    Bridge, BridgeState, Duration, ProbeRequest, Session, Value, down, effective_wsl_memory, is_drvfs, linux_to_unc,
+    local_app_data, note, open_session, parse_wslconfig, probe, probe_ready_with_key, reconfigure, status,
+    wslconfig_advice,
 };
 
 impl Session {
@@ -107,12 +107,7 @@ fn note_wsl_memory() {
     let have = crate::env_settings::user_profile()
         .map(|home| home.join(".wslconfig"))
         .and_then(|path| std::fs::read_to_string(path).ok())
-        .map(|text| {
-            effective_wsl_memory(
-                &parse_wslconfig(&text),
-                probe(&ProbeRequest::default()).memory.total,
-            )
-        });
+        .map(|text| effective_wsl_memory(&parse_wslconfig(&text), probe(&ProbeRequest::default()).memory.total));
     if let Some(have) = have {
         note(&format!(
             "WSL2 memory is {:.0} GiB (.wslconfig); fine for the laptop profile",
@@ -122,13 +117,9 @@ fn note_wsl_memory() {
 }
 
 fn find_linux_leleka(session: &Session) -> Result<String, String> {
-    session.bridge.find_leleka(
-        session
-            .forwarded
-            .wsl_bin
-            .as_deref()
-            .or(session.saved.as_ref().map(|s| s.leleka_bin.as_str())),
-    )
+    session
+        .bridge
+        .find_leleka(session.forwarded.wsl_bin.as_deref().or(session.saved.as_ref().map(|s| s.leleka_bin.as_str())))
 }
 
 /// Run the Linux `leleka COMMAND` in the distribution, pass Ctrl-C on, and say how to reach a service that `up`
@@ -152,8 +143,7 @@ async fn run_in_wsl(session: &Session, command: &str, args: &[String], binary: &
             return 1;
         }
     };
-    let announce =
-        (command == "up" && !json && !dry_run).then(|| spawn_announcer(session, &state_dir, &api));
+    let announce = (command == "up" && !json && !dry_run).then(|| spawn_announcer(session, &state_dir, &api));
     let status = wait_with_interrupts(&mut child).await;
     if let Some(task) = announce {
         task.abort();
@@ -161,11 +151,7 @@ async fn run_in_wsl(session: &Session, command: &str, args: &[String], binary: &
     report_exit(status, &ran, session, (&state_dir, &api))
 }
 
-fn spawn_linux(
-    session: &Session,
-    command: &str,
-    binary: &str,
-) -> std::io::Result<tokio::process::Child> {
+fn spawn_linux(session: &Session, command: &str, binary: &str) -> std::io::Result<tokio::process::Child> {
     let mut linux_args = vec![command.to_owned()];
     linux_args.extend(session.forwarded.args.clone());
     tokio::process::Command::from(session.bridge.command(binary, &linux_args)).spawn()
@@ -180,8 +166,7 @@ fn spawn_announcer(session: &Session, state_dir: &str, api: &str) -> tokio::task
 
 /// `--mode none` prepares everything and starts nothing.
 fn prepares_only(args: &[String]) -> bool {
-    args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none")
-        || args.iter().any(|a| a == "--mode=none")
+    args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none") || args.iter().any(|a| a == "--mode=none")
 }
 
 /// What was run, for the closing summary.
@@ -194,12 +179,7 @@ struct Ran<'a> {
 
 impl<'a> Ran<'a> {
     fn of(command: &'a str, args: &[String], json: bool) -> Self {
-        Ran {
-            command,
-            json,
-            dry_run: args.iter().any(|a| a == "--dry-run"),
-            prepare_only: prepares_only(args),
-        }
+        Ran { command, json, dry_run: args.iter().any(|a| a == "--dry-run"), prepare_only: prepares_only(args) }
     }
 }
 
@@ -216,25 +196,15 @@ fn remember_bridge(session: &Session, binary: &str, state_dir: &str, api: &str) 
 }
 
 fn announce_run(session: &Session, command: &str, binary: &str, state_dir: &str, api: &str) {
-    note(&format!(
-        "running `{binary} {command}` in WSL2 ({}); the engine's output follows",
-        session.bridge.distro
-    ));
+    note(&format!("running `{binary} {command}` in WSL2 ({}); the engine's output follows", session.bridge.distro));
     if command == "up" {
-        note(&format!(
-            "API endpoint will be http://{api} (WSL2 forwards loopback to Windows)"
-        ));
-        note(&format!(
-            "API key will be in {} (WSL path {state_dir}/api-key)",
-            session.key_unc(state_dir)
-        ));
+        note(&format!("API endpoint will be http://{api} (WSL2 forwards loopback to Windows)"));
+        note(&format!("API key will be in {} (WSL path {state_dir}/api-key)", session.key_unc(state_dir)));
     }
 }
 
 /// Wait for the child; the first Ctrl-C lets the service drain, the second kills it.
-async fn wait_with_interrupts(
-    child: &mut tokio::process::Child,
-) -> std::io::Result<std::process::ExitStatus> {
+async fn wait_with_interrupts(child: &mut tokio::process::Child) -> std::io::Result<std::process::ExitStatus> {
     let mut interrupts = 0;
     loop {
         tokio::select! {
@@ -259,12 +229,7 @@ fn report_exit(
 ) -> i32 {
     match status {
         Ok(status) => {
-            if ran.command == "up"
-                && status.success()
-                && !ran.json
-                && !ran.prepare_only
-                && !ran.dry_run
-            {
+            if ran.command == "up" && status.success() && !ran.json && !ran.prepare_only && !ran.dry_run {
                 // A service started under systemd keeps running after `up` returns: say how to reach it.
                 print_windows_summary(&session.bridge.distro, state_dir, api);
             }
@@ -297,10 +262,7 @@ pub(super) async fn announce_when_ready(bridge: Bridge, state_dir: String, api: 
     loop {
         tokio::time::sleep(Duration::from_secs(10)).await;
         let (b, path) = (bridge.clone(), format!("{state_dir}/api-key"));
-        let key = tokio::task::spawn_blocking(move || b.read_file(&path))
-            .await
-            .ok()
-            .flatten();
+        let key = tokio::task::spawn_blocking(move || b.read_file(&path)).await.ok().flatten();
         if let Some(key) = key
             && probe_ready_with_key(&key, &api).await
         {

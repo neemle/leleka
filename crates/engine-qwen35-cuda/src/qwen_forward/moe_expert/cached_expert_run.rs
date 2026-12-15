@@ -79,7 +79,7 @@ pub(super) fn finish_with_parts(
 ) -> Result<Box<[f32]>> {
     let StepCuda { context, binding, weights, activation, route } = *step;
     let scaled = scaled_shared(context, binding, weights, activation, cache)?;
-    let parts = upload_f32(context, &parts)?;
+    let parts = upload_f32(context, parts)?;
     let route_values: [f32; K] = std::array::from_fn(|i| route.weights()[i].get());
     let route_weights = upload_f32(context, &route_values)?;
     let mut output = context.allocate(N * 4).map_err(driver_error)?;

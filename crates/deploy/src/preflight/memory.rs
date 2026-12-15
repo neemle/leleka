@@ -16,11 +16,7 @@ pub(super) fn check_ram(facts: &Facts, profile: &Profile, needs: &Needs, checks:
     }
     let mut problems = ram_problems(facts, profile, min_available(profile, needs));
     let (level, fix) = if problems.is_empty() {
-        problems.push(format!(
-            "{} total, {} available",
-            gib(ram.total),
-            gib(ram.available)
-        ));
+        problems.push(format!("{} total, {} available", gib(ram.total), gib(ram.available)));
         (Level::Pass, None)
     } else {
         (Level::Fail, Some(ram_fix(facts, profile)))
@@ -31,10 +27,7 @@ pub(super) fn check_ram(facts: &Facts, profile: &Profile, needs: &Needs, checks:
 /// An inherited sealed archive is already counted in the parent's memory: only the engine's own need remains.
 fn min_available(profile: &Profile, needs: &Needs) -> u64 {
     if needs.kar_fd_inherited {
-        profile
-            .min_ram_available()
-            .saturating_sub(profile.memfd_bytes())
-            .max(4 * GIB)
+        profile.min_ram_available().saturating_sub(profile.memfd_bytes()).max(4 * GIB)
     } else {
         profile.min_ram_available()
     }
@@ -61,11 +54,7 @@ fn ram_problems(facts: &Facts, profile: &Profile, min_available: u64) -> Vec<Str
     if let Some(limit) = facts.cgroup_memory_max
         && limit < min_available
     {
-        problems.push(format!(
-            "the cgroup memory limit {} is below the {} needed",
-            gib(limit),
-            gib(min_available)
-        ));
+        problems.push(format!("the cgroup memory limit {} is below the {} needed", gib(limit), gib(min_available)));
     }
     problems
 }

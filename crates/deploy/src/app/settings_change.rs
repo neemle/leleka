@@ -1,7 +1,7 @@
 //! `leleka reconfigure`: ask the supervisor, persist the settings or restart, and render the effective values.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::{PersistTarget, ReconfigureArgs, UpOptions, Value, json};
+use leleka_obs::time::{Clock as _, SystemClock};
 
 /// `leleka reconfigure`.
 ///
@@ -20,21 +20,14 @@ pub(super) async fn reconfigure(opts: UpOptions, args: ReconfigureArgs) -> i32 {
         .map(|config| config.ports.api)
         .unwrap_or_else(|_| opts.ports.api.clone());
     let Ok(key) = std::fs::read_to_string(paths.api_key()) else {
-        eprintln!(
-            "leleka: no API key in {} (is the service prepared?)",
-            paths.api_key().display()
-        );
+        eprintln!("leleka: no API key in {} (is the service prepared?)", paths.api_key().display());
         return 1;
     };
     let Some(address) = crate::config::probe_address(&api) else {
         eprintln!("leleka: cannot reach the API address {api}");
         return 1;
     };
-    let persist = args.persist.then_some(PersistTarget {
-        paths: &paths,
-        settings: &args.settings,
-        supervised,
-    });
+    let persist = args.persist.then_some(PersistTarget { paths: &paths, settings: &args.settings, supervised });
     send_reconfigure(address, key.trim_end(), &settings, opts.json, persist).await
 }
 
@@ -75,54 +68,35 @@ async fn post_settings(
     key: &str,
     settings: &str,
 ) -> Result<crate::http::Response, String> {
-    crate::http::post_json(
-        address,
-        "/v1/reconfigure",
-        Some(key),
-        settings,
-        std::time::Duration::from_secs(1900),
-    )
-    .await
+    crate::http::post_json(address, "/v1/reconfigure", Some(key), settings, std::time::Duration::from_secs(1900)).await
 }
 
 /// The answer of the gateway: the JSON document with `persisted` added, or the settings in force, or why it was
 /// refused.
-fn print_reconfigure_answer(
-    response: &crate::http::Response,
-    persisted: Option<&Result<String, String>>,
-    json: bool,
-) {
+fn print_reconfigure_answer(response: &crate::http::Response, persisted: Option<&Result<String, String>>, json: bool) {
     let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
     if json {
         let mut shown = document.clone();
         if let (Some(object), Some(result)) = (shown.as_object_mut(), persisted) {
             object.insert("persisted".into(), json!(result.is_ok()));
         }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&shown).unwrap_or_else(|_| response.body.clone())
-        );
+        println!("{}", serde_json::to_string_pretty(&shown).unwrap_or_else(|_| response.body.clone()));
     } else if response.status == 200 {
         println!("reconfigured; the engine runs with:");
         print!("{}", render_settings(&document["settings"]));
         print_persisted(persisted);
     } else {
-        let message = document["error"]["message"]
-            .as_str()
-            .unwrap_or(&response.body);
-        eprintln!(
-            "leleka: the change was refused (HTTP {}): {message}",
-            response.status
-        );
+        let message = document["error"]["message"].as_str().unwrap_or(&response.body);
+        eprintln!("leleka: the change was refused (HTTP {}): {message}", response.status);
     }
 }
 
 fn print_persisted(persisted: Option<&Result<String, String>>) {
     match persisted {
         Some(Ok(note)) => println!("persisted: {note}"),
-        Some(Err(why)) => eprintln!(
-            "leleka: the engine runs with the new settings, but they were not persisted: {why}"
-        ),
+        Some(Err(why)) => {
+            eprintln!("leleka: the engine runs with the new settings, but they were not persisted: {why}")
+        }
         None => {}
     }
 }
@@ -136,10 +110,7 @@ pub(super) async fn persist_settings(
 ) -> Result<String, String> {
     if !supervised {
         let changed = crate::reconfigure::persist_offline(paths, settings)?;
-        return Ok(format!(
-            "leleka.json updated ({} changed; no supervisor was running)",
-            changed.len()
-        ));
+        return Ok(format!("leleka.json updated ({} changed; no supervisor was running)", changed.len()));
     }
     let request = crate::reconfigure::Request {
         id: crate::reconfigure::new_request_id(),
@@ -147,8 +118,7 @@ pub(super) async fn persist_settings(
         persist: true,
         ..Default::default()
     };
-    let outcome =
-        ask_supervisor(paths, &request, std::time::Duration::from_secs(60), false).await?;
+    let outcome = ask_supervisor(paths, &request, std::time::Duration::from_secs(60), false).await?;
     if outcome.state == crate::reconfigure::State::Done && outcome.persisted {
         Ok(outcome.message)
     } else {
@@ -203,17 +173,12 @@ fn refuse_without_a_supervisor(paths: &crate::layout::Paths) -> i32 {
 }
 
 /// A budget or preset change: the supervisor restarts the engine process with the new numbers.
-pub(super) async fn reconfigure_by_restart(
-    opts: &UpOptions,
-    args: &ReconfigureArgs,
-    supervised: bool,
-) -> i32 {
+pub(super) async fn reconfigure_by_restart(opts: &UpOptions, args: &ReconfigureArgs, supervised: bool) -> i32 {
     let paths = opts.dirs.paths();
     if !supervised {
         return refuse_without_a_supervisor(&paths);
     }
-    let load_timeout = crate::config::RunConfig::read(&paths.run_config())
-        .map_or(1800, |config| config.load_timeout_s);
+    let load_timeout = crate::config::RunConfig::read(&paths.run_config()).map_or(1800, |config| config.load_timeout_s);
     let request = restart_request(args);
     eprintln!(
         "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway \
@@ -243,10 +208,7 @@ fn restart_request(args: &ReconfigureArgs) -> crate::reconfigure::Request {
 fn print_restart_outcome(outcome: &crate::reconfigure::Outcome, json: bool) -> i32 {
     let done = outcome.state == crate::reconfigure::State::Done;
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(outcome).unwrap_or_default()
-        );
+        println!("{}", serde_json::to_string_pretty(outcome).unwrap_or_default());
     } else if done {
         println!("reconfigured: {}", outcome.message);
         if let Some(effective) = &outcome.effective {
@@ -282,9 +244,7 @@ pub fn render_settings(settings: &Value) -> String {
         if key == "prefix_cache" && value.is_object() {
             out.push_str(&format!(
                 "  prefix cache  {} MiB requested {}, tail {}, block {} tokens, kept {} min\n",
-                value["budget_mib"]
-                    .as_u64()
-                    .map_or("?".to_owned(), |m| m.to_string()),
+                value["budget_mib"].as_u64().map_or("?".to_owned(), |m| m.to_string()),
                 value["requested"],
                 value["tail"].as_str().unwrap_or("?"),
                 value["block_tokens"],

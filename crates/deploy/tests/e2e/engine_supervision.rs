@@ -22,11 +22,7 @@ fn file_service(name: &str) -> (Fixture, std::path::PathBuf) {
 /// SIGTERM, and the supervisor exits with success.
 fn stop_cleanly(supervisor: &mut std::process::Child) {
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
-    );
+    assert!(wait_exit(supervisor, Duration::from_secs(60)).unwrap().success());
 }
 
 #[test]
@@ -34,8 +30,7 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
     // `max_request_s` is 3 here; the fake API reports a request that has been active for 600 s.
     let (fixture, config) = file_service("hang");
     tune(&config, |c| {
-        c["health"] =
-            serde_json::json!({"enabled": true, "interval_s": 1, "fail_s": 30, "max_request_s": 3});
+        c["health"] = serde_json::json!({"enabled": true, "interval_s": 1, "fail_s": 30, "max_request_s": 3});
         c["restart"]["backoff_initial_s"] = serde_json::json!(1);
     });
     let mut supervisor = start_supervisor(&fixture, &config, None);
@@ -50,24 +45,14 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
 
 fn check_the_stalled_engine_is_replaced_once(fixture: &Fixture, hung_pid: u64) {
     let again = fixture.wait_for("restart after the stall", Duration::from_secs(60), |s| {
-        s["phase"] == "ready"
-            && s["restarts_total"] == 1
-            && s["engine_pid"].as_u64() != Some(hung_pid)
+        s["phase"] == "ready" && s["restarts_total"] == 1 && s["engine_pid"].as_u64() != Some(hung_pid)
     });
     let reason = again["last_restart_reason"].as_str().unwrap();
-    assert!(
-        reason.contains("request has been active") && reason.contains("600"),
-        "{reason}"
-    );
+    assert!(reason.contains("request has been active") && reason.contains("600"), "{reason}");
     assert!(!pid_alive(hung_pid), "the hung engine must be gone");
     // The fake reports the hang once; afterwards the new engine is judged healthy.
-    let healthy = fixture.wait_for("healthy again", Duration::from_secs(30), |s| {
-        s["health"] == "healthy"
-    });
-    assert_eq!(
-        healthy["restarts_total"], 1,
-        "no second restart without a second stall"
-    );
+    let healthy = fixture.wait_for("healthy again", Duration::from_secs(30), |s| s["health"] == "healthy");
+    assert_eq!(healthy["restarts_total"], 1, "no second restart without a second stall");
 }
 
 #[test]
@@ -84,8 +69,7 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     // Crash it and make every restart fail: three attempts in a row, then the service ends with a message.
     fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
     signal(ready["engine_pid"].as_u64().unwrap(), "KILL");
-    let status =
-        wait_exit(&mut supervisor, Duration::from_secs(90)).expect("the supervisor must give up");
+    let status = wait_exit(&mut supervisor, Duration::from_secs(90)).expect("the supervisor must give up");
     assert_eq!(status.code(), Some(1));
     let state = fixture.status().unwrap();
     assert_eq!(state["phase"], "failed");
@@ -93,10 +77,7 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     assert!(message.contains("failed 3 times in a row"), "{message}");
     assert_eq!(state["restarts_total"], 1);
     let log = fs::read_to_string(fixture.dirs.paths().logs().join("leleka.log")).unwrap();
-    assert!(
-        log.matches("the engine did not come back").count() >= 3,
-        "{log}"
-    );
+    assert!(log.matches("the engine did not come back").count() >= 3, "{log}");
     check_a_restart_that_fails_once_is_just_a_slower_restart();
 }
 
@@ -113,14 +94,11 @@ fn check_a_restart_that_fails_once_is_just_a_slower_restart() {
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
     fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
     signal(ready["engine_pid"].as_u64().unwrap(), "KILL");
-    fixture.wait_for("restart attempts", Duration::from_secs(30), |s| {
-        s["phase"] == "engine_restarting"
-    });
+    fixture.wait_for("restart attempts", Duration::from_secs(30), |s| s["phase"] == "engine_restarting");
     std::thread::sleep(Duration::from_millis(2500));
     fs::remove_file(fixture.fake_dir().join("fail-engine")).unwrap();
-    let again = fixture.wait_for("recovered", Duration::from_secs(60), |s| {
-        s["phase"] == "ready" && s["restarts_total"] == 1
-    });
+    let again =
+        fixture.wait_for("recovered", Duration::from_secs(60), |s| s["phase"] == "ready" && s["restarts_total"] == 1);
     assert!(again["engine_restarts"].as_u64().unwrap() >= 2, "{again}");
     stop_cleanly(&mut supervisor);
 }
@@ -128,9 +106,7 @@ fn check_a_restart_that_fails_once_is_just_a_slower_restart() {
 #[test]
 fn logs_past_their_limit_are_rotated_while_the_service_runs() {
     let (fixture, config) = file_service("logs");
-    tune(&config, |c| {
-        c["logs"] = serde_json::json!({"limit_mib": 1, "keep": 2})
-    });
+    tune(&config, |c| c["logs"] = serde_json::json!({"limit_mib": 1, "keep": 2}));
     let big = fixture.dirs.paths().logs().join("api.log");
     fs::write(&big, "x".repeat(300) + "\n").unwrap();
     {
@@ -158,9 +134,7 @@ fn logs_past_their_limit_are_rotated_while_the_service_runs() {
 #[test]
 fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() {
     let (fixture, config) = file_service("sidecars");
-    tune(&config, |c| {
-        c["health"]["enabled"] = serde_json::json!(false)
-    });
+    tune(&config, |c| c["health"]["enabled"] = serde_json::json!(false));
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
     let (engine, gateway, api) = (
@@ -173,10 +147,7 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
         s["api_pid"].as_u64().is_some_and(|p| p != api) && s["phase"] == "ready"
     });
     assert_eq!(after_api["engine_pid"].as_u64(), Some(engine));
-    assert_eq!(
-        after_api["restarts_total"], 0,
-        "an API restart is not an engine restart"
-    );
+    assert_eq!(after_api["restarts_total"], 0, "an API restart is not an engine restart");
     check_a_killed_gateway_is_restarted(&fixture, gateway, engine);
     stop_cleanly(&mut supervisor);
 }
@@ -212,16 +183,12 @@ fn failing_service(name: &str, marker: &str) -> (Fixture, std::path::PathBuf) {
 fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
     let (fixture, config) = failing_service("fail", "fail-engine");
     let mut supervisor = start_supervisor(&fixture, &config, None);
-    let status =
-        wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
+    let status = wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
     assert_eq!(status.code(), Some(1));
     let state = fixture.status().unwrap();
     assert_eq!(state["phase"], "failed");
     let message = state["message"].as_str().unwrap();
-    assert!(
-        message.contains("engine") && message.contains("exited"),
-        "{message}"
-    );
+    assert!(message.contains("engine") && message.contains("exited"), "{message}");
     let output = fs::read_to_string(fixture.root.join("supervisor.out")).unwrap();
     assert!(output.contains("fatal:"), "{output}");
     // The gateway started for the load is not left behind.
@@ -234,24 +201,13 @@ fn a_refused_load_fails_fast_and_shows_the_engine_log() {
     let (fixture, config) = failing_service("refused", "fail-load");
     let started = Instant::now();
     let mut supervisor = start_supervisor(&fixture, &config, None);
-    let status =
-        wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
+    let status = wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
     assert_eq!(status.code(), Some(1));
-    assert!(
-        started.elapsed() < Duration::from_secs(40),
-        "a refused load must not wait for the load timeout"
-    );
+    assert!(started.elapsed() < Duration::from_secs(40), "a refused load must not wait for the load timeout");
     let state = fixture.status().unwrap();
     let message = state["message"].as_str().unwrap();
-    assert!(
-        message.contains("refused the load") && message.contains("BackendUnavailable"),
-        "{message}"
-    );
+    assert!(message.contains("refused the load") && message.contains("BackendUnavailable"), "{message}");
     // The engine it started is gone.
-    let engine_pid = fs::read_to_string(fixture.fake_dir().join("engine.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let engine_pid = fs::read_to_string(fixture.fake_dir().join("engine.pid")).unwrap().trim().parse().unwrap();
     assert!(!pid_alive(engine_pid));
 }

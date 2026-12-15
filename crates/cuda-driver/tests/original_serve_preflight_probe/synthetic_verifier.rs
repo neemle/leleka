@@ -181,7 +181,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
             // the prompt path initialises the streamed-KV resolver lazily (append_resident_arena); a prompt of ONE
             // token never runs it, so the serve assembly calls `ensure_resolver` (epoch-preserving) before the capture.
             if std::env::var_os("PROBE_SKIP_RESOLVER_RESET").is_none() {
-                let _ = step!("mapped_journal.ensure_resolver(workspace)", journal.ensure_resolver(batch_ws))?;
+                step!("mapped_journal.ensure_resolver(workspace)", journal.ensure_resolver(batch_ws))?;
             }
             mapped.push(journal);
         }
@@ -274,13 +274,13 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         qsa: QsaRequestEnd<'ctx>,
     ) -> Option<()> {
         let QsaRequestEnd { journal: qsa_journal, kept: (last_checkpoint, last_prefix) } = qsa;
-        if std::env::var_os("PROBE_NO_RELEASE").is_none() {
-            if let Some((_, actor)) = mtp.as_mut() {
-                let _ = step!(
-                    format!("actor.release_verifier_bindings (request {request})"),
-                    actor.release_verifier_bindings()
-                );
-            }
+        if std::env::var_os("PROBE_NO_RELEASE").is_none()
+            && let Some((_, actor)) = mtp.as_mut()
+        {
+            let _ = step!(
+                format!("actor.release_verifier_bindings (request {request})"),
+                actor.release_verifier_bindings()
+            );
         }
         let _ = step!(format!("verifier.close (request {request})"), verifier.close());
         let owners = step!(

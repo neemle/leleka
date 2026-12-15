@@ -1,7 +1,6 @@
 //! Defines `MatvecFixture`.
 //! MATVEC_EXECUTION_FAILURES, MATVEC_POISON, MATVEC_ERRORS, MatvecFixture.
 
-
 pub(super) const MATVEC_EXECUTION_FAILURES: &[&str] = &[
     "matvec_load",
     "matvec_lookup",

@@ -59,10 +59,7 @@ async fn recv_or_never(event: Option<impl std::future::Future<Output = Option<()
 fn stop_on_unix_signals(stop: watch::Sender<bool>) {
     tokio::spawn(async move {
         use tokio::signal::unix::{SignalKind, signal};
-        let (Ok(mut term), Ok(mut int)) = (
-            signal(SignalKind::terminate()),
-            signal(SignalKind::interrupt()),
-        ) else {
+        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
             return;
         };
         tokio::select! {
@@ -75,11 +72,7 @@ fn stop_on_unix_signals(stop: watch::Sender<bool>) {
 
 #[cfg(target_os = "linux")]
 pub(super) fn interrupt(child: &Child) {
-    if let Some(pid) = child
-        .id()
-        .and_then(|pid| i32::try_from(pid).ok())
-        .and_then(rustix::process::Pid::from_raw)
-    {
+    if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()).and_then(rustix::process::Pid::from_raw) {
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
     }
 }

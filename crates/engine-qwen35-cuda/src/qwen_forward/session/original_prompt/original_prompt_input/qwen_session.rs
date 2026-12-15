@@ -3,8 +3,8 @@
 //! blocks are exported or imported.
 
 use super::{
-    DenseWeightCache, Error, GdnPrior, LayerId, ModelBinding, OriginalSessionCheckpoint, ParkedBlock,
-    ParkedLayerSpan, ParkedPoint, ParkedPrefix, ParkedSession, PlePrior, PromptWeights, QwenSession, ResidentQsaLayer,
+    DenseWeightCache, Error, GdnPrior, LayerId, ModelBinding, OriginalSessionCheckpoint, ParkedBlock, ParkedLayerSpan,
+    ParkedPoint, ParkedPrefix, ParkedSession, PlePrior, PromptWeights, QwenSession, ResidentQsaLayer,
     ResidentQsaOwners, ResidentQsaPrior, Result, STATE_CAPACITY, SpanExport, TargetStepOrigin,
 };
 
@@ -272,13 +272,12 @@ impl<'driver> QwenSession<'driver> {
         self.target_origin()?;
         if !self.binding.matches(&binding.identity())
             || self.layer_count != binding.layer_count()
-            || parked.position >= u64::from(binding.input_constants().context_length())
+            || parked.position >= u64::from(binding.input_constants().serving_context_cells())
         {
             return Err(Error::IdentityMismatch);
         }
-        for slot in 0..STATE_CAPACITY {
-            let wanted = self.qsa_layers[slot];
-            if wanted != layers[slot].is_some()
+        for (slot, (&wanted, layer)) in self.qsa_layers.iter().zip(layers).enumerate() {
+            if wanted != layer.is_some()
                 || wanted != parked.tails[slot].is_some()
                 || blocks.iter().any(|b| b.layers[slot].is_some() != wanted)
             {

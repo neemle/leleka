@@ -18,10 +18,7 @@ fn installed_executable(paths: &Paths) -> Result<std::path::PathBuf, i32> {
     }
     let exe = paths.bin("leleka");
     if !exe.is_file() {
-        note(&format!(
-            "{} is missing; `leleka up --native` installs the programs there",
-            exe.display()
-        ));
+        note(&format!("{} is missing; `leleka up --native` installs the programs there", exe.display()));
         return Err(1);
     }
     Ok(exe)
@@ -32,14 +29,14 @@ pub(super) fn install(paths: &Paths, opts: &UpOptions) -> i32 {
         Ok(exe) => exe,
         Err(code) => return code,
     };
-    let spec = native_task(
-        &exe.display().to_string(),
-        &paths.run_config().display().to_string(),
-        &current_user(),
-    );
+    let spec = native_task(&exe.display().to_string(), &paths.run_config().display().to_string(), &current_user());
     if opts.dry_run {
-        println!("--dry-run: nothing is registered. `schtasks /Create /TN {} /XML <file> /F` with this task definition:
-{}", spec.name, task_xml(&spec));
+        println!(
+            "--dry-run: nothing is registered. `schtasks /Create /TN {} /XML <file> /F` with this task definition:
+{}",
+            spec.name,
+            task_xml(&spec)
+        );
         return 0;
     }
     match register(&spec, &opts.dirs.state) {
@@ -92,15 +89,11 @@ pub(super) async fn uninstall(paths: &Paths) -> i32 {
 pub(super) fn start() -> i32 {
     match schtasks(&["/Run", "/TN", NATIVE_TASK]) {
         Ok(_) => {
-            println!(
-                "started the task {NATIVE_TASK}; `leleka status` shows the load (the model takes minutes)"
-            );
+            println!("started the task {NATIVE_TASK}; `leleka status` shows the load (the model takes minutes)");
             0
         }
         Err(message) => {
-            note(&format!(
-                "cannot start the task (is it installed? `leleka service install`): {message}"
-            ));
+            note(&format!("cannot start the task (is it installed? `leleka service install`): {message}"));
             1
         }
     }
@@ -121,9 +114,6 @@ pub(super) async fn stop(paths: &Paths) -> i32 {
 pub(super) fn status(paths: &Paths) -> i32 {
     let installed = print_task_state(NATIVE_TASK);
     let running = crate::plan::service_running(paths);
-    println!(
-        "supervisor: {}",
-        if running { "running" } else { "not running" }
-    );
+    println!("supervisor: {}", if running { "running" } else { "not running" });
     i32::from(!installed)
 }

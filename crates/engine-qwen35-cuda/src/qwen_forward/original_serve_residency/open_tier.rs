@@ -3,12 +3,12 @@
 
 #[cfg(not(target_os = "linux"))]
 use super::MappedExpertBank;
+use super::full_residency;
 use super::{
     Context, Error, ExpertTierConfig, LOAN_FLOOR, ModelBinding, MoeWeightCache, OriginalCacheOptions,
     OriginalExpertCache, OriginalRankedExperts, Rc, ResidentExpertBankSpan, Result, SpanCache, VANILLA_FREE_FLOOR_MIB,
     VERIFIER_ASSEMBLY_MIB, driver_error, original_cache_startup,
 };
-use super::full_residency;
 use leleka_cuda_driver::RefillBatchOptions;
 use leleka_memory::MemoryServices;
 

@@ -5,8 +5,8 @@ use super::routed_source_descriptor::check_moe_metadata;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::routed_source_descriptor::run_routed_scope;
 use super::{
-    E, InputResult, LayerRole, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor,
-    RoutedShape, TensorRole, descriptor, routed_source_descriptor, routed_source_role,
+    E, InputResult, LayerRole, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope,
+    MoeWeightDescriptor, RoutedShape, TensorRole, descriptor, routed_source_descriptor, routed_source_role,
 };
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

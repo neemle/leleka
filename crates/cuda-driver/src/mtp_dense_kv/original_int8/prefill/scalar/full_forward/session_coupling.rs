@@ -1,47 +1,4 @@
-//! Actual primary QSA geometry/RoPE borrow for Original MTP. No session or
-//! numerical completion is inferred from geometry; Root authenticates its actor.
-use super::{
-    BufferHandle, Cell, Context, DeviceBuffer, Error, F, FA, FM, LaunchShape, MTP_ORIGINAL_MAX_CELLS,
-    MTP_ORIGINAL_WINDOW, OriginalCapture, OriginalGraphResources, Rc, Result, checked, combine,
-};
-#[derive(Clone, Copy, Debug)]
-pub struct OriginalMtpSessionPlan {
-    max_cells: usize,
-    experts_per_token: usize,
-    max_t: usize,
-    window: usize,
-    ring_cells: usize,
-    attention_capacity: usize,
-    page_count: usize,
-    ring_slots: usize,
-    resident_slots: usize,
-    shared_rope_bytes: usize,
-    canonical_host_bytes: usize,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum OriginalMtpRopeForm {
-    NativeAnalytic,
-    NativeTable,
-    LegacyTable,
-}
-struct SessionOwned<'ctx> {
-    context: &'ctx Context<'ctx>,
-    plan: OriginalMtpSessionPlan,
-    primary: usize,
-    form: OriginalMtpRopeForm,
-    constants: [f32; 6],
-    tables: Rc<DeviceBuffer<'ctx>>,
-    table_offsets: [usize; 2],
-    mrope: Option<Rc<DeviceBuffer<'ctx>>>,
-    module: Option<FM>,
-    failed: Cell<bool>,
-}
-/// Actual primary table and optional positional owners; geometry is a config,
-/// never a replacement for Root's real SessionState/binding/epoch authority.
-#[derive(Clone)]
-pub struct OriginalMtpSessionResources<'ctx> {
-    inner: Rc<SessionOwned<'ctx>>,
-}
+//! The two sealed PTX assets of the MTP session rope and the probe that reports whether each is the pinned build.
 const SESSION_NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
     10519,
     [
@@ -56,20 +13,22 @@ const SESSION_LEGACY_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
         196, 177, 238, 155, 47, 157, 13, 159,
     ],
 ));
-const SESSION_NATIVE_ENTRIES: &[&std::ffi::CStr] = &[c"mtp_session_analytic", c"mtp_session_table"];
-const SESSION_LEGACY_ENTRIES: &[&std::ffi::CStr] = &[c"mtp_session_legacy"];
-/// Only an actual retained owning plan may enqueue; returns no completion bit.
-pub(crate) struct OriginalMtpSessionRopePlan<'ctx> {
-    session: Rc<SessionOwned<'ctx>>,
-    data: Rc<DeviceBuffer<'ctx>>,
-    positions: Rc<DeviceBuffer<'ctx>>,
-    args: FA,
-    heads: usize,
+
+fn session_native_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(
+        concat!(include_str!("../../../../../mtp_original_session_native_rope.ptx"), "\0").as_bytes(),
+        SESSION_NATIVE_ASSET_PIN,
+    )
 }
 
-mod original_mtp_session_plan;
-mod original_mtp_session_resources;
-use original_mtp_session_resources::session_legacy_asset;
-use original_mtp_session_resources::session_native_asset;
-mod session_owned_drop;
-pub(crate) use session_owned_drop::session_assets_sealed;
+fn session_legacy_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(
+        concat!(include_str!("../../../../../mtp_original_session_legacy_rope.ptx"), "\0").as_bytes(),
+        SESSION_LEGACY_ASSET_PIN,
+    )
+}
+
+/// Sealed-state of the two compiled MTP session assets (probe only).
+pub(crate) fn session_assets_sealed() -> [(&'static str, bool); 2] {
+    [("mtp_session.native", session_native_asset().is_some()), ("mtp_session.legacy", session_legacy_asset().is_some())]
+}

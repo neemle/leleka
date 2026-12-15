@@ -267,11 +267,6 @@ impl<'ctx> MoeWeightCache<'ctx> {
         });
     }
 
-    #[cfg(test)]
-    pub(in super::super::super) fn test_mmq_triplet_witness(&self) -> (u64, u64, u64) {
-        self.mmq_triplet_witness.get()
-    }
-
     pub(in super::super) fn room_protected(&mut self, extra: usize, protected: &[MoeWeightDescriptor]) -> Result<()> {
         loop {
             let (free, _) = self.context.memory_info().map_err(driver_error)?;

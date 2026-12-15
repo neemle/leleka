@@ -6,6 +6,10 @@ use super::{
     Buffers, Context, DeviceBuffer, EXPERTS, Error, FF, MIXED, MoeBf16Profile, Result, SELECTED, driver_error,
 };
 
+/// The buffers handed out by `Buffers::into_outputs`: `shared`, `sg`, `bo` and the route weights when kept.
+pub(super) type StepOutputs<'ctx> =
+    (DeviceBuffer<'ctx>, DeviceBuffer<'ctx>, Option<DeviceBuffer<'ctx>>, Option<DeviceBuffer<'ctx>>);
+
 /// Device bytes one batched step allocates for `tokens` rows (without the persistent scratch / owner words and
 /// without the caller's `dm`).
 pub(super) fn device_bytes(tokens: usize, profile: MoeBf16Profile, combine: bool) -> Result<usize> {
@@ -51,11 +55,7 @@ impl<'ctx> Buffers<'ctx> {
         Ok(Self { mixed, mixed_h, mixed_bf, mixed_bf_lo, logits, ids, weights, sgate, sup, sh_h, shared, sg, bo })
     }
     /// Release the internal owners and hand `shared`, `sg`, `bo` and (when `keep_weights`) the route weights out.
-    pub(super) fn into_outputs(
-        self,
-        keep_weights: bool,
-    ) -> ((DeviceBuffer<'ctx>, DeviceBuffer<'ctx>, Option<DeviceBuffer<'ctx>>, Option<DeviceBuffer<'ctx>>), Result<()>)
-    {
+    pub(super) fn into_outputs(self, keep_weights: bool) -> (StepOutputs<'ctx>, Result<()>) {
         let (weights_out, weights_pool) =
             if keep_weights { (Some(self.weights), None) } else { (None, Some(self.weights)) };
         let pool = [

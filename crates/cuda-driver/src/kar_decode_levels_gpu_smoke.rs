@@ -6,9 +6,9 @@
 //!
 //! Run (after TODO-ROOT: build PTX + freeze KAR_DECODE_LEVELS_PIN):
 //!   cargo test -p leleka-cuda-driver --features cuda-driver -- --ignored kar_levels
-use super::{Context, Driver};
 use super::kar_decode_levels::*;
 use super::kar_decode_levels_gpu::KarDecodeLevels;
+use super::{Context, Driver};
 
 struct Rng(u64);
 impl Rng {

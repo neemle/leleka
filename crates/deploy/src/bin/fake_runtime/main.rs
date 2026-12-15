@@ -16,12 +16,8 @@ use std::{
 fn main() {
     let mut args = std::env::args();
     let invoked = args.next().unwrap_or_default();
-    let name = Path::new(&invoked)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .trim_end_matches(".exe")
-        .to_owned();
+    let name =
+        Path::new(&invoked).file_name().and_then(|n| n.to_str()).unwrap_or("").trim_end_matches(".exe").to_owned();
     let args: Vec<String> = args.collect();
     let fake = fake_dir(&invoked);
     let _ = fs::create_dir_all(&fake);
@@ -40,32 +36,19 @@ fn main() {
 
 /// `PREFIX/fake`, found from the invocation path `PREFIX/bin/NAME`.
 fn fake_dir(invoked: &str) -> PathBuf {
-    let bin_dir = Path::new(invoked)
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    bin_dir
-        .parent()
-        .map(|p| p.join("fake"))
-        .unwrap_or_else(|| PathBuf::from("fake"))
+    let bin_dir = Path::new(invoked).parent().map(Path::to_path_buf).unwrap_or_default();
+    bin_dir.parent().map(|p| p.join("fake")).unwrap_or_else(|| PathBuf::from("fake"))
 }
 
 fn log_call(fake: &Path, name: &str, args: &[String]) {
     // Tokens never appear on a command line; the log is for call counting.
-    if let Ok(mut file) = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(fake.join("calls.log"))
-    {
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(fake.join("calls.log")) {
         let _ = writeln!(file, "{name} {}", args.join(" "));
     }
 }
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1))
-        .map(String::as_str)
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
 fn daemon(args: &[String]) {
@@ -73,10 +56,7 @@ fn daemon(args: &[String]) {
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
-    let listen = config["listen"]
-        .as_str()
-        .unwrap_or("127.0.0.1:0")
-        .to_owned();
+    let listen = config["listen"].as_str().unwrap_or("127.0.0.1:0").to_owned();
     if leleka_deploy::env_settings::gateway_token().len() < 32 {
         eprintln!("fake daemon: LELEKA_GATEWAY_TOKEN missing");
         std::process::exit(2);

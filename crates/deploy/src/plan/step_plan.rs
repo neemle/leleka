@@ -33,9 +33,7 @@ pub(super) fn windows_shards_present(paths: &Paths) -> bool {
     crate::profile::SHARD_BYTES
         .iter()
         .enumerate()
-        .all(|(index, expected)| {
-            std::fs::metadata(paths.shard(index)).is_ok_and(|m| m.len() == *expected)
-        })
+        .all(|(index, expected)| std::fs::metadata(paths.shard(index)).is_ok_and(|m| m.len() == *expected))
 }
 
 pub(super) fn gib_text(bytes: u64) -> String {

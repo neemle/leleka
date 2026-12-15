@@ -44,11 +44,7 @@ fn check_the_running_service_is_healthy(fixture: &Fixture, config: &std::path::P
     );
     check_status_shows_the_same_facts(fixture);
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
-    );
+    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
 }
 
 /// Sparse stand-ins for the two shards and the archive, of the pinned lengths and without stamps.
@@ -56,15 +52,9 @@ fn create_unstamped_model_files(fixture: &Fixture) {
     let paths = fixture.dirs.paths();
     fs::create_dir_all(paths.shard(0).parent().unwrap()).unwrap();
     for (index, size) in [(0usize, 54_817_524_224u64), (1, 28_800_138_432)] {
-        fs::File::create(paths.shard(index))
-            .unwrap()
-            .set_len(size)
-            .unwrap();
+        fs::File::create(paths.shard(index)).unwrap().set_len(size).unwrap();
     }
-    fs::File::create(paths.kar())
-        .unwrap()
-        .set_len(55_295_529_472)
-        .unwrap();
+    fs::File::create(paths.kar()).unwrap().set_len(55_295_529_472).unwrap();
 }
 
 fn quick_verify(fixture: &Fixture) -> std::process::Output {
@@ -91,10 +81,7 @@ fn check_status_shows_the_same_facts(fixture: &Fixture) {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&status.stdout).into_owned();
-    assert!(
-        text.contains("supervisor: phase ready") && text.contains("health: "),
-        "{text}"
-    );
+    assert!(text.contains("supervisor: phase ready") && text.contains("health: "), "{text}");
 }
 
 #[test]
@@ -105,11 +92,7 @@ fn verify_runs_the_engine_in_full_rehash_mode_and_reports_a_failure() {
     profile.kar_source = KarSource::File;
     fixture.write_state(profile);
     let output = full_verify(&fixture);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     check_the_engine_got_the_rehash_switches(&fixture);
     fs::write(fixture.fake_dir().join("fail-verify"), "").unwrap();
     let output = full_verify(&fixture);
@@ -132,21 +115,13 @@ fn full_verify(fixture: &Fixture) -> std::process::Output {
 
 fn check_the_engine_got_the_rehash_switches(fixture: &Fixture) {
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
-    let line = calls
-        .lines()
-        .find(|l| l.starts_with("leleka-inference "))
-        .unwrap();
+    let line = calls.lines().find(|l| l.starts_with("leleka-inference ")).unwrap();
     assert!(
-        line.contains("--verify-only")
-            && line.contains("--verify-rehash")
-            && line.contains("--verify-stamps"),
+        line.contains("--verify-only") && line.contains("--verify-rehash") && line.contains("--verify-stamps"),
         "{line}"
     );
     // The file profile hands the archive to the engine (which stamps it itself) and no serving switches.
-    assert!(
-        line.contains("--kar-archive-file") && !line.contains("--backend-mode"),
-        "{line}"
-    );
+    assert!(line.contains("--kar-archive-file") && !line.contains("--backend-mode"), "{line}");
     assert!(fixture.dirs.paths().engine_stamps().is_dir());
 }
 
@@ -155,12 +130,7 @@ fn a_broken_configuration_is_exit_code_two_with_a_clear_message() {
     let fixture = Fixture::new("badconfig");
     fs::create_dir_all(&fixture.root).unwrap();
     let missing = fixture.root.join("nope.json");
-    let output = Process::new(LELEKA)
-        .arg("run")
-        .arg("--config")
-        .arg(&missing)
-        .output()
-        .unwrap();
+    let output = Process::new(LELEKA).arg("run").arg("--config").arg(&missing).output().unwrap();
     assert_eq!(output.status.code(), Some(2));
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("run `leleka up` first"), "{text}");
@@ -172,17 +142,9 @@ fn check_weak_tokens_are_refused_before_anything_starts(fixture: &Fixture) {
     let mut profile = Profile::builtin("rtx3080-16g").unwrap();
     profile.kar_source = KarSource::File;
     let config = fixture.write_state(profile);
-    fs::write(
-        fixture.dirs.paths().env_file(),
-        format!("{RUNTIME_TOKEN_ENV}=short\n{GATEWAY_TOKEN_ENV}=short\n"),
-    )
-    .unwrap();
-    let output = Process::new(LELEKA)
-        .arg("run")
-        .arg("--config")
-        .arg(&config)
-        .output()
+    fs::write(fixture.dirs.paths().env_file(), format!("{RUNTIME_TOKEN_ENV}=short\n{GATEWAY_TOKEN_ENV}=short\n"))
         .unwrap();
+    let output = Process::new(LELEKA).arg("run").arg("--config").arg(&config).output().unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("32..4096 printable ASCII"));
 }

@@ -293,12 +293,15 @@ fn check_stage_rows(rows: &[[u64; 16]]) -> Result<()> {
     }
     Ok(())
 }
+// The encoded update records and the (row, slot, evicted row) inserts `commit` applies to the mapping.
+type StagedUpdate = (Vec<u8>, Vec<(u64, u32, Option<u64>)>);
+
 // The update records of the missed packets and the inserts `commit` applies to the mapping.
 fn encode_staged(
     packets: &[KarRowPacket],
     miss_rows: &[u64],
     (miss_slot, victims): (&[u32], &[Option<u64>]),
-) -> Result<(Vec<u8>, Vec<(u64, u32, Option<u64>)>)> {
+) -> Result<StagedUpdate> {
     let misses = miss_rows.len();
     let mut updates = Vec::new();
     updates.try_reserve_exact(misses * 56).map_err(|_| Error::InputAllocation)?;

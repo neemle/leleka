@@ -73,12 +73,14 @@ pub(crate) struct DeviceGeometry {
 }
 /// The grid `[x, y]`, `block` threads, cluster width and dynamic shared memory of one cluster launch.
 #[derive(Clone, Copy)]
+#[cfg(test)]
 pub(crate) struct ClusterShape {
     pub(crate) grid: [u32; 2],
     pub(crate) block: u32,
     pub(crate) cluster_x: u32,
     pub(crate) smem: u32,
 }
+#[cfg(test)]
 impl ClusterShape {
     /// A cluster launch of `grid` blocks of `block` threads in clusters of `cluster_x` with `smem` shared bytes.
     pub(crate) const fn new(grid: [u32; 2], block: u32, cluster_x: u32, smem: u32) -> Self {

@@ -8,14 +8,7 @@ fn strings(items: &[&str]) -> Vec<String> {
 }
 
 fn parse_as(root: bool, args: &[&str]) -> Result<Command, String> {
-    parse(
-        &strings(args),
-        &Environment {
-            root,
-            home: Some("/home/para".into()),
-            var: crate::env_settings::nothing,
-        },
-    )
+    parse(&strings(args), &Environment { root, home: Some("/home/para".into()), var: crate::env_settings::nothing })
 }
 
 mod flags;

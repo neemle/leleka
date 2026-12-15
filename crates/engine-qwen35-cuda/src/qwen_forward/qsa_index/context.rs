@@ -11,6 +11,9 @@ use super::{
     reserve, validate_half, validate_ids, validate_values,
 };
 
+/// The genuine immutable index image: the pooled keys, then the two fixed 384 and 128 word rows.
+type IndexImage = (Box<[f32]>, [f32; 384], [f32; 128]);
+
 /// Device headroom every QSA step requires on top of what is allocated, for a serving context of `serving_cells`:
 /// 128 MiB at the trained 262144 cells. The only context-proportional device buffers of a step are the pooled index
 /// keys (`128 f32` per 4-cell block, uploaded for scoring) and one score word per block, so beyond the trained
@@ -157,7 +160,7 @@ impl QsaPrior {
         self.0.next_position
     }
     // Genuine immutable index image only; no current-row or native INT8 certificate.
-    pub(in super::super) fn native_index_image(&self) -> Result<(Box<[f32]>, [f32; 384], [f32; 128])> {
+    pub(in super::super) fn native_index_image(&self) -> Result<IndexImage> {
         self.validate_extent()?;
         let mut values = reserve(self.0.pooled.len() * 128)?;
         for key in &self.0.pooled {

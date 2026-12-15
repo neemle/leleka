@@ -3,7 +3,7 @@
 //! leaves nothing behind.
 use crate::qwen_forward::gdn::shape_of;
 
-use super::{Bf16Profile, Buffers, Context, DeviceBuffer, Error, Result, alpha_beta, driver_error, GdnShape};
+use super::{Bf16Profile, Buffers, Context, DeviceBuffer, Error, GdnShape, Result, alpha_beta, driver_error};
 
 impl<'ctx> Buffers<'ctx> {
     pub(super) fn allocated_bytes(&self) -> usize {

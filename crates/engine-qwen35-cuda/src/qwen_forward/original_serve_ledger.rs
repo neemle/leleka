@@ -87,6 +87,7 @@ impl ServeLedger {
     pub(in crate::qwen_forward) fn is_failed(&self) -> bool {
         self.failed
     }
+    #[cfg(test)]
     pub(in crate::qwen_forward) fn poison(&mut self) {
         self.failed = true;
     }
@@ -210,6 +211,7 @@ impl ServeLedger {
     }
 
     /// After the decode phase ended and the owners were rolled back to the session's lineage.
+    #[cfg(test)]
     pub(in crate::qwen_forward) fn repaired(&mut self) {
         self.window = Window::Idle;
         self.dirty = false;

@@ -1,11 +1,11 @@
 //! Spawning, pausing and killing the child processes (gateway, engine, API).
 
+#[cfg(windows)]
+use super::leleka_libc_shim_dll_dirs_env;
 use super::{
     BTreeMap, Child, Command, Duration, File, Flow, GATEWAY_TOKEN_ENV, Path, RUNTIME_TOKEN_ENV, ServiceSupervisor,
     Stdio, fail, interrupt, private_append, sleep, timeout,
 };
-#[cfg(windows)]
-use super::leleka_libc_shim_dll_dirs_env;
 
 /// Windows: the long-lived children (engine, gateway, API) get their own process group, so that Ctrl-C typed in the
 /// supervisor's terminal reaches only the supervisor, which then stops them in order with Ctrl-Break (`interrupt`).
@@ -31,12 +31,7 @@ pub(super) struct ChildSpec<'a> {
 impl<'a> ChildSpec<'a> {
     /// A child with the supervisor's environment and no standard input.
     pub(super) fn plain(program: &'a Path, args: &'a [String]) -> Self {
-        Self {
-            program,
-            args,
-            extra: &NO_ENV,
-            stdin: None,
-        }
+        Self { program, args, extra: &NO_ENV, stdin: None }
     }
 }
 
@@ -88,41 +83,25 @@ impl ServiceSupervisor {
     fn library_path_env(&self, command: &mut Command) {
         if let Some(extra_path) = self.env.get("LD_LIBRARY_PATH") {
             let existing = crate::env_settings::library_path_text();
-            let joined = if existing.is_empty() {
-                extra_path.clone()
-            } else {
-                format!("{extra_path}:{existing}")
-            };
+            let joined = if existing.is_empty() { extra_path.clone() } else { format!("{extra_path}:{existing}") };
             command.env("LD_LIBRARY_PATH", joined);
         }
     }
 
     pub(super) fn spawn(&self, name: &str, spec: ChildSpec<'_>) -> Result<Child, Flow> {
-        let ChildSpec {
-            program,
-            args,
-            extra,
-            stdin,
-        } = spec;
+        let ChildSpec { program, args, extra, stdin } = spec;
         let (out, err) = match self.open_child_log(name) {
             Ok(pair) => pair,
             Err(message) => return fail(1, message),
         };
         let mut command = Command::new(program);
         own_group(&mut command);
-        command
-            .args(args)
-            .stdout(Stdio::from(out))
-            .stderr(Stdio::from(err))
-            .kill_on_drop(true);
+        command.args(args).stdout(Stdio::from(out)).stderr(Stdio::from(err)).kill_on_drop(true);
         command.stdin(stdin.map_or_else(Stdio::null, Stdio::from));
         self.child_env(&mut command, extra);
         match command.spawn() {
             Ok(child) => Ok(child),
-            Err(error) => fail(
-                1,
-                format!("cannot start {name} ({}): {error}", program.display()),
-            ),
+            Err(error) => fail(1, format!("cannot start {name} ({}): {error}", program.display())),
         }
     }
 

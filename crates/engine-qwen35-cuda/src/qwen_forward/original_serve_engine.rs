@@ -12,7 +12,9 @@ use super::original_spec_adaptive::AdaptiveConfig;
 use super::original_spec_controller::{
     NanGuard, OriginalSpecController, OriginalSpecEngine, SpecConfig, SpecContext, SpecError, SpecWindow,
 };
-use super::original_spec_draft::{DraftPick, OriginalDraftEngine, OriginalFirstDraftEngine, TargetSeedRow};
+#[cfg(test)]
+use super::original_spec_draft::OriginalFirstDraftEngine;
+use super::original_spec_draft::{DraftPick, OriginalDraftEngine, TargetSeedRow};
 use super::original_spec_policy::MAX_T;
 use crate::settings::EnvSource;
 use std::rc::Rc;
@@ -43,10 +45,11 @@ pub(crate) struct CommittedWindow<'a, Window> {
     pub(crate) outputs: &'a [i32],
 }
 
-/// The retained prefill seed of the CLI's first draft: its `t` rows, and the cell and token the draft starts from.
+/// The retained prefill seed of the CLI's first draft: the cell and token the draft starts from, for the seed type
+/// the port retains.
+#[cfg(test)]
 pub(crate) struct FirstDraftSeed<'a, Seed> {
-    pub(crate) seed: &'a Seed,
-    pub(crate) t: usize,
+    pub(crate) seed: std::marker::PhantomData<&'a Seed>,
     pub(crate) cell: i64,
     pub(crate) token: i32,
 }
@@ -101,12 +104,14 @@ pub(crate) trait OriginalServePort {
         coupled: bool,
     ) -> Result<DraftCompletion>;
     fn drain_draft(&mut self) -> Result<()>;
+    #[cfg(test)]
     fn draft_first(
         &mut self,
         first: FirstDraftSeed<'_, Self::Seed>,
         limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion>;
+    #[cfg(test)]
     fn drain_first(&mut self) -> Result<()>;
 }
 
@@ -130,7 +135,12 @@ enum DraftStage {
 }
 enum FirstStage {
     Idle,
-    Seeded { completion: DraftCompletion, next: usize, cell: i64 },
+    #[cfg(test)]
+    Seeded {
+        completion: DraftCompletion,
+        next: usize,
+        cell: i64,
+    },
 }
 
 pub(crate) struct OriginalServeEngine<P: OriginalServePort> {

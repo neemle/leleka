@@ -136,12 +136,11 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         flags: &mut [u8; 64],
     ) -> Result<()> {
         let c = self.context;
-        let g = c.enter().map_err(|e| {
+        let g = c.enter().inspect_err(|_| {
             self.failed = true;
             ws.mark_failed();
             c.poison();
             c.retain_driver();
-            e
         })?;
         let blas = ws.blas()?;
         let op = (|| -> Result<()> {

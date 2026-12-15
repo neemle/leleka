@@ -18,9 +18,10 @@
 //! put back by an import). It is truncated before a chunk or an import overwrites cells and extended after, so a
 //! cancelled or failed request never claims cells it did not finish writing.
 use super::super::contract::Error;
+#[cfg(test)]
+use crate::prefix_cache::Stats;
 use crate::prefix_cache::{
-    ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, Stats, StoreConfig, budget,
-    fingerprint,
+    ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, StoreConfig, budget, fingerprint,
 };
 use leleka_obs::time::{AnyClock, Clock, Stopwatch};
 

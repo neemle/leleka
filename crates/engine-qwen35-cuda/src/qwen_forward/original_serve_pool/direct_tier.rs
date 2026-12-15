@@ -6,8 +6,7 @@ use super::{
     ComputeSample, CpuExpertPool, CpuMissWorkspace, CrosscheckCounts, DirectCpuPool, DirectTier, EXPERTS, Error,
     LayerLayout, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, Opened, OriginalGpuStream,
     OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, PoolPath, ResidentExpertBankSpan, Result,
-    RouterLookahead, admit_job, binding_error, native_cpu_error, native_cpu_shape, open_job, runtime_error,
-    same_spans,
+    RouterLookahead, admit_job, binding_error, native_cpu_error, native_cpu_shape, open_job, runtime_error, same_spans,
 };
 
 impl DirectTier {
@@ -40,7 +39,7 @@ impl DirectTier {
         for layer in 0..48u32 {
             let weights = binding.moe_route_weights(layer).map_err(binding_error)?;
             let block = binding.moe_route_matrix_block(&weights, 0, EXPERTS as usize).map_err(binding_error)?;
-            routers.push(block.bytes().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect());
+            routers.push(block.bytes().as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect());
             layouts.push(self.layer_layout(binding, layer)?);
         }
         RouterLookahead::start(routers, layouts).ok_or(Error::InputAllocation)
@@ -258,7 +257,7 @@ fn open_per_job(
             binding.with_moe_routed_source(&members[i], binding_error, |source| {
                 let admitted = admit_job(source, &mut held[at], &opened[i].0);
                 let finish = source.finish().map_err(binding_error);
-                admitted.and_then(|()| finish)
+                admitted.and(finish)
             })?;
         }
     }

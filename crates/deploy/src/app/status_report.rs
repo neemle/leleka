@@ -5,12 +5,9 @@ use super::{UnitScopeTag, UpOptions, Value, json, render_machine, steps, supervi
 /// Which systemd unit of this deployment exists (system first), judged by the unit file.
 pub(super) fn installed_scope(paths: &crate::layout::Paths) -> Option<UnitScopeTag> {
     let home = crate::env_settings::home();
-    [UnitScopeTag::System, UnitScopeTag::User]
-        .into_iter()
-        .find(|scope| {
-            crate::units::unit_path(scope.scope(), home.as_deref(), paths.unit_name())
-                .is_ok_and(|path| path.is_file())
-        })
+    [UnitScopeTag::System, UnitScopeTag::User].into_iter().find(|scope| {
+        crate::units::unit_path(scope.scope(), home.as_deref(), paths.unit_name()).is_ok_and(|path| path.is_file())
+    })
 }
 
 /// Cheap by design (the container health check runs it every 30 s): no GPU probe, no hashing.
@@ -19,18 +16,13 @@ pub(super) async fn status(opts: UpOptions) -> i32 {
     let api = crate::config::RunConfig::read(&paths.run_config())
         .map(|config| config.ports.api)
         .unwrap_or_else(|_| opts.ports.api.clone());
-    let status: Option<Value> = std::fs::read_to_string(paths.status_file())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let status: Option<Value> =
+        std::fs::read_to_string(paths.status_file()).ok().and_then(|t| serde_json::from_str(&t).ok());
     let ready = steps::probe_ready_at(&paths, &api).await;
     let expert_tier = crate::config::RunConfig::read(&paths.run_config())
         .ok()
         .map(|config| crate::expert_profile::tier_report(&config, &config.dirs().assets));
-    let gateway = if ready {
-        steps::fetch_status(&paths, &api).await
-    } else {
-        None
-    };
+    let gateway = if ready { steps::fetch_status(&paths, &api).await } else { None };
     let unit = unit_state(&paths).await;
     let requests = crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms());
     let report = StatusReport {
@@ -53,11 +45,7 @@ async fn unit_state(paths: &crate::layout::Paths) -> Option<String> {
         command.arg("--user");
     }
     command.args(["is-active", paths.unit_name()]);
-    command
-        .output()
-        .await
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    command.output().await.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
 /// The pieces of a `leleka status` gathered on this host or through the WSL bridge.
@@ -75,24 +63,13 @@ pub struct StatusReport<'a> {
 /// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not
 /// ready.
 pub fn print_status(json: bool, report: StatusReport<'_>) -> i32 {
-    let StatusReport {
-        ready,
-        unit,
-        supervisor,
-        gateway,
-        expert_tier,
-        run_dir,
-        requests,
-    } = report;
+    let StatusReport { ready, unit, supervisor, gateway, expert_tier, run_dir, requests } = report;
     let machine = machine_of(gateway);
     if json {
         let document = json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state),
             "supervisor": supervisor, "machine": machine, "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()),
             "expert_tier": expert_tier, "requests": requests});
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&document).expect("serializable")
-        );
+        println!("{}", serde_json::to_string_pretty(&document).expect("serializable"));
     } else {
         println!("ready: {ready}");
         if let Some((name, state)) = unit {
@@ -106,9 +83,7 @@ pub fn print_status(json: bool, report: StatusReport<'_>) -> i32 {
 
 /// The engine telemetry block of the gateway status, when it has one.
 fn machine_of(gateway: Option<&Value>) -> Option<Value> {
-    gateway
-        .map(|g| g["machine"].clone())
-        .filter(Value::is_object)
+    gateway.map(|g| g["machine"].clone()).filter(Value::is_object)
 }
 
 /// The telemetry of the engine, or why there is none.
@@ -140,9 +115,7 @@ fn print_status_text(
 }
 
 pub(super) fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// `3 min`, `2 h 05 min`, `4 days 3 h`: how long ago, for people.
@@ -183,10 +156,7 @@ pub fn render_supervisor(s: &Value, now: u64) -> String {
     }
     out.push_str(&uptime_lines(s, now));
     if let Some(health) = s["health"].as_str() {
-        out.push_str(&format!(
-            "  health: {health}; logs {} MiB\n",
-            s["log_bytes"].as_u64().unwrap_or(0) >> 20
-        ));
+        out.push_str(&format!("  health: {health}; logs {} MiB\n", s["log_bytes"].as_u64().unwrap_or(0) >> 20));
     }
     out
 }
@@ -202,14 +172,8 @@ fn uptime_lines(s: &Value, now: u64) -> String {
         s["restarts_total"].as_u64().unwrap_or(0),
         s["engine_restarts"].as_u64().unwrap_or(0)
     ));
-    if let (Some(at), Some(why)) = (
-        s["last_restart_unix"].as_u64(),
-        s["last_restart_reason"].as_str(),
-    ) {
-        out.push_str(&format!(
-            "\n  last restart {} ago: {why}",
-            duration_text(now.saturating_sub(at))
-        ));
+    if let (Some(at), Some(why)) = (s["last_restart_unix"].as_u64(), s["last_restart_reason"].as_str()) {
+        out.push_str(&format!("\n  last restart {} ago: {why}", duration_text(now.saturating_sub(at))));
     }
     out.push('\n');
     out

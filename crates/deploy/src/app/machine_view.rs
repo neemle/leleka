@@ -3,8 +3,7 @@
 use super::{Value, render_settings};
 
 fn gib(mib: &Value) -> String {
-    mib.as_f64()
-        .map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0))
+    mib.as_f64().map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0))
 }
 
 fn num(value: &Value) -> String {
@@ -12,18 +11,13 @@ fn num(value: &Value) -> String {
 }
 
 fn pct(value: &Value) -> String {
-    value
-        .as_f64()
-        .map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0))
+    value.as_f64().map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0))
 }
 
 /// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache,
 /// context.
 pub fn render_machine(machine: &Value) -> String {
-    let mut out = format!(
-        "engine load ({}):\n",
-        machine["phase"].as_str().unwrap_or("?")
-    );
+    let mut out = format!("engine load ({}):\n", machine["phase"].as_str().unwrap_or("?"));
     if machine["gpu"].is_object() {
         out.push_str(&gpu_line(&machine["gpu"]));
     }
@@ -54,15 +48,9 @@ fn gpu_line(gpu: &Value) -> String {
         gpu["mem_util_pct"],
         gib(&gpu["vram_used_mib"]),
         gib(&gpu["vram_total_mib"]),
-        gpu["power_w"]
-            .as_f64()
-            .map_or(String::new(), |w| format!(", {w:.0} W")),
-        gpu["sm_clock_mhz"]
-            .as_u64()
-            .map_or(String::new(), |m| format!(", {m} MHz")),
-        gpu["temp_c"]
-            .as_u64()
-            .map_or(String::new(), |t| format!(", {t} C")),
+        gpu["power_w"].as_f64().map_or(String::new(), |w| format!(", {w:.0} W")),
+        gpu["sm_clock_mhz"].as_u64().map_or(String::new(), |m| format!(", {m} MHz")),
+        gpu["temp_c"].as_u64().map_or(String::new(), |t| format!(", {t} C")),
     )
 }
 
@@ -86,9 +74,7 @@ fn throughput_lines(rates: &Value) -> String {
         num(&rates["decode_tok_s_last"]),
         num(&rates["decode_tok_s_avg"]),
         num(&rates["decode_tok_s_lifetime"]),
-        rates["decode_tok_s_live"]
-            .as_f64()
-            .map_or(String::new(), |v| format!(", {v:.0} now"))
+        rates["decode_tok_s_live"].as_f64().map_or(String::new(), |v| format!(", {v:.0} now"))
     )
 }
 
@@ -107,8 +93,6 @@ fn context_line(context: &Value) -> String {
         "  context  {} of {} tokens{}\n",
         context["live_tokens"],
         context["max_tokens"],
-        context["used_pct"]
-            .as_f64()
-            .map_or(String::new(), |p| format!(" ({p:.1}%)"))
+        context["used_pct"].as_f64().map_or(String::new(), |p| format!(" ({p:.1}%)"))
     )
 }

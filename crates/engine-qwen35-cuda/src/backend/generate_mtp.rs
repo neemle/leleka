@@ -105,7 +105,7 @@ fn window_spec<C: Clock>(
     let position = lim.prompt_len.checked_add(count as usize).ok_or_else(|| exhausted("MTP context exhausted"))?;
     let _ = native_position(run.binding.input_constants(), run.context_tokens, position)?;
     let remaining = (lim.max as usize - count as usize - 1).min(run.context_tokens as usize - position);
-    Ok(MtpWindowSpec::new(4, remaining, Some(lim.eos)).map_err(|e| run.mtp_error(e))?)
+    MtpWindowSpec::new(4, remaining, Some(lim.eos)).map_err(|e| run.mtp_error(e))
 }
 
 /// The authoritative token ends the request when it is the EOS or the last one the budget allows: it is counted and

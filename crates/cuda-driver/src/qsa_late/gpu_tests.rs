@@ -30,9 +30,8 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
         let guard = context.enter().expect("enter");
         let select =
             KernelModule::load(include_bytes!("../qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
-        let index =
-            KernelModule::load(include_bytes!("../qsa_prompt_indexer.ptx"), &[c"qsa_score_scan"])
-                .expect("index module");
+        let index = KernelModule::load(include_bytes!("../qsa_prompt_indexer.ptx"), &[c"qsa_score_scan"])
+            .expect("index module");
         let late = KernelModule::load(PTX, ENTRIES).expect("late module");
         guard.finish().expect("finish");
         let mut rng = Rng(0x243f6a8885a308d3);

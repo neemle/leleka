@@ -11,15 +11,14 @@ use super::{
 
 #[test]
 fn the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile_buffers() {
-    use super::flash_hc;
     use super::super::*;
+    use super::flash_hc;
     for tokens in 1..=8usize {
         let (grid, shared) = tiled_down_geometry(flash_hc(), tokens);
         assert_eq!(grid[0], 41, "41 blocks of 8 rows cover the 320 down rows and the 4 inject rows");
         assert_eq!(grid[0] as usize * 8, 328);
-        assert_eq!(
+        assert!(
             grid[1] as usize * 2 >= tokens && (grid[1] as usize - 1) * 2 < tokens,
-            true,
             "{tokens} tokens in {} groups of two",
             grid[1]
         );
@@ -274,7 +273,7 @@ fn hc_read_validates_rows_and_geometry() {
     );
     // every T = 1..=8 and both groups of the split window plan
     for t in 1..=8usize {
-        let first = (t + 1) / 2;
+        let first = t.div_ceil(2);
         let groups = if t >= 2 { vec![(0, first), (first, t)] } else { vec![(0, t)] };
         for (gi, (b, e)) in groups.into_iter().enumerate() {
             let plan = plan_hc_read(window(&m, &g, &c), &w, HcHalf::Attention, true, rows(b, e, gi)).unwrap();

@@ -2,13 +2,13 @@
 //! the VRAM expert tier with its loan ladder, and the governor's startup inventory log.
 
 use crate::qwen_forward::contract::Stage;
-use crate::qwen_forward::original_serve_stack::PrefixConfig;
 use crate::qwen_forward::original_serve_residency::{CacheCover, PlacementRequest};
+use crate::qwen_forward::original_serve_stack::PrefixConfig;
 
 use super::{
-    Context, Error, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache,
-    PARKED_STATE_ESTIMATE, PINNED_MODEL, PrefillLayoutOptions, PrefixServe, ServeFailure, StackBlock, StackConfig,
-    StackState, at, operator_note, original_serve_residency, parked_bytes_per_token, prefill_bytes,
+    Context, Error, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache, PARKED_STATE_ESTIMATE,
+    PINNED_MODEL, PrefillLayoutOptions, PrefixServe, ServeFailure, StackBlock, StackConfig, StackState, at,
+    operator_note, original_serve_residency, parked_bytes_per_token, prefill_bytes,
 };
 
 /// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has

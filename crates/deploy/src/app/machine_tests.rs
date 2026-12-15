@@ -81,13 +81,8 @@ fn the_settings_block_lists_every_member_and_the_prefix_cache_on_one_line() {
 
 #[test]
 fn missing_blocks_are_left_out_not_invented() {
-    let text = render_machine(
-        &json!({"phase": "idle", "gpu": null, "cpu": null, "ram": null,
-        "throughput": {}, "cache": {}, "context": {"live_tokens": 0, "max_tokens": 8192}}),
-    );
-    assert!(
-        !text.contains("  gpu ") && !text.contains("  cpu ") && !text.contains("  ram "),
-        "{text}"
-    );
+    let text = render_machine(&json!({"phase": "idle", "gpu": null, "cpu": null, "ram": null,
+        "throughput": {}, "cache": {}, "context": {"live_tokens": 0, "max_tokens": 8192}}));
+    assert!(!text.contains("  gpu ") && !text.contains("  cpu ") && !text.contains("  ram "), "{text}");
     assert!(text.contains("prefill  - tok/s"));
 }

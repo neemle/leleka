@@ -23,22 +23,13 @@ impl Manifest {
     }
 
     pub fn parse(text: &str) -> Result<Manifest, String> {
-        let manifest: Manifest =
-            serde_json::from_str(text).map_err(|e| format!("invalid MANIFEST.json: {e}"))?;
+        let manifest: Manifest = serde_json::from_str(text).map_err(|e| format!("invalid MANIFEST.json: {e}"))?;
         if manifest.schema_version != 1 {
-            return Err(format!(
-                "MANIFEST.json schema_version {} is not supported",
-                manifest.schema_version
-            ));
+            return Err(format!("MANIFEST.json schema_version {} is not supported", manifest.schema_version));
         }
         for (name, digest) in &manifest.binaries {
-            if name.contains('/')
-                || digest.len() != 64
-                || !digest.bytes().all(|b| b.is_ascii_hexdigit())
-            {
-                return Err(format!(
-                    "MANIFEST.json entry {name:?} is not a name and a SHA-256"
-                ));
+            if name.contains('/') || digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!("MANIFEST.json entry {name:?} is not a name and a SHA-256"));
             }
         }
         Ok(manifest)
@@ -46,18 +37,15 @@ impl Manifest {
 
     /// Look for `MANIFEST.json` next to `bin_dir` (`PREFIX/MANIFEST.json`) or inside it.
     pub fn find(bin_dir: &Path) -> Option<Result<Manifest, String>> {
-        [
-            bin_dir.parent().map(|p| p.join("MANIFEST.json")),
-            Some(bin_dir.join("MANIFEST.json")),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|path| path.is_file())
-        .map(|path| {
-            let text = std::fs::read_to_string(&path)
-                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            Manifest::parse(&text)
-        })
+        [bin_dir.parent().map(|p| p.join("MANIFEST.json")), Some(bin_dir.join("MANIFEST.json"))]
+            .into_iter()
+            .flatten()
+            .find(|path| path.is_file())
+            .map(|path| {
+                let text =
+                    std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                Manifest::parse(&text)
+            })
     }
 }
 
@@ -77,15 +65,8 @@ mod tests {
         assert_eq!(manifest.binaries["leleka"], digest);
         assert!(Manifest::parse(r#"{"schema_version":2,"version":"","git_commit":""}"#).is_err());
         assert!(
-            Manifest::parse(
-                r#"{"schema_version":1,"version":"","git_commit":"","binaries":{"a/b":"00"}}"#
-            )
-            .is_err()
+            Manifest::parse(r#"{"schema_version":1,"version":"","git_commit":"","binaries":{"a/b":"00"}}"#).is_err()
         );
-        assert!(
-            !Manifest::parse(r#"{"schema_version":1,"version":"","git_commit":""}"#)
-                .unwrap()
-                .has_sm86()
-        );
+        assert!(!Manifest::parse(r#"{"schema_version":1,"version":"","git_commit":""}"#).unwrap().has_sm86());
     }
 }

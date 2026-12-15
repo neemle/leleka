@@ -9,6 +9,7 @@
 //!     runtime executor have an executable specification of the order they must reproduce, and
 //!   * a ring/event simulator ([`check_trace`]) proves slot reuse safety and the absence of waits on events that
 //!     have not been recorded.
+//!
 //! Golden traces come from an offline run that EXTRACTS the Original's scheduling code
 //! verbatim (sequence builder, issue/give-back lambdas, stage_one, the walks, the PLE block, the fusion line) into a
 //! host harness with logging cuda stubs; `tests::*golden*` replays every scenario and compares text lines.

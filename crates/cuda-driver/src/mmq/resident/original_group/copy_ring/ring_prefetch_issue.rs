@@ -6,8 +6,8 @@
 
 use super::ring::{RingPlan, profile_prefetch};
 use super::{
-    Error, FORMATS, GroupArena, MmqFormat, OriginalGpuStream, OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan,
-    Result, Ring, TMP, ffi, skip_expert_dma,
+    Error, GroupArena, MmqFormat, OriginalGpuStream, OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan, Result, Ring,
+    TMP, ffi, skip_expert_dma,
 };
 use crate::ring_prefetch::{MissHistory, RingPrefetchPolicy};
 

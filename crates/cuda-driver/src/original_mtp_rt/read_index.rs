@@ -45,7 +45,7 @@ pub(crate) fn expert_bank_bytes(n_expert: u64, blob: u64) -> RtResult<u64> {
 pub(crate) fn expert_scales_finite(offset: u64, chunk: &[u8], blob: u64) -> bool {
     // A blob holds 16 code bytes and 2 scale bytes per Q2_0 block, every code plane before every scale plane.
     let scales_at = blob / 18 * 16;
-    if blob == 0 || blob % 18 != 0 || offset % 2 != 0 || chunk.len() % 2 != 0 {
+    if blob == 0 || !blob.is_multiple_of(18) || !offset.is_multiple_of(2) || !chunk.len().is_multiple_of(2) {
         return false;
     }
     let end = offset + chunk.len() as u64;
@@ -59,7 +59,7 @@ pub(crate) fn expert_scales_finite(offset: u64, chunk: &[u8], blob: u64) -> bool
         let stop = (at - within + blob).min(end);
         let from = (at - offset) as usize;
         let to = (stop - offset) as usize;
-        if chunk[from..to].chunks_exact(2).any(|h| u16::from_le_bytes([h[0], h[1]]) & 0x7c00 == 0x7c00) {
+        if chunk[from..to].as_chunks::<2>().0.iter().any(|h| u16::from_le_bytes([h[0], h[1]]) & 0x7c00 == 0x7c00) {
             return false;
         }
         at = stop;

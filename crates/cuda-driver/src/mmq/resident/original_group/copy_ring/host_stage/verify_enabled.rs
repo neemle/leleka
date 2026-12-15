@@ -1,9 +1,9 @@
 //! Helper-thread side of HostStage: the shared job claim and copy loop, the finite FP16 block-scale check of copied
 //! experts, the LELEKA_STAGE_VERIFY switch and the optional Windows page-cache priority for the layers read first.
 
-use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
 #[cfg(windows)]
 use super::LOW_PRIORITY;
+use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.

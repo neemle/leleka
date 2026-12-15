@@ -199,8 +199,10 @@ impl QwenSession<'_> {
         if self.cuda_failed {
             return Err(Error::CudaExecution);
         }
-        let position =
-            Position::new(self.next_position, Dimension::new(u64::from(binding.input_constants().context_length()))?)?;
+        let position = Position::new(
+            self.next_position,
+            Dimension::new(u64::from(binding.input_constants().serving_context_cells()))?,
+        )?;
         let layers = Dimension::new(u64::from(self.layer_count))?;
         self.validate_reset_states(position, layers)?;
         Ok(ResetReplaySnapshot {

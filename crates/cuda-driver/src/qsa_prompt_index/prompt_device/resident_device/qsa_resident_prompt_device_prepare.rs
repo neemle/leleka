@@ -44,7 +44,7 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         OriginalQsaMappedAppend,
     )> {
         match self.complete_inner(ws, &mut target, attention, out) {
-            Ok(appended) => Ok((self.read.from_completed_block(), self.batch, appended)),
+            Ok(appended) => Ok((self.read.into_completed_block(), self.batch, appended)),
             Err(primary) => {
                 let kv_restore = target.kv.rollback(ws, target.prior);
                 let index_restore = match self.owner.index.as_mut() {
@@ -73,10 +73,10 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         ws.reject_alias(weight, bytes)?;
         self.reject_weight_overlap(weight, bytes)?;
         let mut mark = crate::command_profile::enabled().then(std::time::Instant::now);
-        let appended = kv.append_resident_arena(ws, stage, prior, &self)?;
+        let appended = kv.append_resident_arena(ws, stage, prior, self)?;
         lap(&mut mark, 11, "kv append");
         let attended = OriginalQsaAttendedKv { stage, kv, snapshot: appended.final_prefix() };
-        attention.attend_resident_arena(ws, attended, &self)?;
+        attention.attend_resident_arena(ws, attended, self)?;
         lap(&mut mark, 12, "attend");
         let half = self.run_gate(ws)?;
         lap(&mut mark, 13, "gate");
@@ -139,10 +139,9 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     fn launch_gate(&mut self, ws: &mut NativeBatchWorkspace<'ctx>, mut args: KernelArguments) -> Result<()> {
         let context = self.owner.context;
         let blas = ws.blas()?;
-        let guard = context.enter().map_err(|e| {
+        let guard = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
-            e
         })?;
         let blocks = (self.rows() * self.owner.widths().attended).div_ceil(256) as u32;
         let op = self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(

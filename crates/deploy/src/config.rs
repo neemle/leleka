@@ -48,9 +48,7 @@ fn default_backoff_max_s() -> u64 {
 impl RestartPolicy {
     /// Seconds to wait before restart number `attempt` (1-based) in a row.
     pub fn backoff(&self, attempt: u32) -> std::time::Duration {
-        let doubled = self
-            .backoff_initial_s
-            .saturating_mul(1u64 << attempt.saturating_sub(1).min(20));
+        let doubled = self.backoff_initial_s.saturating_mul(1u64 << attempt.saturating_sub(1).min(20));
         std::time::Duration::from_secs(doubled.min(self.backoff_max_s.max(self.backoff_initial_s)))
     }
 }
@@ -72,12 +70,7 @@ pub struct HealthPolicy {
 
 impl Default for HealthPolicy {
     fn default() -> Self {
-        HealthPolicy {
-            enabled: true,
-            interval_s: 10,
-            fail_s: 120,
-            max_request_s: 3900,
-        }
+        HealthPolicy { enabled: true, interval_s: 10, fail_s: 120, max_request_s: 3900 }
     }
 }
 
@@ -94,10 +87,7 @@ pub struct RequestLimits {
 
 impl Default for RequestLimits {
     fn default() -> Self {
-        RequestLimits {
-            stall_timeout_s: 600,
-            generation_timeout_s: 3600,
-        }
+        RequestLimits { stall_timeout_s: 600, generation_timeout_s: 3600 }
     }
 }
 
@@ -111,10 +101,7 @@ pub struct LogLimits {
 
 impl Default for LogLimits {
     fn default() -> Self {
-        LogLimits {
-            limit_mib: 16,
-            keep: 3,
-        }
+        LogLimits { limit_mib: 16, keep: 3 }
     }
 }
 
@@ -241,28 +228,21 @@ impl RunConfig {
             ("engine", &self.ports.engine, true),
             ("daemon", &self.ports.daemon, true),
         ] {
-            let parsed: std::net::SocketAddr = address
-                .parse()
-                .map_err(|_| format!("ports.{name} must be a literal ip:port"))?;
+            let parsed: std::net::SocketAddr =
+                address.parse().map_err(|_| format!("ports.{name} must be a literal ip:port"))?;
             // Only the API may leave the loopback interface (containers); the engine and the gateway never.
             if must_be_loopback && !parsed.ip().is_loopback() {
-                return Err(format!(
-                    "ports.{name} must be a loopback address (use an SSH tunnel for remote access)"
-                ));
+                return Err(format!("ports.{name} must be a loopback address (use an SSH tunnel for remote access)"));
             }
         }
         Ok(())
     }
 
     pub fn read(path: &std::path::Path) -> Result<RunConfig, String> {
-        let bytes = std::fs::read(path).map_err(|error| {
-            format!(
-                "cannot read {}: {error}; run `leleka up` first",
-                path.display()
-            )
-        })?;
-        let config: RunConfig = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("invalid {}: {error}", path.display()))?;
+        let bytes = std::fs::read(path)
+            .map_err(|error| format!("cannot read {}: {error}; run `leleka up` first", path.display()))?;
+        let config: RunConfig =
+            serde_json::from_slice(&bytes).map_err(|error| format!("invalid {}: {error}", path.display()))?;
         config.validate()?;
         Ok(config)
     }

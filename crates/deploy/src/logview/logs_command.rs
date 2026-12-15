@@ -7,10 +7,7 @@ use super::{
 };
 
 pub fn filter_from(args: &LogsArgs, now: u64) -> Result<Filter, String> {
-    let mut filter = Filter {
-        tail: args.tail.unwrap_or(50),
-        ..Filter::default()
-    };
+    let mut filter = Filter { tail: args.tail.unwrap_or(50), ..Filter::default() };
     if let Some(since) = &args.since {
         filter.since_ms = Some(parse_since(since, now)?);
         if args.tail.is_none() {
@@ -18,8 +15,8 @@ pub fn filter_from(args: &LogsArgs, now: u64) -> Result<Filter, String> {
         }
     }
     if let Some(level) = &args.level {
-        filter.min_level = Level::parse(level)
-            .ok_or_else(|| format!("--level {level:?}: use debug, info, warn or error"))?;
+        filter.min_level =
+            Level::parse(level).ok_or_else(|| format!("--level {level:?}: use debug, info, warn or error"))?;
     }
     if let Some(request) = &args.request {
         if request.len() < 6 {
@@ -42,11 +39,7 @@ pub(super) fn print_entries(entries: &[Entry], raw: bool) {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
     for entry in entries {
-        let line = if raw {
-            entry.raw.clone()
-        } else {
-            render_entry(entry)
-        };
+        let line = if raw { entry.raw.clone() } else { render_entry(entry) };
         if writeln!(out, "{}", redact::scrub(&line)).is_err() {
             return; // a closed pipe (`| head`) is not an error
         }
@@ -68,32 +61,20 @@ pub fn run_logs(opts: &UpOptions, args: &LogsArgs) -> i32 {
         eprintln!("leleka: no matching log lines in {}", dir.display());
     }
     if args.follow {
-        return follow(
-            &dir,
-            &filter,
-            opts.json,
-            entries.iter().filter_map(|e| e.ts_ms).max().unwrap_or(now),
-        );
+        return follow(&dir, &filter, opts.json, entries.iter().filter_map(|e| e.ts_ms).max().unwrap_or(now));
     }
     0
 }
 
 /// The log directory (it must exist) and the filter of the flags, or the exit code of the refusal.
-fn log_directory_and_filter(
-    opts: &UpOptions,
-    args: &LogsArgs,
-    now: u64,
-) -> Result<(PathBuf, Filter), i32> {
+fn log_directory_and_filter(opts: &UpOptions, args: &LogsArgs, now: u64) -> Result<(PathBuf, Filter), i32> {
     let dir = opts.dirs.paths().logs();
     let filter = filter_from(args, now).map_err(|message| {
         eprintln!("leleka: {message}");
         2
     })?;
     if !dir.is_dir() {
-        eprintln!(
-            "leleka: no log directory {} (the service has not run with this --state-dir)",
-            dir.display()
-        );
+        eprintln!("leleka: no log directory {} (the service has not run with this --state-dir)", dir.display());
         return Err(1);
     }
     Ok((dir, filter))
@@ -127,10 +108,7 @@ fn show_request(entries: &[Entry], json: bool) -> i32 {
 fn print_joined_records(records: &[Value]) {
     for record in records {
         println!("-- the request as one record (API figures, engine figures prefixed eng_):");
-        println!(
-            "{}",
-            serde_json::to_string_pretty(record).unwrap_or_default()
-        );
+        println!("{}", serde_json::to_string_pretty(record).unwrap_or_default());
     }
 }
 
@@ -139,10 +117,7 @@ pub(super) fn follow(dir: &Path, filter: &Filter, raw: bool, mut after_ms: u64) 
     let mut offsets: std::collections::HashMap<PathBuf, u64> = std::collections::HashMap::new();
     for source in sources_in(dir) {
         if let Some(path) = generations(dir, &source).pop() {
-            offsets.insert(
-                path.clone(),
-                std::fs::metadata(&path).map_or(0, |m| m.len()),
-            );
+            offsets.insert(path.clone(), std::fs::metadata(&path).map_or(0, |m| m.len()));
         }
     }
     loop {
@@ -192,10 +167,7 @@ fn read_appended(path: &Path, offset: &mut u64, len: u64) -> Option<String> {
     let mut file = std::fs::File::open(path).ok()?;
     file.seek(SeekFrom::Start(*offset)).ok()?;
     let mut text = String::new();
-    (&mut file)
-        .take(len - *offset)
-        .read_to_string(&mut text)
-        .ok()?;
+    (&mut file).take(len - *offset).read_to_string(&mut text).ok()?;
     let whole = text.rfind('\n').map_or(0, |i| i + 1);
     *offset += whole as u64;
     text.truncate(whole);
@@ -206,10 +178,7 @@ fn matching_entries(text: &str, source: &str, filter: &Filter, after_ms: u64) ->
     let mut found = Vec::new();
     for line in text.lines().filter(|l| !l.is_empty()) {
         let entry = parse_line(line, source);
-        if filter.matches(&Entry {
-            ts_ms: entry.ts_ms.or(Some(after_ms)),
-            ..entry.clone()
-        }) {
+        if filter.matches(&Entry { ts_ms: entry.ts_ms.or(Some(after_ms)), ..entry.clone() }) {
             found.push(entry);
         }
     }
@@ -218,11 +187,7 @@ fn matching_entries(text: &str, source: &str, filter: &Filter, after_ms: u64) ->
 
 impl Default for ReportArgs {
     fn default() -> Self {
-        ReportArgs {
-            out: None,
-            last: 50,
-            yes: false,
-        }
+        ReportArgs { out: None, last: 50, yes: false }
     }
 }
 
@@ -257,19 +222,10 @@ pub fn sanitize(value: &mut Value, home: Option<&str>) {
 /// One warning of the logs as it goes into the report: the fields and a clipped text.
 fn warning_record(e: &Entry) -> Value {
     let mut v = json!({"ts": e.ts_ms.map(format_utc_ms), "lvl": e.level.as_str(), "comp": e.comp, "ev": e.ev});
-    let text = e
-        .fields
-        .get("msg")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            // a structured event: its scalar fields, no free text beyond the engine's own reason strings
-            e.fields
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        });
+    let text = e.fields.get("msg").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| {
+        // a structured event: its scalar fields, no free text beyond the engine's own reason strings
+        e.fields.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
+    });
     v["text"] = Value::String(redact::clip(&text, 300).to_owned());
     v
 }

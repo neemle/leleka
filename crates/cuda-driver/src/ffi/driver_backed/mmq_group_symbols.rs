@@ -13,9 +13,7 @@ pub(super) fn lowbit_symbol(kind: u32, width: u32, fixup: bool) -> Option<CStrin
     let name = if fixup {
         format!("_Z24mul_mat_q_stream_k_fixupIL9ggml_type{kind}ELi{width}ELb0EEvPKiS2_PfS3_5uint3iiiS4_iS4_iS4_")
     } else {
-        format!(
-            "_Z9mul_mat_qIL9ggml_type{kind}ELi{width}ELb0EEvPKcPKiS4_S4_PfS5_PKf5uint3iiiiiS8_S8_iiiS8_S8_iiiS8_"
-        )
+        format!("_Z9mul_mat_qIL9ggml_type{kind}ELi{width}ELb0EEvPKcPKiS4_S4_PfS5_PKf5uint3iiiiiS8_S8_iiiS8_S8_iiiS8_")
     };
     CString::new(name).ok()
 }

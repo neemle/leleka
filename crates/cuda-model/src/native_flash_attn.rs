@@ -261,7 +261,7 @@ mod tests {
         let k0 = vec![0.5f32; HEAD_DIM];
         let v0: Vec<f32> = (0..HEAD_DIM).map(|d| d as f32).collect();
         // one cell: output == v
-        assert_eq!(reference_head(&q, &[k0.clone()], &[v0.clone()], None), v0);
+        assert_eq!(reference_head(&q, std::slice::from_ref(&k0), std::slice::from_ref(&v0), None), v0);
         // an additive -inf-like mask removes a cell
         let v1 = vec![7.0f32; HEAD_DIM];
         let masked = reference_head(&q, &[k0.clone(), k0.clone()], &[v0.clone(), v1.clone()], Some(&[0.0, -1e9]));
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn cuda_source_is_the_pinned_kernel() {
         let src = driver_source!("src/native_flash_attn.cu");
-        assert!(src.contains(&format!("leleka_native_flash_attn_short")));
+        assert!(src.contains("leleka_native_flash_attn_short"));
         assert!(src.contains("__launch_bounds__(128, 1)"));
         assert!(src.contains("kNativeFlashAttnUnsupportedStep"));
         assert!(NVCC_FLAGS.contains(&"--use_fast_math"));

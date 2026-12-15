@@ -57,7 +57,7 @@ struct Case {
 }
 impl Case {
     fn new(width: u32, zero: bool, changed: bool) -> Self {
-        let signed_zero = |i: usize| if i % 2 == 0 { -0. } else { 0. };
+        let signed_zero = |i: usize| if i.is_multiple_of(2) { -0. } else { 0. };
         let query = (0..Q)
             .map(|i| if zero { signed_zero(i) } else { ((i + usize::from(changed)) % 17) as f32 / 64. - 8. / 64. })
             .collect();

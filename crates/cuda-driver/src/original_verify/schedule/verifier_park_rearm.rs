@@ -7,12 +7,12 @@
 //! history with the next request's priors. Any error leaves the verifier failed, so the caller retires the set and
 //! records a new one; a partial re-arm is safe for that reason.
 
+#[cfg(test)]
+use super::{Context, OriginalGraphResources, OriginalVerifyGdnJournal, profile_stamp_words};
 use super::{
     Error, OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyProfile,
     OriginalVerifyRearm, Result, diag,
 };
-#[cfg(test)]
-use super::{Context, OriginalGraphResources, OriginalVerifyGdnJournal, profile_stamp_words};
 
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     /// End of a request: wait a pending commit, drain both streams and retire every graph's launch. The recorded

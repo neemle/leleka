@@ -30,7 +30,7 @@ jobs:
       - name: Tests
         run: cargo test --locked --manifest-path desktop-core/Cargo.toml
       - name: Lints
-        # --no-deps: the path dependencies (leleka-model-format, leleka-cuda-driver, leleka-runtime) carry reported Clippy debt of their own
+        # --no-deps: the path dependencies (leleka-model-format, leleka-cuda-driver, leleka-runtime) are linted by the Product and Rust port workflows
         run: cargo clippy --locked --manifest-path desktop-core/Cargo.toml --all-targets --no-deps -- -D warnings
       - name: Hardware smoke (no inference)
         # desktop-core ships six binaries and no default-run: name the one this smoke test runs

@@ -4,9 +4,8 @@
 //! publication is refused before MTP capture.
 
 use super::{
-    Context, Error, ModelBinding, NativeHeadSelection, OriginalCommittedMtpReceipt, OriginalDraftSession,
-    OriginalMtpDraftReceipt, OriginalVerifiedMtpReceipt, OriginalVerifyWindow, QwenSession, Result, TargetStepOrigin,
-    TargetStepProduct, VerifiedWindow, driver_error,
+    Context, Error, ModelBinding, NativeHeadSelection, OriginalCommittedMtpReceipt, OriginalMtpDraftReceipt,
+    OriginalVerifyWindow, QwenSession, Result, TargetStepOrigin, VerifiedWindow, driver_error,
 };
 
 impl<'ctx> OriginalMtpDraftReceipt<'ctx> {
@@ -16,92 +15,11 @@ impl<'ctx> OriginalMtpDraftReceipt<'ctx> {
     pub(in crate::qwen_forward) fn probabilities(&self) -> &[f32] {
         self.completed.probabilities()
     }
-    pub(in crate::qwen_forward) fn count(&self) -> usize {
-        self.completed.count()
-    }
     pub(in crate::qwen_forward) fn first_position(&self) -> usize {
         self.completed.first_position()
     }
     pub(in crate::qwen_forward) fn accepted_row(&self) -> usize {
         self.completed.accepted_row()
-    }
-    /// The next verifier may read these predictions only while the real target
-    /// prefix still equals the commit that produced this draft. The MTP ring
-    /// intentionally contains provisional catch-up cells past target position.
-    pub(in crate::qwen_forward) fn validate_current(
-        &self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        draft: &mut OriginalDraftSession<'ctx>,
-    ) -> Result<()> {
-        if !self.binding.matches(&binding.identity()) || !std::ptr::eq(self.context, session.mtp_context()?) {
-            return Err(Error::IdentityMismatch);
-        }
-        draft.with_mtp_current_ring(binding, session, &self.origin, |ring, _| {
-            self.completed.validate_current(ring).map_err(driver_error)
-        })
-    }
-}
-
-impl<'ctx> OriginalVerifiedMtpReceipt<'ctx> {
-    pub(in crate::qwen_forward) fn new(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
-        verified: VerifiedWindow<'ctx>,
-    ) -> Result<Self> {
-        let VerifiedWindow { window, selection, accepted_row } = verified;
-        let before = session.target_origin()?;
-        window.validate_context(context).map_err(driver_error)?;
-        window.validate_selection(&selection).map_err(driver_error)?;
-        let first = window.first_position();
-        if !std::ptr::eq(context, session.mtp_context()?)
-            || first != usize::try_from(before.next_position()).map_err(|_| Error::Overflow)?
-            || accepted_row >= window.rows()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(Self { binding: binding.identity(), context, window, selection, before, first, accepted_row })
-    }
-    fn commit_origin_foreign(
-        &self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        (committed, source_origin): (&TargetStepOrigin, &TargetStepOrigin),
-    ) -> Result<bool> {
-        Ok(!self.binding.matches(&binding.identity())
-            || !std::ptr::eq(self.context, session.mtp_context()?)
-            || !self.before.same_session(committed)
-            || !source_origin.same_prefix(committed))
-    }
-    /// Must be called after the genuine verifier has committed exactly the
-    /// source accept count through `QwenChunkTxn::publish_verified_joint`.
-    /// The resulting `TargetStepProduct` rejects skipped, extra, manually
-    /// advanced, or cross-branch target publication before MTP capture.
-    pub(in crate::qwen_forward) fn after_target_commit(
-        self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        committed_source: &TargetStepProduct,
-    ) -> Result<OriginalCommittedMtpReceipt<'ctx>> {
-        let committed = session.target_origin()?;
-        let (_, source_position, _, source_origin) = committed_source.mtp_source(binding, session)?;
-        self.before.validate_projection_branch(session)?;
-        let expected = window_end_row(self.first, self.accepted_row)?;
-        if self.commit_origin_foreign(binding, session, (&committed, &source_origin))?
-            || committed_position_foreign(source_position.get(), &committed, expected)?
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(OriginalCommittedMtpReceipt {
-            binding: self.binding,
-            context: self.context,
-            window: self.window,
-            selection: self.selection,
-            before: self.before,
-            committed,
-            accepted_row: self.accepted_row,
-        })
     }
 }
 
@@ -186,8 +104,4 @@ fn published_bounds(window: &OriginalVerifyWindow<'_>, accepted_row: usize) -> R
     let first = u64::try_from(window.first_position()).map_err(|_| Error::Overflow)?;
     let expected = first.checked_add(accepted_row as u64).and_then(|n| n.checked_add(1)).ok_or(Error::Overflow)?;
     Ok((first, expected))
-}
-fn committed_position_foreign(source_position: u64, committed: &TargetStepOrigin, expected: usize) -> Result<bool> {
-    Ok(source_position.checked_add(1).ok_or(Error::Overflow)? != committed.next_position()
-        || usize::try_from(committed.next_position()).map_err(|_| Error::Overflow)? != expected)
 }

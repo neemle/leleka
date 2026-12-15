@@ -65,11 +65,7 @@ impl Scene {
 
     /// The plan of an `up` with these extra flags.
     async fn plan(&self, extra: &[&str]) -> (Context, Vec<Step>) {
-        let sources = UpSources {
-            bin_src: &self.bin_src,
-            cublas: &self.cublas,
-            mtp: &self.mtp,
-        };
+        let sources = UpSources { bin_src: &self.bin_src, cublas: &self.cublas, mtp: &self.mtp };
         let opts = up_options_with(&self.fixture, sources, &self.profile_file, extra);
         let ctx = healthy_context(&opts);
         let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
@@ -81,10 +77,7 @@ impl Scene {
         let (_, steps) = self.plan(&["--no-fetch"]).await;
         let step = steps.iter().find(|s| s.id == "expert-profile").unwrap();
         assert_eq!(step.state.tag(), "BLOCKED", "{step:?}");
-        assert!(
-            step.state.why().contains("--expert-profile-file")
-                && step.state.why().contains("--no-expert-tier")
-        );
+        assert!(step.state.why().contains("--expert-profile-file") && step.state.why().contains("--no-expert-tier"));
     }
 
     /// With the local copy: installed, verified, configured, reported ON.
@@ -95,16 +88,9 @@ impl Scene {
         assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
         assert_eq!(file_state(&self.table_path, &self.digest), FileState::Valid);
         let config = RunConfig::read(&self.fixture.dirs.paths().run_config()).unwrap();
-        assert_eq!(
-            config.engine_env.get(PROFILE_ENV),
-            Some(&self.table_path.display().to_string())
-        );
+        assert_eq!(config.engine_env.get(PROFILE_ENV), Some(&self.table_path.display().to_string()));
         let report = tier_report(&config, &self.fixture.dirs.assets);
-        assert!(
-            report.on && report.line().starts_with("expert tier ON"),
-            "{}",
-            report.line()
-        );
+        assert!(report.on && report.line().starts_with("expert tier ON"), "{}", report.line());
     }
 
     /// Second run: done, nothing rewritten.
@@ -121,22 +107,13 @@ impl Scene {
         let config = RunConfig::read(&self.fixture.dirs.paths().run_config()).unwrap();
         fs::write(&self.table_path, b"corrupted").unwrap();
         let report = tier_report(&config, assets);
-        assert!(
-            !report.on && report.line().starts_with("WARNING expert tier OFF"),
-            "{}",
-            report.line()
-        );
+        assert!(!report.on && report.line().starts_with("WARNING expert tier OFF"), "{}", report.line());
         let (env, _) = start_environment(&config, assets);
         assert!(!env.contains_key(PROFILE_ENV));
         // `up` without an override refuses to guess: the wrong file blocks the plan (it is never silently ignored).
         let (ctx, steps) = self.plan(&[]).await;
         assert_eq!(expert_step_tag(&steps), "BLOCKED");
-        assert!(
-            run_up(&ctx, &steps)
-                .await
-                .unwrap_err()
-                .contains("expert-profile")
-        );
+        assert!(run_up(&ctx, &steps).await.unwrap_err().contains("expert-profile"));
     }
 
     /// The explicit opt-out is recorded and reported as such.
@@ -147,22 +124,13 @@ impl Scene {
         let config = RunConfig::read(&self.fixture.dirs.paths().run_config()).unwrap();
         assert!(!config.expert_tier && !config.engine_env.contains_key(PROFILE_ENV));
         let report = tier_report(&config, &self.fixture.dirs.assets);
-        assert!(
-            !report.on && report.opted_out && report.line().contains("explicit opt-out"),
-            "{}",
-            report.line()
-        );
+        assert!(!report.on && report.opted_out && report.line().contains("explicit opt-out"), "{}", report.line());
     }
 }
 
 /// The state tag of the `expert-profile` step.
 fn expert_step_tag(steps: &[Step]) -> &str {
-    steps
-        .iter()
-        .find(|s| s.id == "expert-profile")
-        .unwrap()
-        .state
-        .tag()
+    steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag()
 }
 
 #[tokio::test]
@@ -175,11 +143,7 @@ async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
     mtp_source(&mtp);
     // The real 3080 profile pins the upstream table; no --no-expert-tier, no --expert-profile-file, no network tool on
     // PATH.
-    let sources = UpSources {
-        bin_src: &bin_src,
-        cublas: &cublas,
-        mtp: &mtp,
-    };
+    let sources = UpSources { bin_src: &bin_src, cublas: &cublas, mtp: &mtp };
     let opts = up_options_with(&fixture, sources, "rtx3080-16g", &["--no-fetch"]);
     let mut ctx = healthy_context(&opts);
     ctx.facts.tools.insert("curl".into(), false);
@@ -194,38 +158,21 @@ async fn assert_the_plan_installs_the_embedded_table(ctx: &Context) {
     let steps = plan_steps(ctx, &gather_fs(ctx).await);
     let step = steps.iter().find(|s| s.id == "expert-profile").unwrap();
     assert_eq!(step.state.tag(), "todo", "{step:?}");
-    assert!(
-        step.state.why().contains("embedded in this binary"),
-        "{step:?}"
-    );
+    assert!(step.state.why().contains("embedded in this binary"), "{step:?}");
 }
 
 fn check_the_table_is_installed(fixture: &Fixture, ctx: &Context) {
-    use leleka_deploy::expert_profile::{
-        FileState, PINNED_BYTES, PINNED_SHA256, file_state, tier_report,
-    };
+    use leleka_deploy::expert_profile::{FileState, PINNED_BYTES, PINNED_SHA256, file_state, tier_report};
     let table = fixture.dirs.assets.join("data/expert-profile.bin");
     assert_eq!(file_state(&table, PINNED_SHA256), FileState::Valid);
     assert_eq!(fs::metadata(&table).unwrap().len(), PINNED_BYTES);
     let config = ctx.config.as_ref().unwrap();
     let report = tier_report(config, &fixture.dirs.assets);
-    assert!(
-        report.on && report.line().contains("8f59b4aa...388975baf"),
-        "{}",
-        report.line()
-    );
+    assert!(report.on && report.line().contains("8f59b4aa...388975baf"), "{}", report.line());
 }
 
 fn check_the_replan_has_nothing_left(opts: &leleka_deploy::cli::UpOptions) {
     // Re-planned: nothing left to do.
     let steps = plan_steps(&healthy_context(opts), &FsState::default());
-    assert_eq!(
-        steps
-            .iter()
-            .find(|s| s.id == "expert-profile")
-            .unwrap()
-            .state
-            .tag(),
-        "done"
-    );
+    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "done");
 }

@@ -3,9 +3,9 @@
 //! Nothing here changes the mirror's identity; only `publish` does.
 
 use super::{
-    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPrior, GdnStateMirror, MirrorNext, MirrorReadout, Rc,
-    RecurrenceOperands, Result, StepBuffers, TokenLayer, allocate, download, driver_error, preflight_budget,
-    upload_checked, validate_values, GdnShape, shape_of,
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPrior, GdnShape, GdnStateMirror, MirrorNext, MirrorReadout,
+    Rc, RecurrenceOperands, Result, StepBuffers, TokenLayer, allocate, download, driver_error, preflight_budget,
+    shape_of, upload_checked, validate_values,
 };
 
 impl<'ctx> GdnStateMirror<'ctx> {

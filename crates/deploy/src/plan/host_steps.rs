@@ -6,14 +6,10 @@ use super::{
 
 pub(super) fn preflight_step(ctx: &Context) -> Step {
     let state = match &ctx.report {
-        Some(report) if report.failed() => StepState::Blocked(format!(
-            "{} check(s) failed",
-            report.count(crate::preflight::Level::Fail)
-        )),
-        Some(report) => StepState::Todo(format!(
-            "{} warning(s)",
-            report.count(crate::preflight::Level::Warn)
-        )),
+        Some(report) if report.failed() => {
+            StepState::Blocked(format!("{} check(s) failed", report.count(crate::preflight::Level::Fail)))
+        }
+        Some(report) => StepState::Todo(format!("{} warning(s)", report.count(crate::preflight::Level::Warn))),
         None => StepState::Blocked(ctx.profile.as_ref().err().cloned().unwrap_or_default()),
     };
     let probes = if ctx.facts.os == "windows" {
@@ -35,12 +31,7 @@ pub(super) fn layout_step(ctx: &Context, fs: &FsState) -> Step {
         "layout",
         "create directories",
         state,
-        vec![format!(
-            "mkdir -p {} {} {}",
-            dirs.prefix.display(),
-            dirs.state.display(),
-            dirs.assets.display()
-        )],
+        vec![format!("mkdir -p {} {} {}", dirs.prefix.display(), dirs.state.display(), dirs.assets.display())],
     )
 }
 
@@ -65,11 +56,7 @@ pub(super) fn binaries_step(ctx: &Context, fs: &FsState) -> Step {
         "binaries",
         "install the six runtime binaries",
         state,
-        vec![format!(
-            "install {{{}}} -> {}",
-            BINARIES.join(","),
-            bin_dir.display()
-        )],
+        vec![format!("install {{{}}} -> {}", BINARIES.join(","), bin_dir.display())],
     )
 }
 
@@ -80,18 +67,10 @@ pub(super) fn cublas_step(ctx: &Context, fs: &FsState) -> Step {
     } else {
         vec![
             format!("curl -fL -C - {CUBLAS_URL}  (sha256 {CUBLAS_SHA256})"),
-            format!(
-                "tar -xJf libcublas-{CUBLAS_VERSION}.tar.xz -> {}",
-                ctx.paths.cublas_dir().display()
-            ),
+            format!("tar -xJf libcublas-{CUBLAS_VERSION}.tar.xz -> {}", ctx.paths.cublas_dir().display()),
         ]
     };
-    step(
-        "cublas",
-        "CUDA 12 cuBLAS for the PLE batch GEMM",
-        cublas_state(ctx, fs, windows),
-        commands,
-    )
+    step("cublas", "CUDA 12 cuBLAS for the PLE batch GEMM", cublas_state(ctx, fs, windows), commands)
 }
 
 fn cublas_state(ctx: &Context, fs: &FsState, windows: bool) -> StepState {
@@ -112,14 +91,9 @@ fn cublas_state(ctx: &Context, fs: &FsState, windows: bool) -> StepState {
                 .into(),
         )
     } else if opts.cublas_dir.is_some() {
-        StepState::Blocked(
-            "--cublas-dir does not contain libcublas.so.12 and libcublasLt.so.12".into(),
-        )
+        StepState::Blocked("--cublas-dir does not contain libcublas.so.12 and libcublasLt.so.12".into())
     } else if opts.install_cublas {
-        StepState::Todo(format!(
-            "download the pinned {CUBLAS_VERSION} redistributable ({} MiB)",
-            CUBLAS_BYTES >> 20
-        ))
+        StepState::Todo(format!("download the pinned {CUBLAS_VERSION} redistributable ({} MiB)", CUBLAS_BYTES >> 20))
     } else {
         StepState::Blocked("missing and --no-install-cublas was given".into())
     }
@@ -135,11 +109,7 @@ pub(super) fn secrets_step(ctx: &Context, fs: &FsState) -> Step {
         "secrets",
         "service tokens and API key",
         state,
-        vec![format!(
-            "{} api-key init --file {}",
-            strata_next(ctx),
-            ctx.paths.api_key().display()
-        )],
+        vec![format!("{} api-key init --file {}", strata_next(ctx), ctx.paths.api_key().display())],
     )
 }
 

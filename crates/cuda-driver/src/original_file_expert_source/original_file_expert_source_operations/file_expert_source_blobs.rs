@@ -2,8 +2,8 @@
 //! exchange, stage or the file itself (blob, copy_blob, warm, prefetch), with read counters.
 
 use super::{
-    EXPERTS, Error, Instant, LAYERS, N, NONE, OriginalFileExpertSource, OriginalFileSourceBlob, Result, Stage, abi,
-    size_of, vec_filled,
+    EXPERTS, Error, Instant, N, NONE, OriginalFileExpertSource, OriginalFileSourceBlob, Result, Stage, abi, size_of,
+    vec_filled,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {

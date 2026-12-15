@@ -123,11 +123,11 @@ pub(in super::super) fn check_canonical_lengths(
 fn encode_layer(bytes: &mut [u8], state: &[f32], history: &[f32]) -> bool {
     let (head, tail) = bytes.split_at_mut(state.len() * 4);
     let mut finite = true;
-    for (x, b) in state.iter().zip(head.chunks_exact_mut(4)) {
+    for (x, b) in state.iter().zip(head.as_chunks_mut::<4>().0.iter_mut()) {
         finite &= x.is_finite();
         b.copy_from_slice(&x.to_le_bytes())
     }
-    for (x, b) in history.iter().zip(tail.chunks_exact_mut(4)) {
+    for (x, b) in history.iter().zip(tail.as_chunks_mut::<4>().0.iter_mut()) {
         finite &= x.is_finite();
         b.copy_from_slice(&x.to_le_bytes())
     }

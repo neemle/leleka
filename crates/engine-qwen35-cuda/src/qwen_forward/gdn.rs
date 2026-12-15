@@ -23,6 +23,9 @@ mod chain;
 pub(in crate::qwen_forward) use chain::QkScratch;
 // Original default fused T1 step (STRA-169): runtime entry of the closed `GdnFusedT1` driver program.
 pub(in crate::qwen_forward) mod chunk_device;
+/// The candidate recurrent state and convolution history, in the order the driver fetches them.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) type StateHistory = (Box<[f32]>, Box<[f32]>);
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod chunk_fused;
 pub(in crate::qwen_forward) mod chunk_producer;

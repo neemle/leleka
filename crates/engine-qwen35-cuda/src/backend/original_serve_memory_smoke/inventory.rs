@@ -52,7 +52,7 @@ impl Mem<'_, '_> {
         }
         self.guard("filling the prefix cache");
         let line = self.stack.prefix_metrics().unwrap_or_default();
-        if i % 4 == 0 {
+        if i.is_multiple_of(4) {
             eprintln!("MEM-FILL i={i} {line}");
         }
         let used = metric(&line, "used_mib=").unwrap_or(0);

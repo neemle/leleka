@@ -9,19 +9,19 @@
 //! Inputs are the other serve smokes' (`LELEKA_STRA169_*`, `LELEKA_ORIGINAL_SERVE_*` incl. the expert tier) plus:
 //! * `LELEKA_PFX_SMOKE=yes`            opt-in;
 //! * `LELEKA_PFX_MODE`                 `legacy` (the conversation cache of the Original: 6 checkpoints, one live
-//!                                     buffer) or `prefix` (the prefix cache; default). `off` = no cache at all;
+//!   buffer) or `prefix` (the prefix cache; default). `off` = no cache at all;
 //! * `LELEKA_PFX_SCENARIO`             `grid` (default: `SESSIONS` x `TURNS`, fixed sizes) or `agent` (a synthetic
-//!                                     Codex-like trace: random interleaving, heavy-tailed tool outputs, growth from
-//!                                     `START` to `END` tokens);
+//!   Codex-like trace: random interleaving, heavy-tailed tool outputs, growth from
+//!   `START` to `END` tokens);
 //! * `LELEKA_PFX_SHARED` (8000)        tokens of the common prefix; `_SESSIONS` (3); `_TURNS` (3) requests per session;
 //!   `_START` (2000) private tokens of the first request; `_GROW` (2500) tokens added per turn (`grid`);
 //!   `_END` (40000) total tokens of a session's last request (`agent`); `_MAX_NEW` (16);
 //! * `LELEKA_PFX_VERIFY`               `none` | `last` (the last request of every session) | `every` (every request
-//!                                     that was served from the cache): the same prompt is read again with the cache
-//!                                     bypassed (a full read on the same chunk grid) and the greedy ids must be
-//!                                     identical;
+//!   that was served from the cache): the same prompt is read again with the cache
+//!   bypassed (a full read on the same chunk grid) and the greedy ids must be
+//!   identical;
 //! * `LELEKA_PFX_CANCEL=yes`           after the workload: a request cancelled during the prefill, one cancelled after
-//!                                     the first round, then the same prompt served and verified;
+//!   the first round, then the same prompt served and verified;
 //! * `LELEKA_PFX_MIB` (`auto` | N | 0) budget of the prefix cache; `LELEKA_PFX_BLOCK` block/grid tokens (0 = auto);
 //! * `LELEKA_PFX_CAPACITY` (2048) prompt chunk; `LELEKA_ORIGINAL_SERVE_MAX_CONTEXT` (262144),
 //!   `LELEKA_ORIGINAL_SERVE_KV_RESIDENT` (20480).

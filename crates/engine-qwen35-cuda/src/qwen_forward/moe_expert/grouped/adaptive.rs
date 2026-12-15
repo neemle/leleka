@@ -36,13 +36,16 @@ fn wave_job_allowance(residents: usize, misses: usize) -> Result<usize> {
     (48usize * 1024 * 1024).checked_sub(wave_metadata).ok_or(Error::InputAllocation)
 }
 
+/// The resident groups and the miss groups of one chunk.
+type SplitGroups<'g> = (Vec<&'g [Pair]>, Vec<&'g [Pair]>);
+
 /// Resident groups run on the GPU; misses are cut into row-ordered batches of at most eight pairs.
 fn split_resident_misses<'g>(
     binding: &ModelBinding,
     rows: &[ChunkFfnRow],
     groups: &'g [Vec<Pair>],
     cache: &mut MoeWeightCache<'_>,
-) -> Result<(Vec<&'g [Pair]>, Vec<&'g [Pair]>)> {
+) -> Result<SplitGroups<'g>> {
     let mut residents = Vec::new();
     let mut misses = Vec::new();
     residents.try_reserve_exact(groups.len()).map_err(|_| Error::InputAllocation)?;

@@ -18,11 +18,7 @@ pub const SINGLE_COPY_SLACK_BYTES: u64 = 1 << 30;
 /// Does the sealed memfd hold only what the profile says it should? `allocated_bytes` is `st_blocks * 512` of the
 /// descriptor. A full-copy profile accepts any allocation; a `ple_only` profile accepts the extents plus
 /// [`SINGLE_COPY_SLACK_BYTES`], unless `allow_full_copy` is set (an explicit, logged choice of the operator).
-pub fn single_copy_verdict(
-    form: MemfdExtents,
-    allocated_bytes: u64,
-    allow_full_copy: bool,
-) -> Result<(), String> {
+pub fn single_copy_verdict(form: MemfdExtents, allocated_bytes: u64, allow_full_copy: bool) -> Result<(), String> {
     if form == MemfdExtents::Full || allow_full_copy {
         return Ok(());
     }

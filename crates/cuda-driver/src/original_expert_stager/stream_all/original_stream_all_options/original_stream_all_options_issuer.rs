@@ -53,10 +53,10 @@ impl Issuer {
     pub(in super::super) fn fail(&self, error: Error) {
         self.failed.store(true, Ordering::Release);
         self.stop.store(true, Ordering::Release);
-        if let Ok(mut first) = self.error.lock() {
-            if first.is_none() {
-                *first = Some(error);
-            }
+        if let Ok(mut first) = self.error.lock()
+            && first.is_none()
+        {
+            *first = Some(error);
         }
     }
     pub(in super::super) fn error(&self) -> Error {

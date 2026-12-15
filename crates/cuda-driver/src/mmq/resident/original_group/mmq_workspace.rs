@@ -2,8 +2,8 @@
 //! uploading routes (host or device), validating expert counts, and quantizing the Mixed rows into indexed Q8.
 
 use super::{
-    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer,
-    QuantizeSlots, ROW_IDS, Result, X, XQ, bytes, combine, ffi,
+    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
+    ROW_IDS, Result, X, XQ, bytes, combine, ffi,
 };
 
 impl<'ctx> MmqWorkspace<'ctx> {
@@ -58,7 +58,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         self.upload_route_host(values, sorted_source_rows, &plan)?;
         let total = plan.total;
         // Actual indexed non-scatter quantization once for T*10 expert-order columns.
-        let mut layer = OriginalMmqLayer {
+        let layer = OriginalMmqLayer {
             workspace: self,
             arena: None,
             counts: plan.counts,

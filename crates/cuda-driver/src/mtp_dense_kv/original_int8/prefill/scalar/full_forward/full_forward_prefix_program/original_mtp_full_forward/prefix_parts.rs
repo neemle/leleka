@@ -106,7 +106,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             PrefixEmbedding::Device { bank } => Some(bank.loans(scalar.context)?.1),
             PrefixEmbedding::Native(_) => None,
         };
-        let wr = weights.each_ref().map(|b| Rc::as_ref(b));
+        let wr = weights.each_ref().map(Rc::as_ref);
         let wh = Self::prefix_weight_handles(scalar, ring, &wr)?;
         Self::prefix_reject_aliases(scalar, ring, wr, embedding.as_ref())?;
         Ok((wh, embedding))

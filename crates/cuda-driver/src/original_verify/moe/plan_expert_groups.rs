@@ -85,7 +85,7 @@ struct GroupKernels {
 /// sm_120 GU_SWIGLU: one launch for gate/up + SwiGLU + q8_1 where the layer's format has the fused kernel
 /// (80 dots a row at n_embd 2560, n_ff a multiple of 32).
 fn fused_gate_up_entry(knobs: &MoeKnobs, blob: &ExpertBlob) -> Option<&'static str> {
-    if knobs.gu_swiglu && blob.n_embd == 2560 && blob.n_ff % 32 == 0 {
+    if knobs.gu_swiglu && blob.n_embd == 2560 && blob.n_ff.is_multiple_of(32) {
         super::super::sm120::gu_swiglu_entry(blob.gu_type)
     } else {
         None

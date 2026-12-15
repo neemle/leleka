@@ -239,8 +239,8 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     // Timeline is chronological groups, then exact stage order; scratch flags at
     // index0 are deliberately excluded from arbitration.
     fn check_status(&mut self, readback: &[u8]) -> Result<()> {
-        for bytes in readback[SCALAR_FLAGS * 4..].chunks_exact(4) {
-            let f = u32::from_le_bytes(bytes.try_into().map_err(|_| Error::InvalidSize)?);
+        for bytes in readback[SCALAR_FLAGS * 4..].as_chunks::<4>().0.iter() {
+            let f = u32::from_le_bytes(*bytes);
             if f > 1 {
                 self.poison();
                 return Err(Error::InvalidDriverValue("Original scalar MTP status"));

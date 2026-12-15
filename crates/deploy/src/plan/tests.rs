@@ -19,16 +19,7 @@ fn options(extra: &[&str]) -> UpOptions {
         "/opt/leleka".into(),
     ];
     args.extend(extra.iter().map(|s| s.to_string()));
-    match parse(
-        &args,
-        &Environment {
-            root: true,
-            home: None,
-            var: crate::env_settings::nothing,
-        },
-    )
-    .unwrap()
-    {
+    match parse(&args, &Environment { root: true, home: None, var: crate::env_settings::nothing }).unwrap() {
         Command::Up(options) => options,
         _ => unreachable!(),
     }
@@ -46,15 +37,7 @@ fn test_gpu(gpu_name: &str, sm: u32) -> Gpu {
 }
 
 fn run_config_of(profile: &Result<Profile, String>, opts: &UpOptions) -> Option<RunConfig> {
-    profile.as_ref().ok().map(|p| {
-        RunConfig::new(
-            &opts.dirs,
-            opts.ports.clone(),
-            0,
-            p.clone(),
-            BTreeMap::new(),
-        )
-    })
+    profile.as_ref().ok().map(|p| RunConfig::new(&opts.dirs, opts.ports.clone(), 0, p.clone(), BTreeMap::new()))
 }
 
 fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
@@ -92,11 +75,7 @@ fn finished_host(gpu: Gpu) -> Facts {
         os: "linux".into(),
         arch: "x86_64".into(),
         gpus: vec![gpu],
-        memory: Memory {
-            total: 128 << 30,
-            available: 100 << 30,
-            swap_total: 0,
-        },
+        memory: Memory { total: 128 << 30, available: 100 << 30, swap_total: 0 },
         root: true,
         systemd_system: true,
         proc_fd: true,
@@ -109,16 +88,9 @@ fn finished_host(gpu: Gpu) -> Facts {
 
 /// The three CUDA libraries, the tools, every binary, and the three directories with room.
 fn add_libraries_tools_binaries_and_dirs(facts: &mut Facts) {
-    facts
-        .libs
-        .insert("libcublas.so.12".into(), Some("/x/libcublas.so.12".into()));
-    facts.libs.insert(
-        "libcublasLt.so.12".into(),
-        Some("/x/libcublasLt.so.12".into()),
-    );
-    facts
-        .libs
-        .insert("libcuda.so.1".into(), Some("/x/libcuda.so.1".into()));
+    facts.libs.insert("libcublas.so.12".into(), Some("/x/libcublas.so.12".into()));
+    facts.libs.insert("libcublasLt.so.12".into(), Some("/x/libcublasLt.so.12".into()));
+    facts.libs.insert("libcuda.so.1".into(), Some("/x/libcuda.so.1".into()));
     for tool in ["curl", "tar", "xz", "systemctl"] {
         facts.tools.insert(tool.into(), true);
     }
@@ -143,13 +115,7 @@ fn expert_state(profile: &Result<Profile, String>, opts: &UpOptions) -> Option<E
         .as_ref()
         .ok()
         .filter(|p| p.expert_profile.is_some())
-        .map(|_| {
-            if opts.no_expert_tier {
-                ExpertProfileState::OptedOut
-            } else {
-                ExpertProfileState::Valid
-            }
-        })
+        .map(|_| if opts.no_expert_tier { ExpertProfileState::OptedOut } else { ExpertProfileState::Valid })
 }
 
 fn state_of<'a>(steps: &'a [Step], id: &str) -> &'a StepState {
@@ -157,20 +123,9 @@ fn state_of<'a>(steps: &'a [Step], id: &str) -> &'a StepState {
 }
 
 fn expert_step(extra: &[&str], state: ExpertProfileState) -> StepState {
-    let mut ctx = context(
-        options(extra),
-        Mode::Foreground,
-        "NVIDIA GeForce RTX 5090",
-        120,
-    );
+    let mut ctx = context(options(extra), Mode::Foreground, "NVIDIA GeForce RTX 5090", 120);
     ctx.needs.expert_profile = Some(state);
-    let steps = plan_steps(
-        &ctx,
-        &FsState {
-            binaries_source_ok: true,
-            ..FsState::default()
-        },
-    );
+    let steps = plan_steps(&ctx, &FsState { binaries_source_ok: true, ..FsState::default() });
     state_of(&steps, "expert-profile").clone()
 }
 

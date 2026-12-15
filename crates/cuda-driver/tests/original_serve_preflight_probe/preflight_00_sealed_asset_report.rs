@@ -43,7 +43,7 @@ fn preflight_01_device_limits() {
     drop(bank);
 }
 
-//// The knobs of the lazy-constructor sweep.
+/// The knobs of the lazy-constructor sweep.
 #[derive(Clone, Copy)]
 struct LazyKnobs {
     capacity: usize,
@@ -187,7 +187,7 @@ fn preflight_30_synthetic_mtp_full_owner() {
     }
 }
 
-//// One verifier run: projection kinds, shared-expert kinds and the routed expert formats.
+/// One verifier run: projection kinds, shared-expert kinds and the routed expert formats.
 type Run = (Vec<u32>, Vec<u32>, Vec<u32>);
 
 fn projection_sets() -> Vec<Vec<u32>> {

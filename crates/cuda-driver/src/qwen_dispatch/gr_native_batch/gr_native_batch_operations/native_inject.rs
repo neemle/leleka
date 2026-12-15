@@ -99,10 +99,10 @@ impl<'ctx> GrNativeBatch<'ctx> {
         if let Some(module) = self.module.take() {
             result = combine(result, Self::retire_module(self.context, module));
         }
-        if let Some(scalars) = self.scalars.take() {
-            if self.context.is_poisoned() {
-                std::mem::forget(scalars);
-            }
+        if let Some(scalars) = self.scalars.take()
+            && self.context.is_poisoned()
+        {
+            std::mem::forget(scalars);
         }
         for slot in self.buffers.iter_mut().rev() {
             if let Some(buffer) = slot.take() {

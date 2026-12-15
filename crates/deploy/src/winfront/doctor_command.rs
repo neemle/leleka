@@ -16,13 +16,8 @@ fn gib(bytes: u64) -> String {
 pub(super) async fn doctor(args: &[String]) -> i32 {
     let home = crate::env_settings::user_profile();
     let paths = doctor_dirs(home.as_deref(), args).paths();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(PathBuf::from));
-    let facts = probe(&ProbeRequest {
-        binary_dir: exe_dir.clone(),
-        ..ProbeRequest::default()
-    });
+    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
+    let facts = probe(&ProbeRequest { binary_dir: exe_dir.clone(), ..ProbeRequest::default() });
     print_windows_facts(&facts);
     let (wsl_found, linux_leleka_found) = print_wsl_route(home.as_deref(), &facts);
     println!("native route:");
@@ -67,19 +62,9 @@ fn print_windows_facts(facts: &Facts) {
     println!("windows facts:");
     println!("  os/arch      {}/{}", facts.os, facts.arch);
     println!("  cpu          {} logical cores", facts.cpu_cores);
-    println!(
-        "  ram          {} total, {} available",
-        gib(facts.memory.total),
-        gib(facts.memory.available)
-    );
+    println!("  ram          {} total, {} available", gib(facts.memory.total), gib(facts.memory.available));
     if facts.gpus.is_empty() {
-        println!(
-            "  gpu          none ({})",
-            facts
-                .nvidia_smi_error
-                .as_deref()
-                .unwrap_or("nvidia-smi listed nothing")
-        );
+        println!("  gpu          none ({})", facts.nvidia_smi_error.as_deref().unwrap_or("nvidia-smi listed nothing"));
     }
     for gpu in &facts.gpus {
         println!(
@@ -103,46 +88,33 @@ fn print_wsl_route(home: Option<&Path>, facts: &Facts) -> (bool, Option<bool>) {
     let mut linux_leleka_found = None;
     let wsl = wsl_exe();
     match &wsl {
-        None => println!(
-            "  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"
-        ),
+        None => println!("  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"),
         Some(wsl) => {
             println!("  wsl.exe      {}", wsl.display());
             linux_leleka_found = print_distros(wsl);
         }
     }
     if let Some(saved) = BridgeState::read(&local_app_data()) {
-        println!(
-            "  last up      distro {} state {} api {}",
-            saved.distro, saved.state_dir, saved.api
-        );
+        println!("  last up      distro {} state {} api {}", saved.distro, saved.state_dir, saved.api);
     }
     (wsl.is_some(), linux_leleka_found)
 }
 
 fn print_wslconfig(home: Option<&Path>, facts: &Facts) {
     let wslconfig = home.map(|home| home.join(".wslconfig"));
-    let text = wslconfig
-        .as_ref()
-        .and_then(|path| std::fs::read_to_string(path).ok());
+    let text = wslconfig.as_ref().and_then(|path| std::fs::read_to_string(path).ok());
     match &text {
         Some(text) => {
             let config = parse_wslconfig(text);
             println!(
                 "  .wslconfig   memory={} swap={}",
-                config
-                    .memory_bytes
-                    .map_or("(default: half of RAM)".into(), gib),
+                config.memory_bytes.map_or("(default: half of RAM)".into(), gib),
                 config.swap_bytes.map_or("(default)".into(), gib)
             );
         }
         None => println!("  .wslconfig   none (WSL2 gets half of the RAM and a small swap)"),
     }
-    match wslconfig_advice(
-        &parse_wslconfig(text.as_deref().unwrap_or("")),
-        facts.memory.total,
-        32,
-    ) {
+    match wslconfig_advice(&parse_wslconfig(text.as_deref().unwrap_or("")), facts.memory.total, 32) {
         Some(advice) => println!("  advice       {advice}"),
         None => println!("  advice       none: memory and swap are enough for the laptop profile"),
     }
@@ -165,10 +137,7 @@ fn print_distros(wsl: &Path) -> Option<bool> {
         }
         Ok(distro) => {
             println!("  chosen       {distro}");
-            let bridge = Bridge {
-                wsl: wsl.to_path_buf(),
-                distro,
-            };
+            let bridge = Bridge { wsl: wsl.to_path_buf(), distro };
             find_linux_leleka(&bridge, &list)
         }
     }
@@ -176,21 +145,12 @@ fn print_distros(wsl: &Path) -> Option<bool> {
 
 fn print_distro_list(list: &[Distro]) {
     for d in list {
-        println!(
-            "  distro       {}{} {} (WSL{})",
-            if d.default { "* " } else { "" },
-            d.name,
-            d.state,
-            d.version
-        );
+        println!("  distro       {}{} {} (WSL{})", if d.default { "* " } else { "" }, d.name, d.state, d.version);
     }
 }
 
 fn find_linux_leleka(bridge: &Bridge, list: &[Distro]) -> Option<bool> {
-    if !list
-        .iter()
-        .any(|d| d.name == bridge.distro && d.state.eq_ignore_ascii_case("running"))
-    {
+    if !list.iter().any(|d| d.name == bridge.distro && d.state.eq_ignore_ascii_case("running")) {
         println!("  linux leleka (the distribution is stopped; not started just to look)");
         return None;
     }
@@ -209,19 +169,8 @@ fn find_linux_leleka(bridge: &Bridge, list: &[Distro]) -> Option<bool> {
 /// The programs next to `leleka.exe`; the missing ones.
 fn print_native_programs(exe_dir: Option<&Path>) -> Vec<String> {
     let native_missing: Vec<String> = exe_dir
-        .map(|dir| {
-            crate::layout::BINARIES
-                .iter()
-                .filter(|b| !dir.join(b).is_file())
-                .map(|b| (*b).to_owned())
-                .collect()
-        })
-        .unwrap_or_else(|| {
-            crate::layout::BINARIES
-                .iter()
-                .map(|b| (*b).to_owned())
-                .collect()
-        });
+        .map(|dir| crate::layout::BINARIES.iter().filter(|b| !dir.join(b).is_file()).map(|b| (*b).to_owned()).collect())
+        .unwrap_or_else(|| crate::layout::BINARIES.iter().map(|b| (*b).to_owned()).collect());
     println!(
         "  programs     {}",
         if native_missing.is_empty() {
@@ -238,10 +187,7 @@ fn print_libraries(facts: &Facts) -> Vec<&'static str> {
     let mut cublas_missing = Vec::new();
     for (soname, dll) in crate::facts::WINDOWS_LIBRARIES {
         let found = facts.lib(soname);
-        println!(
-            "  {dll:<18} {}",
-            found.map_or("not found".to_owned(), |p| p.display().to_string())
-        );
+        println!("  {dll:<18} {}", found.map_or("not found".to_owned(), |p| p.display().to_string()));
         if found.is_none() && soname != "libcuda.so.1" {
             cublas_missing.push(dll);
         }
@@ -292,10 +238,7 @@ fn print_next_command(inputs: &crate::doctor::Inputs, paths: &Paths) -> i32 {
             1
         }
         None => {
-            println!(
-                "next (native route): leleka up --native --foreground --assets {}",
-                paths.dirs.assets.display()
-            );
+            println!("next (native route): leleka up --native --foreground --assets {}", paths.dirs.assets.display());
             0
         }
     }

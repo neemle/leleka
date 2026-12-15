@@ -3,6 +3,8 @@
 use super::{AdaptivePolicy, EXPERTS, Error, LAYERS, MoeWeightDescriptor, ProfileLimits, RankedProfile, Swap};
 use sha2::{Digest, Sha256};
 
+type ScoredSlots = Vec<(f32, u32)>;
+
 fn fixture() -> (RankedProfile, [[MoeWeightDescriptor; 3]; LAYERS]) {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"STRP");
@@ -34,7 +36,7 @@ fn fixture() -> (RankedProfile, [[MoeWeightDescriptor; 3]; LAYERS]) {
     (profile, template)
 }
 /// Candidates (not resident, score of two or more) and victims of one layer, as the old source builds them.
-fn layer_tables(usage: &[f32], resident: &[i32], layer: usize) -> (Vec<(f32, u32)>, Vec<(f32, u32)>) {
+fn layer_tables(usage: &[f32], resident: &[i32], layer: usize) -> (ScoredSlots, ScoredSlots) {
     let mut cand = Vec::new();
     let mut vict = Vec::new();
     for expert in 0..EXPERTS {

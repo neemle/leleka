@@ -26,10 +26,7 @@ impl RunConfig {
         args.extend(self.optional_engine_args());
         args.extend(self.profile.memory.args());
         if self.verify_stamps {
-            args.extend([
-                "--verify-stamps".into(),
-                paths.engine_stamps().display().to_string(),
-            ]);
+            args.extend(["--verify-stamps".into(), paths.engine_stamps().display().to_string()]);
         }
         args
     }
@@ -97,10 +94,7 @@ impl RunConfig {
         if rehash {
             args.push("--verify-rehash".into());
         }
-        args.extend([
-            "--verify-stamps".into(),
-            paths.engine_stamps().display().to_string(),
-        ]);
+        args.extend(["--verify-stamps".into(), paths.engine_stamps().display().to_string()]);
         args
     }
 
@@ -115,11 +109,7 @@ impl RunConfig {
     /// The typed load's profile id: the KAR PLE form, or `kar_source: none`'s native-PLE form
     /// (`qwen4exp-native-mtp-v1`).
     pub fn mtp_profile(&self) -> &'static str {
-        if self.profile.kar_source == KarSource::None {
-            NATIVE_MTP_PROFILE
-        } else {
-            MTP_PROFILE
-        }
+        if self.profile.kar_source == KarSource::None { NATIVE_MTP_PROFILE } else { MTP_PROFILE }
     }
 
     /// The engine's extra environment: profile switches, then the `up`-resolved ones (which win).
@@ -136,17 +126,11 @@ fn archive_engine_args(paths: &Paths, kar: KarArg) -> Vec<String> {
     let mut args = Vec::new();
     match kar {
         KarArg::Fd => args.extend(["--kar-archive-fd".into(), "{FD}".into()]),
-        KarArg::File => args.extend([
-            "--kar-archive-file".into(),
-            paths.kar().display().to_string(),
-        ]),
+        KarArg::File => args.extend(["--kar-archive-file".into(), paths.kar().display().to_string()]),
         KarArg::None => {}
     }
     if kar != KarArg::None {
-        args.extend([
-            "--kar-provenance".into(),
-            paths.kar_provenance().display().to_string(),
-        ]);
+        args.extend(["--kar-provenance".into(), paths.kar_provenance().display().to_string()]);
     }
     args
 }

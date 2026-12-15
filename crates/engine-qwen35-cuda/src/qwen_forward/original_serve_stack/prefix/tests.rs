@@ -6,13 +6,6 @@ use crate::backend::original_prompt::{PlanLimits, PromptOptions, PromptPath, Pro
 
 pub(super) const G: usize = 256;
 
-/// A payload with a size.
-struct Bytes(usize);
-impl ByteSize for Bytes {
-    fn byte_size(&self) -> usize {
-        self.0
-    }
-}
 /// The state a fake device parks: where the session stood, and a digest of the tokens it had read.
 pub(super) struct State {
     position: u64,
@@ -149,7 +142,7 @@ fn begin_request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32]
 
 fn grid_options(s: &PrefixServe<State, Block>, resume: usize) -> PromptOptions {
     // like the stack: a request that resumed between two grid points reads the way a full read of its own would
-    let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
+    let grid = if resume.rem_euclid(s.block_tokens()) == 0 { s.block_tokens() } else { 0 };
     PromptOptions {
         grid,
         prompt_cache: false,
@@ -166,8 +159,8 @@ fn read_chunks(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], 
     let (resume, stop_after_chunks) = at;
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let options = grid_options(s, resume);
-    let mut chunks = 0;
-    for action in PromptPlan::new(&tokens, ResumePoint::at(resume), None, PlanLimits::new(options, 1024)).unwrap() {
+    let plan = PromptPlan::new(&tokens, ResumePoint::at(resume), None, PlanLimits::new(options, 1024)).unwrap();
+    for (chunks, action) in plan.enumerate() {
         if action.path == PromptPath::FinalSeed {
             break;
         }
@@ -178,7 +171,6 @@ fn read_chunks(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], 
         // a chunk interrupted half way would have written part of its cells: model it by a failing chunk
         d.read(&prompt[action.first..action.first + action.count], action.first);
         s.after_chunk(d, prompt, action.first + action.count).unwrap();
-        chunks += 1;
     }
     false
 }

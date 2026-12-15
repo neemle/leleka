@@ -21,10 +21,7 @@ fn stamps_track_size_and_mtime() {
     write_stamp(&stamp, "test", &[a.clone(), b.clone()]).unwrap();
     assert!(stamp_current(&stamp, &[a.clone(), b.clone()]));
     std::fs::write(&b, b"bbb").unwrap();
-    assert!(
-        !stamp_current(&stamp, &[a.clone(), b.clone()]),
-        "a changed size must invalidate the stamp"
-    );
+    assert!(!stamp_current(&stamp, &[a.clone(), b.clone()]), "a changed size must invalidate the stamp");
     assert!(!stamp_current(&stamp, std::slice::from_ref(&a)));
     std::fs::remove_file(&a).unwrap();
     assert!(!stamp_current(&stamp, &[a, b]));
@@ -56,17 +53,8 @@ fn provisions_the_pinned_table_from_upstream() {
     let dest = dir.join("data").join("expert-profile.bin");
     let log = dir.join("install.log");
     let tool = "curl";
-    let request = Request {
-        dest: &dest,
-        expected: PINNED_SHA256,
-        local: None,
-        embedded: None,
-        sources: &SOURCES,
-    };
-    let outcome = provision(&request, &mut |url, part| {
-        download_small(tool, url, part, &log)
-    })
-    .unwrap();
+    let request = Request { dest: &dest, expected: PINNED_SHA256, local: None, embedded: None, sources: &SOURCES };
+    let outcome = provision(&request, &mut |url, part| download_small(tool, url, part, &log)).unwrap();
     assert!(matches!(outcome, Outcome::Installed { .. }), "{outcome:?}");
     assert_eq!(file_state(&dest, PINNED_SHA256), FileState::Valid);
     assert_eq!(std::fs::metadata(&dest).unwrap().len(), PINNED_BYTES);
@@ -89,10 +77,7 @@ fn check_a_source_answering_something_else_fails_closed(dir: &Path, tool: &str, 
         ],
     };
     let error = provision(&bad, &mut |url, part| download_small(tool, url, part, log)).unwrap_err();
-    assert!(
-        error.contains("is not the expected") && !other.exists(),
-        "{error}"
-    );
+    assert!(error.contains("is not the expected") && !other.exists(), "{error}");
 }
 
 #[test]
@@ -100,9 +85,6 @@ fn sha256_of_a_file() {
     let dir = temp("sha");
     let file = dir.join("f");
     std::fs::write(&file, b"abc").unwrap();
-    assert_eq!(
-        sha256_file(&file).unwrap(),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
+    assert_eq!(sha256_file(&file).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     std::fs::remove_dir_all(dir).unwrap();
 }

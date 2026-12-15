@@ -6,11 +6,7 @@ use super::{
 
 pub(super) fn legacy_level(raw: &str) -> Level {
     let lower = raw.to_ascii_lowercase();
-    if lower.contains("panicked")
-        || lower.contains(" error")
-        || lower.starts_with("error")
-        || lower.contains("fatal")
-    {
+    if lower.contains("panicked") || lower.contains(" error") || lower.starts_with("error") || lower.contains("fatal") {
         Level::Error
     } else if lower.contains("warning")
         || lower.contains("warn")
@@ -55,26 +51,13 @@ fn parse_structured(raw: &str, source: &str) -> Option<Entry> {
     let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(raw) else {
         return None;
     };
-    let take = |object: &mut Map<String, Value>, key: &str| {
-        object
-            .remove(key)
-            .and_then(|v| v.as_str().map(str::to_owned))
-    };
+    let take =
+        |object: &mut Map<String, Value>, key: &str| object.remove(key).and_then(|v| v.as_str().map(str::to_owned));
     let ts_ms = take(&mut object, "ts").and_then(|t| parse_utc_ms(&t));
-    let level = take(&mut object, "lvl")
-        .and_then(|l| Level::parse(&l))
-        .unwrap_or(Level::Info);
+    let level = take(&mut object, "lvl").and_then(|l| Level::parse(&l)).unwrap_or(Level::Info);
     let comp = take(&mut object, "comp").unwrap_or_else(|| source.to_owned());
     let ev = take(&mut object, "ev").unwrap_or_else(|| "msg".to_owned());
-    Some(Entry {
-        ts_ms,
-        level,
-        comp,
-        ev,
-        fields: object,
-        raw: raw.to_owned(),
-        source: source.to_owned(),
-    })
+    Some(Entry { ts_ms, level, comp, ev, fields: object, raw: raw.to_owned(), source: source.to_owned() })
 }
 
 /// The supervisor's older form: `YYYY-MM-DDTHH:MM:SSZ leleka: text`.
@@ -97,24 +80,15 @@ fn parse_supervisor_line(raw: &str, source: &str) -> Option<Entry> {
 
 /// `ts LEVEL comp ev key=value ...` for a person.
 pub fn render_entry(entry: &Entry) -> String {
-    let stamp = entry
-        .ts_ms
-        .map_or_else(|| "                        ".to_owned(), format_utc_ms);
-    let mut line = format!(
-        "{stamp} {:<5} {} {}",
-        entry.level.as_str().to_ascii_uppercase(),
-        entry.comp,
-        entry.ev
-    );
+    let stamp = entry.ts_ms.map_or_else(|| "                        ".to_owned(), format_utc_ms);
+    let mut line = format!("{stamp} {:<5} {} {}", entry.level.as_str().to_ascii_uppercase(), entry.comp, entry.ev);
     for (key, value) in &entry.fields {
         match value {
             Value::String(text) if key == "msg" => {
                 line.push(' ');
                 line.push_str(text);
             }
-            Value::String(text) if text.contains([' ', '"']) => {
-                line.push_str(&format!(" {key}={text:?}"))
-            }
+            Value::String(text) if text.contains([' ', '"']) => line.push_str(&format!(" {key}={text:?}")),
             Value::String(text) => line.push_str(&format!(" {key}={text}")),
             other => line.push_str(&format!(" {key}={other}")),
         }
@@ -133,10 +107,7 @@ pub fn generations(dir: &Path, name: &str) -> Vec<PathBuf> {
         let file = item.file_name().to_string_lossy().into_owned();
         if file == live {
             files.push((0, item.path()));
-        } else if let Some(n) = file
-            .strip_prefix(&format!("{live}."))
-            .and_then(|n| n.parse::<u32>().ok())
-        {
+        } else if let Some(n) = file.strip_prefix(&format!("{live}.")).and_then(|n| n.parse::<u32>().ok()) {
             files.push((n, item.path()));
         }
     }
@@ -146,11 +117,8 @@ pub fn generations(dir: &Path, name: &str) -> Vec<PathBuf> {
 
 /// Every source present in `dir` (the known ones first, then any other `*.log`).
 pub fn sources_in(dir: &Path) -> Vec<String> {
-    let mut found: Vec<String> = SOURCES
-        .iter()
-        .filter(|s| !generations(dir, s).is_empty())
-        .map(|s| (*s).to_owned())
-        .collect();
+    let mut found: Vec<String> =
+        SOURCES.iter().filter(|s| !generations(dir, s).is_empty()).map(|s| (*s).to_owned()).collect();
     if let Ok(read) = std::fs::read_dir(dir) {
         for item in read.flatten() {
             let name = item.file_name().to_string_lossy().into_owned();
@@ -166,11 +134,7 @@ pub fn sources_in(dir: &Path) -> Vec<String> {
 
 /// Call `each` with every line of `path`, from the last `limit` bytes when it is longer (the partial first line is
 /// skipped).
-pub fn for_each_line(
-    path: &Path,
-    limit: Option<u64>,
-    mut each: impl FnMut(&str),
-) -> std::io::Result<()> {
+pub fn for_each_line(path: &Path, limit: Option<u64>, mut each: impl FnMut(&str)) -> std::io::Result<()> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
     let mut skip_first = seek_to_tail(&mut file, len, limit)?;
@@ -207,14 +171,7 @@ fn seek_to_tail(file: &mut std::fs::File, len: u64, limit: Option<u64>) -> std::
 
 impl Default for Filter {
     fn default() -> Self {
-        Filter {
-            since_ms: None,
-            min_level: Level::Debug,
-            component: None,
-            source: None,
-            request: None,
-            tail: 50,
-        }
+        Filter { since_ms: None, min_level: Level::Debug, component: None, source: None, request: None, tail: 50 }
     }
 }
 
@@ -223,17 +180,10 @@ impl Filter {
         if entry.level < self.min_level {
             return false;
         }
-        if self
-            .since_ms
-            .is_some_and(|since| entry.ts_ms.is_none_or(|ts| ts < since))
-        {
+        if self.since_ms.is_some_and(|since| entry.ts_ms.is_none_or(|ts| ts < since)) {
             return false;
         }
-        if self
-            .component
-            .as_deref()
-            .is_some_and(|c| !entry.comp.eq_ignore_ascii_case(c))
-        {
+        if self.component.as_deref().is_some_and(|c| !entry.comp.eq_ignore_ascii_case(c)) {
             return false;
         }
         if let Some(id) = &self.request {

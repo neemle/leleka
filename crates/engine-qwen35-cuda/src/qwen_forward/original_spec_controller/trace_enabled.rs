@@ -162,22 +162,23 @@ impl<V, A> CommittedRound<V, A> {
     pub(crate) fn tokens(&self) -> &[i32] {
         &self.outputs[..self.emitted]
     }
+    #[cfg(test)]
     pub(crate) fn offered(&self) -> usize {
         self.t - 1
     }
+    #[cfg(test)]
     pub(crate) fn accepted(&self) -> usize {
         self.accepted
     }
+    #[cfg(test)]
     pub(crate) fn committed_input_rows(&self) -> usize {
         self.accepted + 1
     }
+    #[cfg(test)]
     pub(crate) fn used_lookup(&self) -> bool {
         self.from_lookup
     }
     pub(crate) fn stopped_on_eos(&self) -> bool {
         self.eos
-    }
-    pub(crate) fn position(&self) -> i64 {
-        self.position
     }
 }

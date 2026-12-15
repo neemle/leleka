@@ -23,7 +23,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         // `tokens` is a multiple of four for a grid block; a request-end checkpoint ends anywhere: whole pages cover
         // its cells, and only the complete 4-cell rows of the index image are copied (the checkpoint's tail carries
         // the partial one)
-        if first % 4 != 0 || tokens == 0 || first + tokens > self.current.next_position() as usize {
+        if !first.is_multiple_of(4) || tokens == 0 || first + tokens > self.current.next_position() as usize {
             return Err(Error::InvalidPosition);
         }
         let kv = self.export_kv(first, tokens, mode)?;

@@ -128,7 +128,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             push_pool_first(commands, plan, gamma)?;
         }
         let first = if p <= 3 { 0 } else { (p - 3).div_ceil(4) };
-        let hi = if end - 1 >= 3 { Some((end - 4) / 4) } else { None };
+        let hi = if end > 3 { Some((end - 4) / 4) } else { None };
         if let Some(hi) = hi.filter(|hi| *hi >= first) {
             self.push_pool_blocks(commands, plan, gamma, (first, hi))?;
         }

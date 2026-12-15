@@ -50,7 +50,8 @@ impl Geometry {
     }
     /// The bytes of every routed expert of the model, each in a slot of its own layer's size.
     pub(crate) fn experts_bytes(&self) -> Result<usize> {
-        let layers = self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
+        let layers =
+            self.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
         layers.checked_mul(self.shape.experts).ok_or(Error::Overflow)
     }
     /// The aligned slot bytes of one expert of each layer, in layer order.
@@ -69,6 +70,7 @@ impl Geometry {
 /// Per-arm override of `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED` for paired passes in one process (-1: none, 0: uniform
 /// slots, 1: each layer's own blob size).
 static SIZED_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+#[cfg(test)]
 pub(crate) fn set_sized_override(value: i8) {
     SIZED_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
@@ -286,8 +288,8 @@ mod per_layer_plan_tests {
         assert_eq!(plan.slots, q * 48);
         assert!(q < quota && q > 0);
         assert!(plan.bytes().unwrap() <= before / 4 * 3);
-        for layer in 0..48 {
-            assert!(plan.sizes[layer * q..(layer + 1) * q].iter().all(|&s| s == lb[layer]));
+        for (layer, &bytes) in lb.iter().enumerate() {
+            assert!(plan.sizes[layer * q..(layer + 1) * q].iter().all(|&s| s == bytes));
         }
         assert!(!plan.shrink_to(0).unwrap());
     }

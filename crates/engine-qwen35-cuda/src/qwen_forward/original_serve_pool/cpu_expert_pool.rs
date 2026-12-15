@@ -10,6 +10,11 @@ use super::{
 };
 use crate::qwen_forward::contract::Stage;
 
+/// A finished legacy job: the entry index and the output row it produced.
+type LegacyResult = (usize, Box<[f32]>);
+/// The finished legacy jobs of one batch.
+type LegacyResults = Vec<LegacyResult>;
+
 /// One group of CPU expert entries: its input rows, the sink their outputs are written to and which entries the CPU
 /// owns (`None`: all).
 pub(super) struct CpuGroup<'a, 'r, 'b, 'c> {
@@ -60,7 +65,7 @@ impl CpuExpertPool<'_> {
         let shape = self.shape;
         let entries = rows.ids.len();
         if entries == 0
-            || entries % shape.selected != 0
+            || entries.rem_euclid(shape.selected) != 0
             || rows.layer >= shape.layers
             || rows.activation.len() != entries / shape.selected * shape.n
             || rows.route_weights.len() != entries
@@ -209,7 +214,7 @@ impl CpuExpertPool<'_> {
             eprintln!("CROSSCHECK cpu pool: {differing} floats differ in a group of {} experts", plan.len());
             return Err(Error::IdentityMismatch);
         }
-        if self.crosscheck.groups % 48 == 0 {
+        if self.crosscheck.groups.is_multiple_of(48) {
             eprintln!(
                 "CROSSCHECK cpu pool: {} groups, {} expert rows bit-identical (direct vs legacy)",
                 self.crosscheck.groups, self.crosscheck.rows
@@ -225,7 +230,7 @@ fn legacy_batch(
     binding: &ModelBinding,
     (rows, layer): (&OriginalVerifyCpuRows<'_>, u32),
     (batch, base): (&[ExpertJob], usize),
-    (clock, results): (&mut Option<std::time::Instant>, &mut Vec<(usize, Box<[f32]>)>),
+    (clock, results): (&mut Option<std::time::Instant>, &mut LegacyResults),
 ) -> Result<()> {
     let jobs = prepare_legacy_jobs(cpu, binding, (rows, layer), batch)?;
     window_trace::lap(window_trace::PREPARE, clock);
@@ -296,7 +301,7 @@ fn validate_legacy_job(
 }
 fn compare_rows(
     out: &[f32],
-    (plan, results): (&[ExpertJob], &[(usize, Box<[f32]>)]),
+    (plan, results): (&[ExpertJob], &[LegacyResult]),
     failure: &mut Option<Error>,
     (differing, compared): (&mut usize, &mut usize),
 ) -> leleka_cuda_driver::Result<()> {
@@ -324,7 +329,7 @@ fn scatter_legacy(
     sink: &mut OriginalVerifyCpuSink<'_, '_>,
     count: usize,
     include: Option<&[bool]>,
-    (plan, results): (&[ExpertJob], &[(usize, Box<[f32]>)]),
+    (plan, results): (&[ExpertJob], &[LegacyResult]),
 ) -> (leleka_cuda_driver::Result<()>, Option<Error>) {
     let mut failure = None;
     let written = sink.with_output(|out| {

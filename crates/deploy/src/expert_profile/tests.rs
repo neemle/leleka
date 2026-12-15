@@ -5,10 +5,7 @@ use super::*;
 use std::cell::RefCell;
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "leleka-expert-profile-{}-{name}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("leleka-expert-profile-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -24,11 +21,7 @@ fn fixture_digest() -> String {
 fn config(assets: &Path, expert_tier: bool, with_env: bool) -> RunConfig {
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
     profile.expert_profile_sha256 = Some(fixture_digest());
-    let dirs = crate::layout::Dirs {
-        prefix: assets.join("p"),
-        state: assets.join("s"),
-        assets: assets.to_path_buf(),
-    };
+    let dirs = crate::layout::Dirs { prefix: assets.join("p"), state: assets.join("s"), assets: assets.to_path_buf() };
     let ports = crate::config::Ports {
         api: "127.0.0.1:8081".into(),
         engine: "127.0.0.1:18766".into(),
@@ -36,10 +29,7 @@ fn config(assets: &Path, expert_tier: bool, with_env: bool) -> RunConfig {
     };
     let mut env = BTreeMap::new();
     if with_env {
-        env.insert(
-            PROFILE_ENV.to_owned(),
-            assets.join("data/expert-profile.bin").display().to_string(),
-        );
+        env.insert(PROFILE_ENV.to_owned(), assets.join("data/expert-profile.bin").display().to_string());
         env.insert(SLOTS_ENV.to_owned(), "auto".to_owned());
     }
     let mut config = RunConfig::new(&dirs, ports, 0, profile, env);

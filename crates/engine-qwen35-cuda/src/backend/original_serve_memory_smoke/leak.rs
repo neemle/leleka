@@ -48,7 +48,7 @@ impl Leak {
         }
     }
     fn kind(&self, req: usize, roll: u64) -> &'static str {
-        if req > 0 && req % self.big_every == 0 {
+        if req > 0 && req.rem_euclid(self.big_every) == 0 {
             "big"
         } else if roll < 4 {
             "overlong"

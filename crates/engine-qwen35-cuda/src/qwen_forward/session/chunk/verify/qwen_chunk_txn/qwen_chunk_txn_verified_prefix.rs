@@ -3,9 +3,9 @@
 //! draft.
 
 use super::{
-    ChunkCommit, ChunkRowResidual, Error, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn,
-    QwenSession, Rc, Result, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, VerifiedDraftPublication,
-    VerifiedTargetPrefix, greedy_prefix,
+    ChunkCommit, ChunkRowResidual, Error, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn, QwenSession, Rc,
+    Result, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, VerifiedDraftPublication, VerifiedTargetPrefix,
+    greedy_prefix,
 };
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {

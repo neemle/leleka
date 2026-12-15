@@ -151,8 +151,8 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
 ///   the root checkpoint, and an unrelated prompt starts empty;
 /// * sampled: a seeded sampled follow-up resumed equals the same sampled request read from 0;
 /// * cancel in decode, then the next request; cancel during the prefill, then the same prompt again.
-/// `STRATA_CKPT_REREAD=1` turns every resume into a re-read (`reused` is then 0). `LELEKA_CONVERSATION_CACHE=off`
-/// runs the same requests with the cache off (only the determinism and equality checks apply).
+///   `STRATA_CKPT_REREAD=1` turns every resume into a re-read (`reused` is then 0). `LELEKA_CONVERSATION_CACHE=off`
+///   runs the same requests with the cache off (only the determinism and equality checks apply).
 #[test]
 #[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; no live-owner overlap"]
 fn original_serve_conversation_coverage_smoke() {

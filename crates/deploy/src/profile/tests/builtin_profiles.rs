@@ -26,15 +26,11 @@ fn the_file_variant_of_the_server_profile_differs_only_where_the_archive_form_ma
     let server = Profile::builtin("rtx5090-32g").unwrap();
     let file = Profile::builtin("rtx5090-32g-file").unwrap();
     file.validate().unwrap();
-    assert_eq!(
-        (file.kar_source, file.expert_source),
-        (KarSource::File, ExpertSource::Resident)
-    );
+    assert_eq!((file.kar_source, file.expert_source), (KarSource::File, ExpertSource::Resident));
     check_same_engine_configuration(&server, &file);
     assert_eq!(file.memory.prefix_cache_mib.as_deref(), Some("6144"));
     assert!(
-        file.min_ram_available_bytes + ARCHIVE_BYTES - 5_000_000_000
-            <= server.min_ram_available_bytes,
+        file.min_ram_available_bytes + ARCHIVE_BYTES - 5_000_000_000 <= server.min_ram_available_bytes,
         "the file form does not need the archive's RAM"
     );
     check_never_auto_selected(&file);
@@ -52,32 +48,15 @@ fn check_same_engine_configuration(server: &Profile, file: &Profile) {
     assert_same!(server, file, engine_env);
     assert_same!(server, file, memory.prefix_cache_tail);
     assert_same!(server, file, memory.prefix_cache_block);
-    let floors = |p: &Profile| {
-        (
-            p.memory.soft_floor_mib,
-            p.memory.hard_floor_mib,
-            p.memory.reserve_mib,
-        )
-    };
-    assert!(
-        floors(server) == floors(file),
-        "floors must match rtx5090-32g"
-    );
+    let floors = |p: &Profile| (p.memory.soft_floor_mib, p.memory.hard_floor_mib, p.memory.reserve_mib);
+    assert!(floors(server) == floors(file), "floors must match rtx5090-32g");
 }
 
 /// An experimental profile: no GPU is ever matched to it, so `auto` keeps choosing exactly one profile.
 fn check_never_auto_selected(file: &Profile) {
     assert!(!file.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));
-    assert_eq!(
-        resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)))
-            .unwrap()
-            .name,
-        "rtx5090-32g"
-    );
-    assert_eq!(
-        resolve(Some("rtx5090-32g-file"), None).unwrap().kar_source,
-        KarSource::File
-    );
+    assert_eq!(resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607))).unwrap().name, "rtx5090-32g");
+    assert_eq!(resolve(Some("rtx5090-32g-file"), None).unwrap().kar_source, KarSource::File);
 }
 
 #[test]
@@ -96,12 +75,7 @@ fn the_gguf_ple_variant_differs_from_the_server_profile_only_in_the_ple_source()
     assert_eq!(ggufp.engine_env, expected);
     // experimental: never auto-selected
     assert!(!ggufp.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));
-    assert_eq!(
-        resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)))
-            .unwrap()
-            .name,
-        "rtx5090-32g"
-    );
+    assert_eq!(resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607))).unwrap().name, "rtx5090-32g");
     check_ple_reader_family_only(&ggufp);
 }
 
@@ -134,13 +108,7 @@ fn only_the_server_profile_turns_the_prompt_routing_seed_off() {
     // placement-class setting: off for the 5090 profile, the engine default and
     // the laptop profile are unchanged
     let server = Profile::builtin("rtx5090-32g").unwrap();
-    assert_eq!(
-        server
-            .engine_env
-            .get("LELEKA_ORIGINAL_SERVE_SEED")
-            .map(String::as_str),
-        Some("off")
-    );
+    assert_eq!(server.engine_env.get("LELEKA_ORIGINAL_SERVE_SEED").map(String::as_str), Some("off"));
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
     assert!(!laptop.engine_env.contains_key("LELEKA_ORIGINAL_SERVE_SEED"));
 }
@@ -150,26 +118,15 @@ fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
     // bitwise draft-attention kernels of the compute capability 12 card; the
     // laptop (sm_86) has no companion for them
     let server = Profile::builtin("rtx5090-32g").unwrap();
-    assert_eq!(
-        server
-            .engine_env
-            .get("LELEKA_SM120_ATTN_DAILY_MTP")
-            .map(String::as_str),
-        Some("1")
-    );
+    assert_eq!(server.engine_env.get("LELEKA_SM120_ATTN_DAILY_MTP").map(String::as_str), Some("1"));
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
-    assert!(
-        !laptop
-            .engine_env
-            .contains_key("LELEKA_SM120_ATTN_DAILY_MTP")
-    );
+    assert!(!laptop.engine_env.contains_key("LELEKA_SM120_ATTN_DAILY_MTP"));
     // the key space of engine_env still refuses everything else
     let mut bad = server.clone();
     bad.engine_env.insert("LELEKA_SM86_X".into(), "1".into());
     assert!(bad.validate().is_err());
     let mut ok = server;
-    ok.engine_env
-        .insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "1".into());
+    ok.engine_env.insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "1".into());
     ok.validate().unwrap();
 }
 
@@ -287,9 +244,7 @@ const SM120_MAIN_KERNEL_KEYS: [&str; 11] = [
 #[test]
 fn validation_rejects_unsafe_values() {
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
-    profile
-        .engine_env
-        .insert("LD_PRELOAD".into(), "/tmp/x.so".into());
+    profile.engine_env.insert("LD_PRELOAD".into(), "/tmp/x.so".into());
     assert!(profile.validate().unwrap_err().contains("LD_PRELOAD"));
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
     profile.context_tokens = 524_288;

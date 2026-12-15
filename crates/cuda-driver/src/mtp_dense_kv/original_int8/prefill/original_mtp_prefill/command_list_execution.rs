@@ -112,13 +112,13 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         Settled { operation, stream, device, pop }
     }
     fn check_readback(&mut self, readback: &[u8]) -> Result<()> {
-        for word in readback.chunks_exact(4) {
+        for word in readback.as_chunks::<4>().0.iter() {
             if status_word(word)? > 1 {
                 self.poison();
                 return Err(Error::InvalidDriverValue("draft prefill status"));
             }
         }
-        for (stage, word) in readback.chunks_exact(4).enumerate() {
+        for (stage, word) in readback.as_chunks::<4>().0.iter().enumerate() {
             if status_word(word)? != 0 {
                 return Err(Error::NonFiniteMmqOutput(STAGE_NAMES.get(stage).copied().unwrap_or("MTP INT8 encoded")));
             }

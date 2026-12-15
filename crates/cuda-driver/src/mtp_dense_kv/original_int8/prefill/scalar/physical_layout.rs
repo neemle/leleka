@@ -286,7 +286,7 @@ pub(super) struct Records {
 
 impl Records {
     pub(super) fn borrowed(host: usize, alias: u64, bytes: usize) -> Result<Self> {
-        if host == 0 || alias == 0 || host % ALIGN != 0 || alias % ALIGN as u64 != 0 {
+        if host == 0 || alias == 0 || !host.is_multiple_of(ALIGN) || !alias.is_multiple_of(ALIGN as u64) {
             return Err(Error::InvalidDriverValue("mapped-host-alignment"));
         }
         Ok(Self { host, alias, bytes })

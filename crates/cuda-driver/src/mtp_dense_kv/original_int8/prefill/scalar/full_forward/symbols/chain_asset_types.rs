@@ -8,7 +8,6 @@ pub(in super::super) const CHAIN_ASSET: usize = 21;
 pub(in super::super) const DAILY_ASSET: usize = 22;
 pub(in super::super) const DAILY_CHUNK: usize = 0;
 pub(in super::super) const DAILY_MERGE_V2: usize = 1;
-pub(in super::super) const CHAIN_QSA_CHUNK: usize = 0;
 pub(in super::super) const CHAIN_QSA_MERGE_N: usize = 1;
 pub(in super::super) const CHAIN_SAMPLER_GREEDY: usize = 2;
 pub(in super::super) const CHAIN_ROW_TOP_PROB: usize = 3;

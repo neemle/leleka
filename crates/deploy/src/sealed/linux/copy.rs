@@ -89,25 +89,15 @@ fn copy_worker(source: &File, memory: &File, ranges: &[Extent], plan: Plan, stat
     // No extents at all is a valid (empty) sparse copy: nothing was read.
     let strategy = strategy.unwrap_or(Strategy::Plain);
     if let Ok(mut slot) = state.report.lock() {
-        *slot = Some(Report {
-            strategy,
-            bytes: ranges_len(ranges),
-            elapsed,
-        });
+        *slot = Some(Report { strategy, bytes: ranges_len(ranges), elapsed });
     }
 }
 
-fn copy_range(
-    source: &File,
-    memory: &File,
-    range: &Extent,
-    plan: Plan,
-    copied: &AtomicU64,
-) -> std::io::Result<Report> {
+fn copy_range(source: &File, memory: &File, range: &Extent, plan: Plan, copied: &AtomicU64) -> std::io::Result<Report> {
     for_each_chunk(source, range.offset, range.len, plan, |offset, data| {
-        memory.write_all_at(data, offset).map_err(|e| {
-            std::io::Error::other(format!("write to memfd failed (out of memory?): {e}"))
-        })?;
+        memory
+            .write_all_at(data, offset)
+            .map_err(|e| std::io::Error::other(format!("write to memfd failed (out of memory?): {e}")))?;
         copied.fetch_add(data.len() as u64, Ordering::Relaxed);
         Ok(())
     })

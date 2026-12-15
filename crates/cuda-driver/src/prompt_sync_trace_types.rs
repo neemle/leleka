@@ -1,9 +1,9 @@
 //! Core handle types of the CUDA driver crate: Driver, Device, Context (budget, poison flag, per-context kernel slots),
 //! the fixed-kernel selectors, the projection shape record and the PromptSyncTrace bring-up guard.
 
-use super::{Cell, DeviceBuffer, Rc, RefCell, experimental, ffi, kar_decode_levels, qwen_dispatch};
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use super::original_verify;
+use super::{Cell, DeviceBuffer, Rc, RefCell, experimental, ffi, kar_decode_levels, qwen_dispatch};
 
 // The plain error, format and geometry types live in `leleka-cuda-model` (STRA-338 S24); the paths are unchanged.
 pub use leleka_cuda_model::{
@@ -33,11 +33,10 @@ pub struct Device<'driver> {
     pub(super) ordinal: i32,
 }
 
-/// A private context with a budget for actual live allocations.
-
 /// Bring-up diagnostic: a `Cell<bool>` that prints the stack of the first `set(true)` when LELEKA_TRACE_POISON is set.
 pub(crate) struct PoisonCell(pub(super) Cell<bool>);
 
+/// A private context with a budget for actual live allocations.
 pub struct Context<'driver> {
     pub(super) driver: &'driver Driver,
     pub(super) handle: Option<ffi::ContextHandle>,

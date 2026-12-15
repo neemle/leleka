@@ -5,7 +5,7 @@
 use super::{
     BoundExpert, Context, Error, MmqChunkAdmission, MmqChunkRequest, MmqFormat, MmqRoutingPolicy, MmqWeights,
     MmqWorkspace, ModelBinding, MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, Rc, Result, binding_error,
-    driver_error, dual_layout, integer_iq3_triplet, original_dual_layout, original_mmq_triplet,
+    dual_layout, integer_iq3_triplet, original_dual_layout, original_mmq_triplet,
 };
 
 /// Every triplet of the window passes the policy's kind admission; the first refused one declines the whole chunk.
@@ -50,24 +50,6 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     pub(in super::super::super) fn has_original_prompt_mmq(&self) -> bool {
         self.original_prompt_mmq
-    }
-    /// Root's selected adaptive capacity factory calls this before any routed
-    /// prefix/adaptive publication. Same actual workspace, no second experiment.
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn admit_original_expert_groups(
-        &mut self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        capacity: u32,
-    ) -> Result<()> {
-        self.validate(binding, context)?;
-        if !self.original_prompt_mmq || !self.main.is_empty() || self.main_bytes != 0 || self.adaptive.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
-        let workspace = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
-        workspace.enable_original_expert_groups(capacity).map_err(driver_error)?;
-        self.room(0)?;
-        self.validate(binding, context)
     }
 
     pub(in super::super::super) fn requires_iq3_mmq_admission(&self) -> bool {

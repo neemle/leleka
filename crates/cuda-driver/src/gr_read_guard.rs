@@ -1,7 +1,7 @@
 //! Closed finite witness for five immutable real GR intermediate buffers.
-use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 #[cfg(test)]
 use super::Driver;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 // used only with some cargo features or targets of this crate
 use super::{FixedOperation, Rc};
 const BYTES: [usize; 5] = [40960, 1280, 1280, 40960, 40960];
@@ -115,7 +115,7 @@ mod installed_tests {
     /// Alternating signed zeros, a NaN in the last word when bit `stage` of `expected` is set.
     fn stage_values(stage: usize, expected: u32) -> Vec<u8> {
         let mut values = vec![0u8; BYTES[stage]];
-        for (index, word) in values.chunks_exact_mut(4).enumerate() {
+        for (index, word) in values.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             word.copy_from_slice(&(if index % 2 == 0 { 0.0f32 } else { -0.0f32 }).to_le_bytes());
         }
         if expected & (1 << stage) != 0 {

@@ -3,9 +3,9 @@
 
 use super::{
     ArenaMap, AssetSpec, COMBINE, Context, DeviceBuffer, ELEMENT, EXPERTS, Error, ExpertBlob, HEAD_IQ_EXPERT, MoeKnobs,
-    MoeLayerAddrs, NativeHeadDispatch, NativeWeight, OriginalVerifyExpertFormats, OriginalVerifyGeometry,
-    OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights, PCIE, PCIE_FAST, PlanLayout, ROUTER, ROUTER_LEGACY,
-    Result, Rows, S2_HITS, SHARED, WINDOW_LAYERS, admit, handle, native_head_row_bytes, proj,
+    MoeLayerAddrs, NativeWeight, OriginalVerifyExpertFormats, OriginalVerifyGeometry, OriginalVerifyMoeBinding,
+    OriginalVerifyMoeLayerWeights, PCIE, PCIE_FAST, PlanLayout, ROUTER, ROUTER_LEGACY, Result, Rows, S2_HITS, SHARED,
+    WINDOW_LAYERS, admit, handle, native_head_row_bytes, proj,
 };
 
 /// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the
@@ -75,6 +75,7 @@ pub(crate) fn shared_attributes(_knobs: &MoeKnobs) -> Vec<(&'static AssetSpec, &
     Vec::new()
 }
 impl MoeKnobs {
+    #[cfg(any(test, feature = "expert-tier-probe"))]
     pub(crate) fn mode17() -> Self {
         Self {
             native_router: true,
@@ -82,7 +83,7 @@ impl MoeKnobs {
             native_experts: true,
             native_bf16: true,
             native_bf16_extra: true,
-            dispatch: NativeHeadDispatch::default(),
+            dispatch: super::NativeHeadDispatch::default(),
             gu_swiglu: false,
         }
     }
@@ -136,7 +137,12 @@ pub(super) fn expert_blob(gu_type: u32, d_type: u32, n_embd: usize, n_ff: usize)
     Ok(ExpertBlob { gu_type, d_type, n_embd, n_ff, gu_row, d_row, up_off, down_off, bytes })
 }
 fn expert_dims_supported((qg, qd): (usize, usize), n_embd: usize, n_ff: usize) -> bool {
-    qg != 0 && qd != 0 && n_embd % qg == 0 && n_ff % qd == 0 && n_embd % 256 == 0 && (n_ff * n_embd) % 256 == 0
+    qg != 0
+        && qd != 0
+        && n_embd.is_multiple_of(qg)
+        && n_ff.is_multiple_of(qd)
+        && n_embd.is_multiple_of(256)
+        && (n_ff * n_embd).is_multiple_of(256)
 }
 impl OriginalVerifyExpertFormats {
     /// Every pair must be one `native_expert_grouped` has kernels for at these dimensions; anything else

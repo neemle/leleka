@@ -1,7 +1,6 @@
 //! Host model of the q pre-scale and FP16 hi/lo split the prompt attention kernels apply, with exact
 //! binary16 rounding and conversion helpers (round to nearest even), so tests can reproduce the kernel numerics.
 
-
 /// The q pre-scale the kernels apply before the hi/lo FP16 split (exact, power of two): returns `(qe, qup,
 /// qdown)` where `qm < 2^qe`, `qup = 2^(14-qe)`, `qdown = scale_log2 * 2^(qe-14)`; an all-zero q gives `qe = 0`.
 pub fn q_prescale(qm: f32, scale_log2: f32) -> (i32, f32, f32) {

@@ -6,7 +6,8 @@ name: Rust port
 #   port-typecheck  Linux-only crates (cuda-driver with the cuda-driver feature, leleka-runtime) type-checked, not run
 #   port-oracles    the sampler host shim over the checked-in oracle fixtures (the live Python differentials and the oracle
 #                   generators needed the vendored Strata tree, removed in STRA-406)
-#   port-linux-tests  Docker Linux harness (scripts/linux-tests/run.sh); optional until branch claude/port-linux-tests merges
+#   port-linux-tests  Docker Linux harness (scripts/linux-tests/run.sh): the Linux-gated tests, the fake-libcuda mock gates
+#                   and the compile-refusal gates
 # Type-checking is not execution: nothing here runs the Linux-gated tests or any GPU smoke.
 
 on:
@@ -32,8 +33,6 @@ jobs:
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Fast path (fmt, Clippy, tests on host-buildable crates)
-        # Known fmt/Clippy debt in leleka-model-format and the Linux-only crates is reported as warnings;
-        # set STRICT_DEBT=1 to make it fatal once the owners have cleaned it up.
         run: scripts/check-local.sh --fast
 
   port-typecheck:
@@ -48,17 +47,14 @@ jobs:
         run: >-
           cargo check --locked --target x86_64-unknown-linux-gnu --all-targets
           -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime
-      - name: Format and Clippy debt report for the Linux-only crates (informational)
-        continue-on-error: true
+      - name: Format and Clippy of the Linux-only crates
         run: |
           cargo fmt -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
           cargo clippy --locked --target x86_64-unknown-linux-gnu --no-deps -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime --all-targets -- -D warnings
 
   port-oracles:
-    # The sampler host shim over the checked-in oracle fixtures. Optional until it has run green on the hosted runner;
-    # the committed goldens are replayed by port-fast regardless.
+    # The sampler host shim over the checked-in oracle fixtures.
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install build tools
@@ -71,30 +67,17 @@ jobs:
         run: scripts/check-local.sh --port
 
   port-linux-tests:
-    # Docker Linux harness that runs the Linux-gated tests of leleka-cuda-driver and leleka-runtime (mock driver, no
-    # GPU). The script is created on branch claude/port-linux-tests; until it is merged this job reports "absent"
-    # and stays green. Optional: a failure does not block the other jobs.
+    # Docker Linux harness that runs the Linux-gated tests of the CUDA crates (mock driver, no GPU).
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: present
-        run: |
-          if [ -x scripts/linux-tests/run.sh ]; then
-            echo 'present=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'present=false' >> "$GITHUB_OUTPUT"
-            echo 'scripts/linux-tests/run.sh is absent (branch claude/port-linux-tests is not merged); skipping'
-          fi
       - name: Linux test harness
-        if: steps.present.outputs.present == 'true'
         # Docker is part of the hosted runner image. Copy mode streams the source into the test container, so nothing is
         # bind-mounted and the container leaves no root-owned files in the checkout.
         env:
           LELEKA_TEST_COPY_SOURCE: '1'
         run: scripts/linux-tests/run.sh
-      - name: Fake-libcuda mock gates (CPU-only ELF protocol tests of the driver)
-        if: steps.present.outputs.present == 'true'
+      - name: Fake-libcuda mock gates and compile-refusal gates (CPU only)
         env:
           LELEKA_TEST_COPY_SOURCE: '1'
         run: scripts/linux-tests/run.sh --mocks

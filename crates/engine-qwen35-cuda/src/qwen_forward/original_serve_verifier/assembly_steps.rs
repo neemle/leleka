@@ -2,10 +2,10 @@
 //! Each step keeps the profile spans and the failure ownership of the whole assembly.
 
 use super::{
-    AssembleFailure, AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput,
-    OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyQsaJournal,
-    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, QSA_CLUSTER_DEFAULT, QsaOwners,
-    Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry, window_cap_after,
+    AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput, OriginalQsaMappedJournal,
+    OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyQsaJournal, OriginalVerifyResources,
+    OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, QSA_CLUSTER_DEFAULT, QsaOwners, Rc, ServeFailure,
+    VerifyWeights, gdn_layer_priors, verify_geometry, window_cap_after,
 };
 use leleka_cuda_driver::{
     DeviceRef, OriginalHcShape, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry,

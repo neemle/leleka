@@ -2,10 +2,12 @@
 //! owners, with the driver's own window receipt as the authority for what ran and what may be committed.
 
 use super::{
-    CommittedWindow, DraftCompletion, DraftLimits, Error, FirstDraftSeed, NativeServeHost, NativeServePort,
-    NativeWindow, OriginalNativeHeadGraphResources, OriginalServePort, OriginalVerifyGraphResources,
-    OriginalVerifyWindow, RefCell, Result, profile, trace_draft_line,
+    CommittedWindow, DraftCompletion, DraftLimits, Error, NativeServeHost, NativeServePort, NativeWindow,
+    OriginalNativeHeadGraphResources, OriginalServePort, OriginalVerifyGraphResources, OriginalVerifyWindow, RefCell,
+    Result, profile,
 };
+#[cfg(test)]
+use super::{FirstDraftSeed, trace_draft_line};
 
 impl<'ctx, R, H> OriginalServePort for NativeServePort<'ctx, R, H>
 where
@@ -172,6 +174,7 @@ where
         }
         drained
     }
+    #[cfg(test)]
     fn draft_first(
         &mut self,
         first: FirstDraftSeed<'_, H::Seed>,
@@ -184,6 +187,7 @@ where
         trace_draft_line(self.decode.trace_draft, (cell, 0), &c);
         Ok(c)
     }
+    #[cfg(test)]
     fn drain_first(&mut self) -> Result<()> {
         self.host.drain_first()
     }

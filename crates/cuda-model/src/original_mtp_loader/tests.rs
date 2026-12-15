@@ -183,7 +183,7 @@ fn coupled_setup_plan_follows_setup_coupled() {
     }
     match on.coupled(Some(1000)).unwrap() {
         CoupledPlan::Allocate { scratch, inverse_map, .. } => {
-            assert_eq!(scratch, 64 * 8 / 1); // one split list
+            assert_eq!(scratch, 64 * 8); // one split list
             assert_eq!(inverse_map, 248_320 * 4);
         }
         other => panic!("{other:?}"),

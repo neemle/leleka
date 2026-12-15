@@ -339,7 +339,7 @@ mod tests {
         let (_cells, w) = words();
         let before = original_verify_live_count();
         let r = Registration::new(w);
-        assert!(original_verify_live_count() >= before + 1);
+        assert!(original_verify_live_count() > before);
         drop(r);
         assert_eq!(original_verify_live_count(), before);
     }

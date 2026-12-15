@@ -1,8 +1,8 @@
 //! One latest device recurrence per layer; immutable host state remains canonical.
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, MirrorAuthority, ReadoutClaim,
-    RecurrenceOperands, Result, TokenLayer, allocate, download, driver_error, preflight_budget, validate_values,
-    GdnShape,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnShape, GdnStateKey, MirrorAuthority,
+    ReadoutClaim, RecurrenceOperands, Result, TokenLayer, allocate, download, driver_error, preflight_budget,
+    validate_values,
 };
 use std::{cell::Cell, rc::Rc};
 // In-place fused T1 candidate (STRA-169): needs the private resident buffer, key and candidate constructor.

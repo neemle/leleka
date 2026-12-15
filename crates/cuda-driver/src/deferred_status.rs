@@ -8,14 +8,15 @@
 //! and the same refusal, but moves the *host's look* at them:
 //!   1. the words are zeroed by a stream-ordered memset (no upload, no wait);
 //!   2. after the kernels the words are copied by a stream-ordered DtoH into a pinned slot and an event is recorded
-//!   behind the copy;
+//!      behind the copy;
 //!   3. every other stream (and the legacy default stream) is ordered after that event on the device, which replaces
-//!   the context
+//!      the context
 //!      drain that used to order the next producer after this one (the host does not wait);
 //!   4. the slot is evaluated by `resolve`, in order, with the unchanged evaluation (`evaluate`): when the ring of 64
-//!   slots is full, and
+//!      slots is full, and
 //!      at the points where results leave the device (final-row reads, preview/finish of the phase, row-lease
 //!      teardown).
+//!
 //! A failing slot poisons the context exactly like the immediate check does (every later driver call refuses with
 //! `ContextPoisoned`) and returns the same error class and label as the immediate path would have, only later: work
 //! enqueued after the failing run has executed on its output, but nothing of it is observable (no row is read back,
@@ -220,14 +221,20 @@ mod device {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn pending() -> usize {
         STATE.with(|cell| cell.borrow().as_ref().map_or(0, |s| s.live.len()))
     }
 }
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+pub(crate) use device::pending;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use device::{begin, finish, resolve};
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use device::pending;
 
 #[cfg(not(all(
     feature = "cuda-driver",

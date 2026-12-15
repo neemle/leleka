@@ -4,8 +4,8 @@ use super::super::session::{
     chunk::{GdnChunkRow, GdnChunkStart},
 };
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnPrior, LayerId, Result, Stage, TokenLayer, allocate, chain,
-    download, driver_error, validate_values, GdnShape,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnPrior, GdnShape, LayerId, Result, Stage, TokenLayer, allocate,
+    chain, download, driver_error, validate_values,
 };
 #[cfg(test)]
 use super::{CandidatePair, upload};

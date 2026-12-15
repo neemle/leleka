@@ -131,7 +131,10 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             (_, Err(_)) => Err(LoanError::Failed),
         };
         match outcome {
-            Ok(()) => Ok(self.receive(owners, end)),
+            Ok(()) => {
+                self.receive(owners, end);
+                Ok(())
+            }
             Err(_) => {
                 self.failed.set(true);
                 Err((Error::InvalidQwenShape, owners))

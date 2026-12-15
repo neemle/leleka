@@ -20,7 +20,7 @@ pub(super) fn time_scores_and_topk(
     let guard = context.enter().expect("enter");
     let ad = |b: &DeviceBuffer<'_>| A::Address(handle(b));
     let (nq_arg, blocks_arg) = (A::I32(nq as i32), A::I64(max_blocks as i64));
-    let mut sa: Vec<A> = [&pooled_d, &dead_d, &qidx_d, &steps_d].into_iter().map(|b| ad(b)).collect();
+    let mut sa: Vec<A> = [&pooled_d, &dead_d, &qidx_d, &steps_d].into_iter().map(&ad).collect();
     sa.extend([nq_arg, blocks_arg, ad(&scores_d)]);
     let mut sa = KernelArguments::new(sa);
     let scores_us =

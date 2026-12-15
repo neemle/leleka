@@ -119,7 +119,10 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
         let stats = self.state.stats;
         self.state.marks.push([stats.vram_entries, stats.pcie_entries, stats.cpu_entries]);
-        if self.state.usage.is_empty() || self.adapt_every == 0 || next_round % u64::from(self.adapt_every) != 0 {
+        if self.state.usage.is_empty()
+            || self.adapt_every == 0
+            || !next_round.is_multiple_of(u64::from(self.adapt_every))
+        {
             return Ok(());
         }
         // `if (!pending.empty()) return true;`: the previous swaps are still in flight (no decay either)
@@ -153,7 +156,7 @@ fn note_swap_poll() {
 impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
     fn admit_group(&self, rows: &OriginalVerifyCpuRows<'_>) -> Result<usize> {
         let (layer, shape) = (rows.layer, self.state.shape);
-        if layer >= shape.layers || rows.ids.is_empty() || rows.ids.len() % shape.selected != 0 {
+        if layer >= shape.layers || rows.ids.is_empty() || rows.ids.len().rem_euclid(shape.selected) != 0 {
             return Err(Error::InvalidDimension);
         }
         Ok(layer)
@@ -273,10 +276,10 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         }
     }
     fn measure_pcie_lag(&mut self, sink: &OriginalVerifyCpuSink<'_, 'ctx>, split: &GroupSplit) {
-        if !split.pcie_experts.is_empty() {
-            if let Some(lag) = self.state.pcie_lag.as_mut() {
-                lag.measure(|| sink.copies_landed().unwrap_or(true));
-            }
+        if !split.pcie_experts.is_empty()
+            && let Some(lag) = self.state.pcie_lag.as_mut()
+        {
+            lag.measure(|| sink.copies_landed().unwrap_or(true));
         }
     }
     /// How equal-gain swaps compete for the cap: the port's low-layer-first order unless `LELEKA_ADAPT_TIE_SPREAD`.

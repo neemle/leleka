@@ -1,8 +1,8 @@
 //! The kind mapping and the role shapes under each kernel set.
 
 use super::{native_input, native_out, role_shapes};
-use crate::qwen_forward::contract::{Error, Stage};
 use crate::model_binding::weight_binding::{QsaMatrixKind as M, QsaMatrixRole as R};
+use crate::qwen_forward::contract::{Error, Stage};
 use leleka_cuda_driver::{FLASH_NEXT, QWEN4_35B, QsaNativeKind as N, QsaWidths};
 
 #[test]

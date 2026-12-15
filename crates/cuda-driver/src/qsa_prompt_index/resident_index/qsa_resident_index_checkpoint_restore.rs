@@ -64,8 +64,8 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         }
         let image_sizes = [sizes(self.context.serving_geometry())[0], 1536, 512, 4];
         let sizes = std::array::from_fn(|i| w.sizes[i]);
-        for i in 0..4 {
-            std::mem::swap(&mut self.image[i], &mut w.buffers[i]);
+        for (i, (image, buffer)) in self.image.iter_mut().zip(w.buffers.iter_mut()).enumerate() {
+            std::mem::swap(image, buffer);
             w.sizes[i] = image_sizes[i];
         }
         let placement = Placement { owner: self, workspace: w, sizes };

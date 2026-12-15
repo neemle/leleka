@@ -41,15 +41,6 @@ macro_rules! step {
     }};
 }
 
-macro_rules! need {
-    ($name:expr, $e:expr) => {
-        match step!($name, $e) {
-            Some(v) => v,
-            None => return,
-        }
-    };
-}
-
 #[path = "original_serve_preflight_probe/preflight_00_sealed_asset_report.rs"]
 mod preflight_00_sealed_asset_report;
 

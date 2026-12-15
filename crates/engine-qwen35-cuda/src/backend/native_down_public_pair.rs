@@ -22,7 +22,6 @@ use std::{
 mod long_public_preflight;
 use leleka_gateway_text::prompt as public_renderer;
 // Files, request framing and counters shared with the candidate-only proofs (native_down_candidate_only.rs).
-#[path = "native_down_pair_io.rs"]
 mod pair_io;
 use pair_io::*;
 // One actual owner generation, and the run of the pair on the one loaded owner.

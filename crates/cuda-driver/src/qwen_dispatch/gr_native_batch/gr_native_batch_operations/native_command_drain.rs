@@ -87,7 +87,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
             if !eligible[stage] {
                 continue;
             }
-            for row in readback.chunks_exact(32) {
+            for row in readback.as_chunks::<32>().0.iter() {
                 let flag =
                     u32::from_le_bytes(row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?);
                 if flag & !1 != 0 {
@@ -216,7 +216,6 @@ impl<'ctx> GrNativeBatch<'ctx> {
         w0: ffi::BufferHandle,
         flags: ffi::BufferHandle,
     ) -> Result<()> {
-        let t = self.tokens as i64;
         args.push(self.scan(7, 10240, 3)?);
         args.push(self.scan(12, 4, 6)?);
         self.push_mix_kernel_args(args, w0, flags)

@@ -50,9 +50,9 @@ struct IncrementalCapture {
 mod incremental_sdet;
 
 mod capture_admit;
-pub use capture_admit::*;
+use capture_admit::*;
 mod provisional_expert_source;
-pub use provisional_expert_source::*;
+use provisional_expert_source::*;
 mod provisional_expert_source_incremental;
 mod provisional_expert_source_test_hooks;
 mod qwen4_exp_artifact;

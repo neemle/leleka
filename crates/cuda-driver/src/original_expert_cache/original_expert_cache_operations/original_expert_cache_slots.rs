@@ -185,7 +185,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.owners[slot] = Some(plan.to);
         // From here the slot holds neither expert until the copy is fenced.
         self.states[slot] = State::NeedsRefill;
-        self.swap_sources.push(RetainedFill::Mapped { bank, spans });
+        self.swap_sources.push(RetainedFill::Mapped { bank, spans: Box::new(spans) });
         let guard = self.context.enter()?;
         let operation = self.copy_swap_sources(plan.handle, plan.capacity);
         let result = combine(operation, guard.finish());

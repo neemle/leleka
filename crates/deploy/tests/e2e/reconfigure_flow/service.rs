@@ -27,12 +27,7 @@ pub(super) fn ask(fixture: &Fixture, request: &Request, limit: Duration) -> Outc
         {
             return outcome;
         }
-        assert!(
-            started.elapsed() < limit,
-            "no answer to {}; logs:\n{}",
-            request.id,
-            fixture.logs()
-        );
+        assert!(started.elapsed() < limit, "no answer to {}; logs:\n{}", request.id, fixture.logs());
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -52,18 +47,9 @@ pub(super) fn start(name: &str) -> Service {
     profile.kar_source = KarSource::Memfd;
     let config = fixture.write_state(profile);
     let memfd = inheritable_sealed_memfd(&vec![7u8; 100_000]);
-    let supervisor = start_supervisor(
-        &fixture,
-        &config,
-        Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)),
-    );
+    let supervisor = start_supervisor(&fixture, &config, Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)));
     let first = fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
-    Service {
-        fixture,
-        supervisor,
-        _memfd: memfd,
-        first,
-    }
+    Service { fixture, supervisor, _memfd: memfd, first }
 }
 
 impl Service {

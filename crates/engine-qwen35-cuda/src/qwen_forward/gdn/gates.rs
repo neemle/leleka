@@ -4,8 +4,8 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    CandidatePair, Context, DeviceBuffer, Error, InputBindingError, POOL_OVERRIDE, RecurrenceOperands, Result, Stage,
-    driver_error, GdnShape,
+    CandidatePair, Context, DeviceBuffer, Error, GdnShape, InputBindingError, POOL_OVERRIDE, RecurrenceOperands,
+    Result, Stage, driver_error,
 };
 
 /// The device copies one `gates` call owns: alpha and beta always, dt and a only when no resident copy is lent.

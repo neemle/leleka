@@ -46,7 +46,7 @@ pub(super) fn layout_options(capacity: usize, max_cells: usize) -> PrefillLayout
     }
 }
 
-//// `(ggml kind, bytes per 10 blocks)` of the embedding kinds `OriginalMtpEmbedding::native` admits
+/// `(ggml kind, bytes per 10 blocks)` of the embedding kinds `OriginalMtpEmbedding::native` admits
 /// (`row_bytes == 10 * per`).
 const EMBED_BYTES_PER_TEN_BLOCKS: [(i32, usize); 15] = [
     (16, 66),

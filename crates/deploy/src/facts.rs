@@ -8,6 +8,7 @@ use std::{
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "test-fakes", derive(serde::Deserialize))]
 pub struct Gpu {
     pub index: u32,
     pub name: String,
@@ -19,6 +20,7 @@ pub struct Gpu {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "test-fakes", derive(serde::Deserialize))]
 pub struct Memory {
     pub total: u64,
     pub available: u64,
@@ -78,10 +80,8 @@ pub struct ProbeRequest {
 }
 
 /// Directories where a Windows `nvidia-smi.exe` lives when it is not in `PATH`.
-pub const WINDOWS_NVIDIA_SMI_DIRS: [&str; 2] = [
-    "C:\\Windows\\System32",
-    "C:\\Program Files\\NVIDIA Corporation\\NVSMI",
-];
+pub const WINDOWS_NVIDIA_SMI_DIRS: [&str; 2] =
+    ["C:\\Windows\\System32", "C:\\Program Files\\NVIDIA Corporation\\NVSMI"];
 
 /// The DLL that stands for each soname the Linux preflight looks up (`facts.libs` keeps the soname keys on both OSes).
 pub const WINDOWS_LIBRARIES: [(&str, &str); 3] = [
@@ -98,6 +98,9 @@ mod linux;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(feature = "test-fakes", target_os = "linux"))]
+mod test_host;
 
 mod parsers;
 #[cfg(target_os = "linux")]

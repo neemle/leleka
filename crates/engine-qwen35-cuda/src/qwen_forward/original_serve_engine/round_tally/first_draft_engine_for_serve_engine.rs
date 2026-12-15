@@ -23,12 +23,12 @@ impl<P: OriginalServePort> OriginalFirstDraftEngine<P::Seed> for OriginalServeEn
         }
         Ok(())
     }
-    fn full_first_seed(&mut self, seed: &P::Seed, cell: i64, token: i32, coupled: bool) -> Result<DraftPick> {
+    fn full_first_seed(&mut self, _seed: &P::Seed, cell: i64, token: i32, coupled: bool) -> Result<DraftPick> {
         self.usable()?;
         if !matches!(self.first, FirstStage::Idle) {
             return Err(Error::IdentityMismatch);
         }
-        let first = FirstDraftSeed { seed, t: self.max_t, cell, token };
+        let first = FirstDraftSeed { seed: std::marker::PhantomData, cell, token };
         let limits = DraftLimits { max_drafts: self.max_drafts, min_p: self.min_p };
         let completion = self.port.draft_first(first, limits, coupled)?;
         completion.validate(self.vocabulary, self.max_drafts.max(1), cell, 0)?;

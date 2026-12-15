@@ -2,16 +2,12 @@
 //! (`.part` files), verified assets carry a stamp (path, size, mtime) so a re-run does not hash 140 GB again,
 //! generated files are rewritten only when their content changes, and secrets are never rotated.
 use crate::{
-    config::{
-        ENV_HEADER, GATEWAY_TOKEN_ENV, RUNTIME_TOKEN_ENV, RunConfig, merge_env, new_token,
-        to_file_text,
-    },
+    config::{ENV_HEADER, GATEWAY_TOKEN_ENV, RUNTIME_TOKEN_ENV, RunConfig, merge_env, new_token, to_file_text},
     facts::parse_env_file,
     http,
     layout::{BINARIES, MANIFEST, MTP_FILES, Paths},
     plan::{
-        CUBLAS_SHA256, CUBLAS_URL, CUBLAS_VERSION, Context, FsState, Mode, Step, StepState,
-        UnitScopeTag, plan_steps,
+        CUBLAS_SHA256, CUBLAS_URL, CUBLAS_VERSION, Context, FsState, Mode, Step, StepState, UnitScopeTag, plan_steps,
     },
     profile::ARCHIVE_BYTES,
     supervisor::{valid_token, write_private},
@@ -58,31 +54,27 @@ pub struct Changes {
 mod tests;
 
 mod downloads;
+mod host_actions;
 mod model_assets;
 mod preparation;
-mod host_actions;
 mod service_unit;
 mod state_records;
-pub use downloads::{
-    init_api_key, install_cublas, provision_expert_profile, write_secrets_and_env,
+pub use downloads::{init_api_key, install_cublas, provision_expert_profile, write_secrets_and_env};
+pub use host_actions::{
+    fetch_status, fetch_status_with_key, install_binaries, make_dirs, probe_ready_at, probe_ready_with_key, run_tool,
+    unit_text,
 };
 #[cfg(unix)]
 pub use model_assets::lookup_user;
-pub use model_assets::{
-    ensure_kar, extract_tokenizer, fetch_and_verify_model, import_mtp_pack, write_configs,
-};
+pub use model_assets::{ensure_kar, extract_tokenizer, fetch_and_verify_model, import_mtp_pack, write_configs};
 pub use preparation::{config_of, prepare, replan};
-pub use host_actions::{
-    fetch_status, fetch_status_with_key, install_binaries, make_dirs, probe_ready_at,
-    probe_ready_with_key, run_tool, unit_text,
-};
 use service_unit::kar_runs_tool;
 #[cfg(unix)]
 pub use service_unit::{chown_tree, ensure_service_user, hand_over_to_service_user};
 pub use service_unit::{install_unit, start_unit, wait_ready};
 pub use state_records::{
-    binaries_state, cublas_lib_dirs, desired_ld_library_path, file_stamp, gather_fs, probe_ready,
-    render_configs, say, sha256_file, stamp_current, stamp_path,
+    binaries_state, cublas_lib_dirs, desired_ld_library_path, file_stamp, gather_fs, probe_ready, render_configs, say,
+    sha256_file, stamp_current, stamp_path,
 };
 use state_records::{mtp_complete, write_stamp};
 

@@ -158,7 +158,7 @@ impl Retry {
 
 /// What a freshly opened cache decided: keep it, or it was closed and the plan shrunk (`None`: nothing fits).
 enum Settled<'ctx> {
-    Keep(OriginalExpertCache<'ctx>),
+    Keep(Box<OriginalExpertCache<'ctx>>),
     Retry,
     Nothing,
 }
@@ -221,7 +221,7 @@ impl<'ctx> Settled<'ctx> {
     /// `Some(result)` ends the retry; `None` goes round again with the shrunk plan.
     fn finish(self, retry: &Retry) -> Option<Option<OriginalExpertCache<'ctx>>> {
         match self {
-            Settled::Keep(cache) => Some(Some(keep(cache, retry))),
+            Settled::Keep(cache) => Some(Some(keep(*cache, retry))),
             Settled::Retry => None,
             Settled::Nothing => Some(None),
         }
@@ -246,7 +246,7 @@ fn squeeze<'ctx>(
     let free =
         usable_room(cache.zero_written_free_info().map_err(driver)?, context.budget_bytes(), context.allocated_bytes());
     if free >= retry.reserve.saturating_sub(64 << 20) {
-        return Ok(Settled::Keep(cache));
+        return Ok(Settled::Keep(Box::new(cache)));
     }
     let mut give = retry.reserve.saturating_sub(free).checked_add(64 << 20).ok_or(Error::Overflow)?;
     if free < 16 << 20 {

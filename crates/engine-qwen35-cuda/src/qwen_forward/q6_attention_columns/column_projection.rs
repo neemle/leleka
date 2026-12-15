@@ -196,7 +196,7 @@ pub(super) fn project_impl<'source, 'ctx>(
     target: ColumnTarget,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
     let ColumnTarget { key: ColumnKey { layer, role }, is_retained: retain } = target;
-    let _owner_wall_scope = wall_scope(role);
+    wall_scope(role);
     if retain && role != Role::GdnQkv {
         return Err(Error::IdentityMismatch);
     }

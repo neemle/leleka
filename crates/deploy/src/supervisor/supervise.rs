@@ -101,29 +101,17 @@ impl ServiceSupervisor {
         // 5. drain: API first so streams end with a terminal event, then the gateway and the engine.
         self.set_phase(Phase::Draining, "draining");
         self.log.line("stopping: API, gateway, engine");
-        self.kill_children(&mut [
-            Some(&mut running.api),
-            Some(&mut running.gateway),
-            Some(&mut running.engine),
-        ])
-        .await;
+        self.kill_children(&mut [Some(&mut running.api), Some(&mut running.gateway), Some(&mut running.engine)]).await;
         self.pids = [None; 3];
         result
     }
 
     fn daemon_args(&self) -> Vec<String> {
-        vec![
-            "--config".to_owned(),
-            self.paths.daemon_config().display().to_string(),
-        ]
+        vec!["--config".to_owned(), self.paths.daemon_config().display().to_string()]
     }
 
     fn api_args(&self) -> Vec<String> {
-        vec![
-            "serve".to_owned(),
-            "--config".to_owned(),
-            self.paths.strata_config().display().to_string(),
-        ]
+        vec!["serve".to_owned(), "--config".to_owned(), self.paths.strata_config().display().to_string()]
     }
 
     fn spawn_gateway(&self) -> Result<Child, Flow> {
@@ -171,8 +159,7 @@ impl ServiceSupervisor {
         };
         self.pids[2] = api.id();
         if let Err(flow) = self.wait_api_ready(&mut api).await {
-            self.kill_children(&mut [Some(&mut api), Some(engine), Some(gateway)])
-                .await;
+            self.kill_children(&mut [Some(&mut api), Some(engine), Some(gateway)]).await;
             return Err(flow);
         }
         Ok(api)
@@ -211,10 +198,7 @@ impl ServiceSupervisor {
                 return Step::Go;
             }
         };
-        match self
-            .reconfigure(request, &mut r.engine, &mut r.gateway, &mut r.api)
-            .await
-        {
+        match self.reconfigure(request, &mut r.engine, &mut r.gateway, &mut r.api).await {
             Ok(()) => {
                 r.ready_since = self.clock.now();
                 r.watchdog.reset();
@@ -231,16 +215,11 @@ impl ServiceSupervisor {
             &[
                 ("status", text.as_str().into()),
                 ("restarts_total", self.restarts_total.into()),
-                (
-                    "msg",
-                    "the API reports not-ready until the engine is back".into(),
-                ),
+                ("msg", "the API reports not-ready until the engine is back".into()),
             ],
         );
         let why = format!("the engine process exited ({text})");
-        let result = self
-            .recover_engine(&mut r.engine, &mut r.gateway, &mut r.ready_since, why)
-            .await;
+        let result = self.recover_engine(&mut r.engine, &mut r.gateway, &mut r.ready_since, why).await;
         r.recovered(result)
     }
 
@@ -262,11 +241,7 @@ impl ServiceSupervisor {
             }
             watchdog::Verdict::Suspect(why) => {
                 if self.health_note != why {
-                    self.log.event(
-                        leleka_obs::Level::Warn,
-                        "health",
-                        &[("finding", why.as_str().into())],
-                    );
+                    self.log.event(leleka_obs::Level::Warn, "health", &[("finding", why.as_str().into())]);
                 }
                 self.note_health(&why);
                 Step::Go
@@ -292,9 +267,7 @@ impl ServiceSupervisor {
         if let Err(flow) = self.hard_kill(&mut r.engine).await {
             return Step::End(Err(flow));
         }
-        let result = self
-            .recover_engine(&mut r.engine, &mut r.gateway, &mut r.ready_since, why)
-            .await;
+        let result = self.recover_engine(&mut r.engine, &mut r.gateway, &mut r.ready_since, why).await;
         r.recovered(result)
     }
 
@@ -303,13 +276,8 @@ impl ServiceSupervisor {
             r.gateway_restarts = 0;
         }
         r.gateway_restarts += 1;
-        let fields = [
-            ("status", text.as_str().into()),
-            ("restart", r.gateway_restarts.into()),
-            ("of", 3u32.into()),
-        ];
-        self.log
-            .event(leleka_obs::Level::Warn, "gateway_exit", &fields);
+        let fields = [("status", text.as_str().into()), ("restart", r.gateway_restarts.into()), ("of", 3u32.into())];
+        self.log.event(leleka_obs::Level::Warn, "gateway_exit", &fields);
         if r.gateway_restarts > 3 {
             return Ok(Step::End(fail(1, "the gateway keeps dying")));
         }
@@ -327,11 +295,7 @@ impl ServiceSupervisor {
             r.api_restarts = 0;
         }
         r.api_restarts += 1;
-        let fields = [
-            ("status", text.as_str().into()),
-            ("restart", r.api_restarts.into()),
-            ("of", 5u32.into()),
-        ];
+        let fields = [("status", text.as_str().into()), ("restart", r.api_restarts.into()), ("of", 5u32.into())];
         self.log.event(leleka_obs::Level::Warn, "api_exit", &fields);
         if r.api_restarts > 5 {
             return Ok(Step::End(fail(1, "the API keeps dying")));
@@ -348,14 +312,7 @@ impl ServiceSupervisor {
     /// One look at `GET /metrics` (the control plane's own view of the worker and the active request) for the hang
     /// detector.
     pub(super) async fn sample_health(&self) -> watchdog::Sample {
-        match http::get(
-            self.api_addr,
-            "/metrics",
-            Some(&self.api_key),
-            Duration::from_secs(5),
-        )
-        .await
-        {
+        match http::get(self.api_addr, "/metrics", Some(&self.api_key), Duration::from_secs(5)).await {
             Ok(response) if response.status == 200 => watchdog::parse_metrics(&response.body),
             Ok(response) => watchdog::Sample::Unreachable(format!("HTTP {}", response.status)),
             Err(why) => watchdog::Sample::Unreachable(why),
@@ -365,12 +322,7 @@ impl ServiceSupervisor {
     /// Keep the log directory bounded (`logs.rs`).
     pub(super) fn enforce_logs(&self) {
         let policy = logs::Policy {
-            limit: self
-                .config
-                .logs
-                .limit_mib
-                .saturating_mul(1 << 20)
-                .max(1 << 20),
+            limit: self.config.logs.limit_mib.saturating_mul(1 << 20).max(1 << 20),
             keep: self.config.logs.keep,
         };
         for (path, outcome) in logs::enforce(&self.paths.logs(), policy) {
@@ -381,9 +333,7 @@ impl ServiceSupervisor {
                     &[("file", path.display().to_string().as_str().into())],
                 ),
                 Ok(false) => {}
-                Err(error) => self
-                    .log
-                    .line(&format!("cannot rotate {}: {error}", path.display())),
+                Err(error) => self.log.line(&format!("cannot rotate {}: {error}", path.display())),
             }
         }
     }

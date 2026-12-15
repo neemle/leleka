@@ -1,6 +1,6 @@
 //! Immutable, owner-bound recurrent candidates. Session is the sole publisher.
 use super::super::contract::{Error, LayerId, Position, Result, TokenLayer};
-use super::{validate_values, GdnShape};
+use super::{GdnShape, validate_values};
 use crate::model_binding::weight_binding::BindingIdentity;
 use std::rc::{Rc, Weak};
 
@@ -236,13 +236,7 @@ mod tests {
     }
     fn assert_nan_state_refused(prior: &GdnPrior, identity: TokenLayer) {
         assert_eq!(
-            GdnPending::new(
-                prior,
-                identity,
-                vec![f32::NAN; 786_432].into_boxed_slice(),
-                zeros(30_720).unwrap()
-            )
-            .err(),
+            GdnPending::new(prior, identity, vec![f32::NAN; 786_432].into_boxed_slice(), zeros(30_720).unwrap()).err(),
             Some(Error::NonFinite)
         );
     }
@@ -256,9 +250,7 @@ mod tests {
         let prior = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
         assert_prior_bound_to_owner(&prior, &binding, &owner, layer, pos);
         let rival = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
-        let pending =
-            GdnPending::new(&prior, identity, zeros(786_432).unwrap(), zeros(30_720).unwrap())
-                .unwrap();
+        let pending = GdnPending::new(&prior, identity, zeros(786_432).unwrap(), zeros(30_720).unwrap()).unwrap();
         assert_eq!(pending.validate(&rival, identity), Err(Error::IdentityMismatch));
         assert_eq!(pending.validate(&prior, identity), Ok(()));
         let next = pending.into_prior();

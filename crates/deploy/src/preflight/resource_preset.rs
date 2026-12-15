@@ -20,20 +20,12 @@ pub(super) fn check_resource_preset(needs: &Needs, checks: &mut Vec<Check>) {
         ));
     }
     for warning in &plan.warnings {
-        checks.push(check(
-            "resources",
-            Level::Warn,
-            "resource preset",
-            warning.clone(),
-            None,
-        ));
+        checks.push(check("resources", Level::Warn, "resource preset", warning.clone(), None));
     }
 }
 
 fn preset_summary(plan: &ResourcePlan) -> Check {
-    let workers = plan
-        .cpu_workers
-        .map_or("default".to_owned(), |w| w.to_string());
+    let workers = plan.cpu_workers.map_or("default".to_owned(), |w| w.to_string());
     pass(
         "resources",
         "resource preset",

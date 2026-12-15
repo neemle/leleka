@@ -7,9 +7,7 @@
 use super::contract::{Dimension, Error, Position, Result, Stage, TokenId};
 use super::dense_weight_cache::{DenseWeightCache, PleResident};
 use super::session::QwenStepTxn;
-use crate::model_binding::weight_binding::{
-    BindingIdentity, InputBindingError, ModelBinding, VOCABULARY,
-};
+use crate::model_binding::weight_binding::{BindingIdentity, InputBindingError, ModelBinding, VOCABULARY};
 
 mod hash;
 use super::kar_ple_cache as kar_cache;

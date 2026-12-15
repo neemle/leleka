@@ -4,7 +4,7 @@ use super::{
     BindingIdentity, Cell, ChunkEdge, ChunkReadout, Context, DenseWeightCache, DeviceBuffer, Error, GdnChunkDevice,
     GdnChunkMicro, GdnChunkRow, GdnChunkSeal, GdnChunkStart, GdnPrior, GdnRowQueue, ModelBinding, Rc, ReadoutDownload,
     Result, allocate, download, download_unchecked, driver_error, micro_rows, pool_enabled, preflight_budget, upload,
-    validate_values, GdnShape,
+    validate_values,
 };
 
 mod chunk_device_batch_compute;

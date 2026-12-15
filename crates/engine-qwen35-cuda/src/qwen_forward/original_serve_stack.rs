@@ -60,8 +60,7 @@ use crate::model_binding::weight_binding::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, DeviceRef, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy,
-    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats,
-    PrefillLayoutOptions,
+    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats, PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
 

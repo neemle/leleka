@@ -4,9 +4,9 @@
 use crate::qwen_forward::gdn::shape_of;
 
 use super::{
-    BindingIdentity, Cell, Context, DeviceBuffer, Error, MirrorAuthority, Product, QK_RESERVE, qk_bytes, QkScratch, Rc,
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnShape, MirrorAuthority, Product, QK_RESERVE, QkScratch, Rc,
     RecurrenceBorrow, RecurrenceParts, RefCell, Result, Role, ScalarRecurrenceBorrow, TokenLayer, allocate, download,
-    driver_error, GdnShape,
+    driver_error, qk_bytes,
 };
 
 pub(super) fn allocate_qk_slot<'ctx>(context: &'ctx Context<'ctx>) -> Result<DeviceBuffer<'ctx>> {

@@ -73,7 +73,7 @@ pub(in super::super) enum Admit {
 
 /// The staged operands, or the outcome that ends the call before the first block.
 pub(in super::super) enum Stage {
-    Ready(Staged),
+    Ready(Box<Staged>),
     Done(DraftKvOutcome),
 }
 
