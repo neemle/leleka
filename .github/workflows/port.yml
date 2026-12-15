@@ -26,9 +26,9 @@ jobs:
   port-fast:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake python3
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake python3
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Fast path (fmt, Clippy, tests on host-buildable crates)
@@ -39,9 +39,9 @@ jobs:
   port-typecheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake python3
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake python3
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy --target x86_64-unknown-linux-gnu
       - name: Type-check the Linux-gated crates (no tests are run)
@@ -60,9 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake git python3
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake git python3
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Port oracles (sampler host shim over the checked-in fixtures)
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: present
         run: |
           if [ -x scripts/linux-tests/run.sh ]; then
@@ -86,13 +86,10 @@ jobs:
             echo 'present=false' >> "$GITHUB_OUTPUT"
             echo 'scripts/linux-tests/run.sh is absent (branch claude/port-linux-tests is not merged); skipping'
           fi
-      - name: Install Docker
-        if: steps.present.outputs.present == 'true'
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
       - name: Linux test harness
         if: steps.present.outputs.present == 'true'
-        # The job runs in a container and uses the host's Docker daemon: the checkout path does not exist on that host,
-        # so the harness copies the source into the test container instead of bind-mounting it.
+        # Docker is part of the hosted runner image. Copy mode streams the source into the test container, so nothing is
+        # bind-mounted and the container leaves no root-owned files in the checkout.
         env:
           LELEKA_TEST_COPY_SOURCE: '1'
         run: scripts/linux-tests/run.sh

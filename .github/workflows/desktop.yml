@@ -6,6 +6,7 @@ on:
     paths: ['desktop-core/**', 'desktop/**', '.github/workflows/desktop.yml', 'rust-toolchain.toml', 'scripts/install-pinned-rustup.sh', 'Cargo.toml', 'Cargo.lock']
   pull_request:
     paths: ['desktop-core/**', 'desktop/**', '.github/workflows/desktop.yml', 'rust-toolchain.toml', 'scripts/install-pinned-rustup.sh', 'Cargo.toml', 'Cargo.lock']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -19,9 +20,9 @@ jobs:
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates build-essential python3 python-is-python3
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates build-essential python3 python-is-python3
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Format
@@ -34,7 +35,7 @@ jobs:
       - name: Hardware smoke (no inference)
         # desktop-core ships six binaries and no default-run: name the one this smoke test runs
         run: cargo run --locked --manifest-path desktop-core/Cargo.toml --bin strata-desktop -- hardware
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Restore desktop dependencies

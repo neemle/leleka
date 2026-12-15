@@ -14,9 +14,13 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # Docker is part of the hosted runner image; installing the distribution's docker.io would conflict with it.
       - name: Install build tools
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy docker.io
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy
+      # Also run by check-local.sh; first here so that a broken publishing grant fails before the long build.
+      - name: Release publisher contract
+        run: python3 scripts/test-github-release.py
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Local checks
@@ -25,17 +29,14 @@ jobs:
         run: scripts/test-cuda-fixed-ptx.sh
 
   linux-static-cli:
-    permissions:
-      contents: read
-      releases: write
     needs: verify
     runs-on: ubuntu-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install musl toolchain
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy docker.io docker-buildx systemd
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy systemd
       - name: Install pinned Rust and target
         run: |
           scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
@@ -150,11 +151,37 @@ jobs:
             docker image rm "$image"
             rm "$receipt"
           fi
-      - name: Publish exact four-file CLI preview through Gitea
+      - name: Check the four release files without publishing
+        run: python3 scripts/publish-github-release.py --verify-only --profile cli --target "$GITHUB_SHA" --directory dist
+      - name: Hand the release files to the publishing job
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-preview
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  # The only jobs with a write token are the two publishers; neither runs for a pull request.
+  publish-preview:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: write
+    needs: linux-static-cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: cli-preview
+          path: dist
+      - name: Publish exact four-file CLI preview
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
+          python3 scripts/publish-github-release.py \
             --repository "$GITHUB_REPOSITORY" --profile cli \
             --tag "cli-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" \
             --title "CLI preview ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
@@ -164,11 +191,9 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Docker CLI and verify runner daemon
-        run: |
-          command -v docker >/dev/null 2>&1 || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io; }
-          docker version
+      - uses: actions/checkout@v7
+      - name: Verify runner Docker daemon
+        run: docker version
       - name: Build actual CLI-only scratch image
         run: |
           set -euo pipefail
@@ -208,21 +233,21 @@ jobs:
 
   release-cli:
     permissions:
-      contents: read
-      releases: write
+      contents: write
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux-static-cli, linux-cli-container]
     runs-on: ubuntu-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
+          persist-credentials: false
       - name: Require the exact gated tag commit
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install musl toolchain
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3
       - name: Install pinned Rust and target
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
       - name: Rebuild static CLI at the exact gated tag
@@ -256,11 +281,11 @@ jobs:
           } > dist/ELF-AUDIT.txt
           cd dist
           sha256sum leleka-api-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
-      - name: Publish verified tagged CLI preview through Gitea
+      - name: Publish verified tagged CLI preview
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
+          python3 scripts/publish-github-release.py \
             --repository "$GITHUB_REPOSITORY" --profile cli --tag "$GITHUB_REF_NAME" --target "$GITHUB_SHA" \
             --title "Strata Next ${GITHUB_REF_NAME}" \
             --notes 'CLI/control-plane preview rebuilt at the exact tag after CLI and container gates passed. CUDA engine and model files are not included.' \

@@ -201,7 +201,7 @@ python3 "${repo_root}/scripts/test-static-cuda-elf.py"
 python3 "${repo_root}/scripts/test-linux-package.py"
 python3 "${repo_root}/scripts/test-runtime-image.py"
 python3 "${repo_root}/scripts/test-ple-config-parity.py"
-python3 "${repo_root}/scripts/test-gitea-release.py"
+python3 "${repo_root}/scripts/test-github-release.py"
 
 # leleka-cuda-driver and leleka-runtime build only for Linux; on other hosts the type-check above is the check.
 if [[ "${host_os}" == Linux ]]; then

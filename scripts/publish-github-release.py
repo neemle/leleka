@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Publish verified CLI or privately built CUDA previews through Gitea's API v1."""
+"""Publish verified CLI or privately built CUDA previews as GitHub pre-releases."""
 import argparse
 import hashlib
-import http.client
-import ipaddress
 import json
 import os
 from pathlib import Path
 import re
-import ssl
 import stat
+import subprocess
 import sys
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import quote
 
 PACKAGE_BINARY = 'leleka-api-linux-x86_64-musl'
 PACKAGE_ASSETS = {PACKAGE_BINARY, 'PROVENANCE.json'}
@@ -20,7 +18,8 @@ ASSETS = PACKAGE_ASSETS | IMAGE_ASSETS | {'SHA256SUMS', 'IMAGE-SHA256SUMS'}
 STATIC_IMAGE_ASSETS = {'runtime-image.tar', 'IMAGE-PROVENANCE.json'}
 STATIC_ASSETS = PACKAGE_ASSETS | STATIC_IMAGE_ASSETS | {'SHA256SUMS', 'IMAGE-SHA256SUMS'}
 CLI_ASSETS = {PACKAGE_BINARY, 'BUILD-PROVENANCE.txt', 'ELF-AUDIT.txt', 'SHA256SUMS'}
-CHUNK_SIZE = 1024 * 1024
+UPLOAD_URL = 'https://uploads.github.com'
+API_TIMEOUT_SECONDS = 1800
 
 
 def file_sha256(path):
@@ -162,168 +161,53 @@ def verify_artifacts(directory, target, profile='cuda'):
     return {path.name: {'size': path.stat().st_size, 'sha256': file_sha256(path)} for path in paths}
 
 
-def parse_api_url(api_url):
-    parts = urlsplit(api_url)
-    if (parts.scheme not in {'http', 'https'} or not parts.hostname or parts.username or parts.password or
-            parts.query or parts.fragment or not parts.path.rstrip('/').endswith('/api/v1')):
-        raise ValueError('API URL must be a Gitea /api/v1 base URL')
-    if parts.scheme == 'http':
-        try:
-            local = ipaddress.ip_address(parts.hostname).is_loopback
-        except ValueError:
-            local = parts.hostname == 'localhost'
-        if not local:
-            raise ValueError('non-loopback Gitea API must use verified HTTPS')
-    if parts.hostname in {'github.com', 'api.github.com'}:
-        raise ValueError('API URL must identify Gitea, not GitHub')
-    prefix = parts.path.rstrip('/')
-    return parts, prefix
+class GitHubReleases:
+    """The three calls of one publication, made by the `gh` client with the caller's token."""
+
+    def __init__(self, repository, token):
+        self.releases = f'repos/{repository}/releases'
+        # The token travels in the environment only: argument lists are visible to other processes.
+        self.environment = dict(os.environ, GH_TOKEN=token, GH_PROMPT_DISABLED='1')
+
+    def call(self, arguments, body=None):
+        result = subprocess.run(['gh', 'api', *arguments], input=body, capture_output=True,
+                                env=self.environment, timeout=API_TIMEOUT_SECONDS, check=False)
+        if result.returncode != 0:
+            # Only the status leaves this function; the response text may repeat what was sent.
+            status = re.search(rb'HTTP ([0-9]{3})', result.stderr)
+            reason = f'HTTP {status[1].decode()}' if status else f'gh exit {result.returncode}'
+            raise RuntimeError(f'GitHub API call failed: {reason}')
+        value = json.loads(result.stdout)
+        if not isinstance(value, dict):
+            raise ValueError('GitHub response must be a JSON object')
+        return value
+
+    def create(self, payload):
+        return self.call(['--method', 'POST', self.releases, '--input', '-'], json.dumps(payload).encode('utf-8'))
+
+    def upload(self, release_id, path):
+        url = f'{UPLOAD_URL}/{self.releases}/{release_id}/assets?name={quote(path.name)}'
+        return self.call(['--method', 'POST', '--header', 'Content-Type: application/octet-stream',
+                          url, '--input', str(path)])
+
+    def finalize(self, release_id):
+        return self.call(['--method', 'PATCH', f'{self.releases}/{release_id}', '--input', '-'], b'{"draft":false}')
 
 
-def connection(parts):
-    cls = http.client.HTTPSConnection if parts.scheme == 'https' else http.client.HTTPConnection
-    return cls(parts.hostname, parts.port, timeout=300, **({'context': ssl.create_default_context()} if parts.scheme == 'https' else {}))
+def upload_asset(releases, release_id, path, expected):
+    asset = releases.upload(release_id, path)
+    # `digest` is GitHub's own SHA-256 of the bytes it stored.
+    if (asset.get('name') != path.name or asset.get('state') != 'uploaded' or
+            asset.get('size') != expected['size'] or asset.get('digest') != 'sha256:' + expected['sha256']):
+        raise ValueError(f'GitHub did not confirm the exact bytes of the asset: {path.name}')
+    return {'name': path.name, **expected}
 
 
-def request_json(parts, prefix, path, token, payload, method='POST', expected_status=201):
-    body = json.dumps(payload, separators=(',', ':')).encode('utf-8')
-    conn = connection(parts)
-    try:
-        conn.request(method, prefix + path, body=body,
-                     headers={'Authorization': f'token {token}', 'Content-Type': 'application/json',
-                              'Accept': 'application/json'})
-        response = conn.getresponse()
-        data = response.read(1024 * 1024 + 1)
-        if len(data) > 1024 * 1024:
-            raise ValueError('Gitea response exceeds size limit')
-        if response.status != expected_status:
-            raise RuntimeError(f'Gitea API returned HTTP {response.status}')
-        result = json.loads(data)
-        if not isinstance(result, dict):
-            raise ValueError('Gitea response must be a JSON object')
-        return result
-    finally:
-        conn.close()
-
-
-def upload_asset(parts, prefix, path, token, asset, expected, repository, tag):
-    name = asset.name
-    route = prefix + path + '/assets?' + urlencode({'name': name})
-    fd = os.open(asset, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    conn = None
-    try:
-        source_stat = os.fstat(fd)
-        if not stat.S_ISREG(source_stat.st_mode):
-            raise ValueError(f'not a regular artifact file: {name}')
-        size = source_stat.st_size
-        if size != expected['size']:
-            raise ValueError(f'artifact size changed after verification: {name}')
-        conn = connection(parts)
-        conn.putrequest('POST', route)
-        conn.putheader('Authorization', f'token {token}')
-        conn.putheader('Content-Type', 'application/octet-stream')
-        conn.putheader('Content-Length', str(size))
-        conn.putheader('Accept', 'application/json')
-        conn.endheaders()
-        digest = hashlib.sha256()
-        sent = 0
-        with os.fdopen(fd, 'rb') as source:
-            fd = -1
-            while sent < size:
-                block = source.read(min(CHUNK_SIZE, size - sent))
-                if not block:
-                    raise ValueError(f'artifact was truncated during upload: {name}')
-                sent += len(block)
-                digest.update(block)
-                conn.send(block)
-            if digest.hexdigest() != expected['sha256']:
-                raise ValueError(f'artifact content changed after verification: {name}')
-        response = conn.getresponse()
-        data = response.read(1024 * 1024 + 1)
-        if len(data) > 1024 * 1024:
-            raise ValueError('Gitea response exceeds size limit')
-        if response.status != 201:
-            raise RuntimeError(f'Gitea asset upload returned HTTP {response.status}')
-        metadata = json.loads(data)
-        if not isinstance(metadata, dict):
-            raise ValueError('Gitea asset response must be a JSON object')
-        if metadata.get('name') != name or metadata.get('size') != size:
-            raise ValueError(f'Gitea returned mismatched asset metadata: {name}')
-        verify_uploaded_asset(parts, token, metadata, expected, repository, tag)
-        return {'name': name, 'size': size}
-    finally:
-        if fd >= 0:
-            os.close(fd)
-        if conn is not None:
-            conn.close()
-
-
-def validate_download_url(parts, url, allowed_paths):
-    if not isinstance(url, str):
-        raise ValueError('Gitea asset lacks its download URL')
-    asset_url = urlsplit(url)
-    if (asset_url.scheme != parts.scheme or asset_url.hostname != parts.hostname or
-            (asset_url.port or (443 if asset_url.scheme == 'https' else 80)) !=
-            (parts.port or (443 if parts.scheme == 'https' else 80)) or
-            asset_url.username or asset_url.password or asset_url.query or asset_url.fragment or
-            asset_url.path not in allowed_paths):
-        raise ValueError('Gitea asset URL must match its same-origin release or attachment route')
-    return asset_url
-
-
-def verify_uploaded_asset(parts, token, metadata, expected, repository, tag):
-    # Gitea POST may return the UUID attachment route; later reads may return
-    # the exact release route. Both are bound to the same uploaded asset.
-    # Validate every hop before sending a scoped token; never follow foreign URLs.
-    base_path = parts.path.rstrip('/').removesuffix('/api/v1')
-    repo_path = base_path + '/' + repository
-    release_path = f"{repo_path}/releases/download/{tag}/{metadata['name']}"
-    url = metadata.get('browser_download_url')
-    attachment = metadata.get('uuid')
-    if not isinstance(attachment, str) or not re.fullmatch(
-            r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', attachment):
-        raise ValueError('Gitea asset lacks a valid attachment UUID')
-    attachment_paths = {f'{base_path}/attachments/{attachment}',
-                        f'{repo_path}/attachments/{attachment}',
-                        f'{repo_path}/releases/attachments/{attachment}'}
-    initial_paths = {release_path} | attachment_paths
-    for hop in range(3):
-        asset_url = validate_download_url(parts, url, initial_paths if hop == 0 else attachment_paths)
-        conn = connection(parts)
-        try:
-            conn.request('GET', asset_url.path, headers={'Authorization': f'token {token}'})
-            response = conn.getresponse()
-            if response.status in {301, 302, 303, 307, 308}:
-                if hop == 2:
-                    raise ValueError('Gitea asset verification exceeds two redirects')
-                location = response.getheader('Location')
-                if not location:
-                    raise ValueError('Gitea asset redirect lacks its location')
-                candidate = urljoin(url, location)
-                validate_download_url(parts, candidate, attachment_paths)
-                url = candidate
-                continue
-            if response.status != 200:
-                raise RuntimeError(f'Gitea asset verification returned HTTP {response.status}')
-            digest = hashlib.sha256()
-            total = 0
-            while block := response.read(min(CHUNK_SIZE, expected['size'] - total + 1)):
-                total += len(block)
-                if total > expected['size']:
-                    raise ValueError('Gitea uploaded asset exceeds its verified size')
-                digest.update(block)
-            if total != expected['size'] or digest.hexdigest() != expected['sha256']:
-                raise ValueError('Gitea uploaded asset checksum mismatch')
-            return
-        finally:
-            conn.close()
-
-
-def publish(api_url, repository, token, tag, target, title, notes, directory, profile='cuda'):
+def publish(repository, token, tag, target, title, notes, directory, profile='cuda', client=GitHubReleases):
     if not token:
-        raise ValueError('GITEA_TOKEN is required')
+        raise ValueError('GITHUB_TOKEN is required')
     if not isinstance(token, str) or len(token) > 512 or any(not 33 <= ord(char) <= 126 for char in token):
-        raise ValueError('GITEA_TOKEN must be bounded printable ASCII without whitespace')
+        raise ValueError('GITHUB_TOKEN must be bounded printable ASCII without whitespace')
     repo_parts = repository.split('/')
     if len(repo_parts) != 2 or any(part in {'.', '..'} or not re.fullmatch(r'[A-Za-z0-9_.-]+', part)
                                    for part in repo_parts):
@@ -335,47 +219,48 @@ def publish(api_url, repository, token, tag, target, title, notes, directory, pr
         raise ValueError('tag does not match the explicit preview profile')
     if not re.fullmatch(r'[0-9a-f]{40}', target):
         raise ValueError('target must be a full lowercase Git SHA')
-    parts, prefix = parse_api_url(api_url)
     hashes = verify_artifacts(directory, target, profile)
-    owner, repo = repo_parts
-    release = request_json(parts, prefix, f'/repos/{owner}/{repo}/releases', token,
-                           {'tag_name': tag, 'target_commitish': target, 'name': title,
-                            'body': notes, 'draft': True, 'prerelease': True})
+    releases = client(repository, token)
+    # A draft has no tag yet; the release and its tag appear only after every asset is confirmed.
+    release = releases.create({'tag_name': tag, 'target_commitish': target, 'name': title,
+                               'body': notes, 'draft': True, 'prerelease': True})
     release_id = release.get('id')
     if (type(release_id) is not int or release_id <= 0 or release.get('draft') is not True or
             release.get('prerelease') is not True or release.get('tag_name') != tag or
             release.get('target_commitish') != target):
-        raise ValueError('Gitea did not confirm the exact draft prerelease identity')
-    asset_route = f'/repos/{owner}/{repo}/releases/{release_id}'
-    uploaded = []
-    for name in sorted(hashes):
-        uploaded.append(upload_asset(parts, prefix, asset_route, token, directory / name, hashes[name], repository, tag))
-    finalized = request_json(parts, prefix, asset_route, token, {'draft': False},
-                             method='PATCH', expected_status=200)
-    if finalized.get('id') != release_id or finalized.get('draft') is not False:
-        raise ValueError('Gitea did not confirm publication of the complete preview release')
-    return {'release_id': release_id, 'release_url': release.get('html_url'),
-            'tag': tag, 'target': target, 'assets': [dict(uploaded_asset, sha256=hashes[uploaded_asset['name']]['sha256'])
-                                                      for uploaded_asset in uploaded]}
+        raise ValueError('GitHub did not confirm the exact draft prerelease identity')
+    assets = [upload_asset(releases, release_id, directory / name, hashes[name]) for name in sorted(hashes)]
+    finalized = releases.finalize(release_id)
+    if (finalized.get('id') != release_id or finalized.get('draft') is not False or
+            finalized.get('prerelease') is not True or finalized.get('tag_name') != tag):
+        raise ValueError('GitHub did not confirm publication of the complete preview release')
+    return {'release_id': release_id, 'release_url': finalized.get('html_url'),
+            'tag': tag, 'target': target, 'assets': assets}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--api-url', default=os.environ.get('GITHUB_API_URL'), required=os.environ.get('GITHUB_API_URL') is None)
-    parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY'), required=os.environ.get('GITHUB_REPOSITORY') is None)
+    parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY'))
     parser.add_argument('--profile', choices=['cli', 'cuda', 'static-cuda'], required=True)
-    parser.add_argument('--tag', required=True)
+    parser.add_argument('--tag')
     parser.add_argument('--target', required=True)
-    parser.add_argument('--title', required=True)
-    parser.add_argument('--notes', required=True)
+    parser.add_argument('--title')
+    parser.add_argument('--notes')
     parser.add_argument('--directory', type=Path, required=True)
+    parser.add_argument('--verify-only', action='store_true',
+                        help='check the artifact directory and stop: no token, no network, nothing published')
     args = parser.parse_args()
+    if not args.verify_only and None in (args.repository, args.tag, args.title, args.notes):
+        parser.error('publishing needs --repository, --tag, --title and --notes')
     try:
-        result = publish(args.api_url, args.repository, os.environ.get('GITEA_TOKEN', ''),
-                         args.tag, args.target, args.title, args.notes, args.directory, args.profile)
+        if args.verify_only:
+            result = verify_artifacts(args.directory, args.target, args.profile)
+        else:
+            result = publish(args.repository, os.environ.get('GITHUB_TOKEN', ''), args.tag, args.target,
+                             args.title, args.notes, args.directory, args.profile)
         print(json.dumps(result, sort_keys=True))
-    except (ValueError, OSError, RuntimeError, http.client.HTTPException, json.JSONDecodeError) as error:
-        print(f'Gitea release publication failed: {error}', file=sys.stderr)
+    except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f'GitHub release publication failed: {error}', file=sys.stderr)
         raise SystemExit(1)
 
 
