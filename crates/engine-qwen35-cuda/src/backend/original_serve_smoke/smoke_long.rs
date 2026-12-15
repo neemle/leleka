@@ -185,7 +185,7 @@ impl Passes {
             leleka_cuda_driver::compute_drain::set_issue_depth(depth);
             // bit 0: the expert stream, bit 1: all-zero uploads as memsets while it is in flight
             crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE
-                .store((v & 1) as i8, std::sync::atomic::Ordering::Relaxed);
+                .store((v & 1), std::sync::atomic::Ordering::Relaxed);
             leleka_cuda_driver::compute_drain::set_zero_memset(v & 2 != 0);
             eprintln!("long-smoke pass={pass} stream_override={v} depth={depth}");
         }

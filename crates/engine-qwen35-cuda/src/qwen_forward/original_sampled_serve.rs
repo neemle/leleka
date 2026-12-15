@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn windows_equal_the_existing_host_helpers() {
         let served = SampledServe::new(&SamplerParams { seed: 5, ..request() }, 1, true).unwrap();
-        let consumed: Vec<i32> = (0..30).map(|i| (i * 7 % 50) as i32).collect();
+        let consumed: Vec<i32> = (0..30).map(|i| (i * 7 % 50)).collect();
         for t in 1..=8usize {
             let window: Vec<i32> = (0..t as i32).map(|i| 100 + i).collect();
             let staged = served.window(31, &consumed, &window).unwrap();
