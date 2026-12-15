@@ -42,6 +42,6 @@ refuse 'buffer outlives context' 'cannot move out of.*context.*because it is bor
 refuse 'vector output alias' 'cannot borrow.*buffer.*as mutable because it is also borrowed as immutable' \
   "use leleka_cuda_driver::Driver;fn main(){${context}let mut buffer=context.allocate(4).unwrap();context.vector_add_f32(&buffer,&buffer,&mut buffer).unwrap();}"
 refuse 'matvec output alias' 'cannot borrow.*buffer.*as mutable because it is also borrowed as immutable' \
-  "use leleka_cuda_driver::Driver;fn main(){${context}let mut buffer=context.allocate(4).unwrap();context.matvec_f32(&buffer,&buffer,&mut buffer,1,1).unwrap();}"
+  "use leleka_cuda_driver::{Driver,MatvecDims};fn main(){${context}let mut buffer=context.allocate(4).unwrap();context.matvec_f32(&buffer,&buffer,&mut buffer,MatvecDims{rows:1,columns:1}).unwrap();}"
 refuse 'Q5 output alias' 'cannot borrow.*w.*as mutable because it is also borrowed as immutable' \
   "use leleka_cuda_driver::{Driver,Q5KProjectionShape};fn main(){${context}let mut w=context.allocate(176).unwrap();let x=context.allocate(1024).unwrap();context.q5_k_q8_1(&w,&x,&mut w,Q5KProjectionShape{rows:1,columns:256}).unwrap();}"

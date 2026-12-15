@@ -28,10 +28,10 @@ rc=0
 step() { echo "=== mock gate: $1"; shift; "$@" || { echo "!!! FAILED: $*" >&2; rc=1; }; }
 export LELEKA_CUDA_MOCK_HARNESS=1
 step mock_driver env MOCK_CUDA_ADD_PTX="$src/vector_add.ptx" MOCK_CUDA_MATVEC_PTX="$src/matvec.ptx" \
-  LELEKA_CUDA_MOCK_ROOT="$work" "${cargo_test[@]}" --test mock_driver -- --exact isolated_cpu_elf_matrix --ignored --test-threads=1
+  LELEKA_CUDA_MOCK_ROOT="$work" "${cargo_test[@]}" --test mock_driver -- --exact isolated_cpu_elf_matrix::isolated_cpu_elf_matrix --ignored --test-threads=1
 step q5_mock env MOCK_CUDA_Q5_PTX="$src/q5_k_q8_1.ptx" LELEKA_CUDA_Q5_MOCK_ROOT="$work" \
   "${cargo_test[@]}" --test q5_mock -- --exact isolated_q5_protocol_matrix --ignored --test-threads=1
 step q6_mock env MOCK_CUDA_Q5_PTX="$src/q5_k_q8_1.ptx" MOCK_CUDA_Q6_PTX="$src/q6_k_q8_1.ptx" LELEKA_CUDA_Q6_MOCK_ROOT="$work" \
-  "${cargo_test[@]}" --test q6_mock -- --exact isolated_q6_protocol_matrix --ignored --test-threads=1
+  "${cargo_test[@]}" --test q6_mock -- --exact isolated_q6_protocol_matrix::isolated_q6_protocol_matrix --ignored --test-threads=1
 step compile_refusals bash "$root/scripts/linux-tests/refusals-inside.sh"
 exit $rc
