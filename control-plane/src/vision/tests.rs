@@ -1,18 +1,14 @@
 //! Tests of the encoder client against the fake `strata-vision` script (moved out of vision.rs, STRA-338 S7).
 
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 
+/// The fake encoder in one mode: the fixture itself is the executable and reads its log directory and mode from
+/// the two paths (see its header), so no script is written and executed by this multithreaded test process.
 fn fake(dir: &Path, mode: &str) -> VisionConfig {
-    let exe = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_vision.sh");
-    let wrapper = dir.join(format!("vision-{mode}.sh"));
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{}' {mode} '{}' \"$@\"\n", exe.display(), dir.display()))
-        .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     VisionConfig {
-        exe: wrapper,
-        mmproj: "/m/mmproj.gguf".into(),
-        model: "/m/model.gguf".into(),
+        exe: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_vision.sh"),
+        mmproj: dir.join("mmproj.gguf"),
+        model: dir.join(format!("{mode}.gguf")),
         gpu: false,
         threads: None,
         max_tokens: None,
