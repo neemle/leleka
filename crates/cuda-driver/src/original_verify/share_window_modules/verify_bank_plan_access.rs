@@ -169,13 +169,6 @@ impl<'ctx> OriginalVerifyRow<'ctx> {
         }
         Ok(())
     }
-    pub(crate) fn residual(&self) -> Result<crate::ffi::BufferHandle> {
-        self.validate_context(self.physical.context)?;
-        let bytes = self.physical.layout.geometry.hc * self.physical.layout.geometry.n * 4;
-        let s = self.physical.layout.span("R")?;
-        let b = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        handle(b)?.checked_subspan(b.len(), s.offset + self.row * bytes, bytes)
-    }
 }
 impl<'ctx> OriginalVerifyWindow<'ctx> {
     pub fn rows(&self) -> usize {
@@ -211,9 +204,6 @@ impl<'ctx> OriginalVerifyWindow<'ctx> {
     }
     pub(crate) fn residuals(&self) -> Result<crate::ffi::BufferHandle> {
         self.alias("R", self.rows * self.physical.layout.geometry.hc * self.physical.layout.geometry.n * 4)
-    }
-    pub(crate) fn tokens(&self) -> Result<crate::ffi::BufferHandle> {
-        self.alias("tok", self.rows * 4)
     }
     pub(in super::super) fn alias(&self, name: &str, bytes: usize) -> Result<crate::ffi::BufferHandle> {
         self.validate_context(self.physical.context)?;

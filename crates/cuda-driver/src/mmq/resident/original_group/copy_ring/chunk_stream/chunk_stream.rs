@@ -254,9 +254,6 @@ impl ChunkStream {
             crate::compute_drain::take_blocking_report()
         );
     }
-    pub(in super::super) fn api(&self) -> &Api {
-        &self.core.api
-    }
 }
 impl Drop for ChunkStream {
     fn drop(&mut self) {

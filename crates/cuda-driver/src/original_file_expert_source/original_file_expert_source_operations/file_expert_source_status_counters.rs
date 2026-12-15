@@ -2,8 +2,8 @@
 //! residency and pinned-byte counters, per-layer begin, and the host metadata charge and admission of extra bytes.
 
 use super::{
-    Context, Error, Exchange, GIB, LayerRole, META_CAP, NONE, OriginalFileExpertSource, OriginalFileSourceCounters,
-    Result, SOURCE_CAP, Stage, abi, available_memory, size_of,
+    Error, Exchange, GIB, LayerRole, META_CAP, NONE, OriginalFileExpertSource, OriginalFileSourceCounters, Result,
+    SOURCE_CAP, Stage, abi, available_memory, size_of,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
@@ -13,13 +13,6 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         }
         self.metadata_bytes()?;
         self.lease.validate_current().map_err(|_| Error::InvalidSize)
-    }
-    pub(crate) fn validate_context(&self, c: &Context<'_>) -> Result<()> {
-        self.live()?;
-        if !std::ptr::eq(c, self.context) {
-            return Err(Error::UnexpectedContext);
-        }
-        Ok(())
     }
     pub(in super::super) fn parts(&self, l: usize, e: usize) -> Result<[&[u8]; 3]> {
         self.key(l, e)?;

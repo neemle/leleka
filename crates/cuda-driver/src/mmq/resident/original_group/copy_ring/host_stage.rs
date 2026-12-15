@@ -31,8 +31,6 @@ pub(super) struct Job {
 
 /// The default memory priority of a thread on Windows.
 const NORMAL_PRIORITY: u8 = 5;
-/// The priority of the layers whose experts are not meant to stay cached.
-const LOW_PRIORITY: u8 = 1;
 
 struct Wake {
     generation: u32,

@@ -146,28 +146,6 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     pub(crate) fn identity(&self) -> usize {
         self as *const Self as usize
     }
-    /// Only driver siblings can bind actual image pointers into captured kernels.
-    /// The aggregate retains this actual owner after the short borrow ends.
-    pub(crate) fn with_image<R>(
-        &self,
-        layer: usize,
-        consume: impl FnOnce([&DeviceBuffer<'ctx>; 4], &DeviceBuffer<'ctx>) -> Result<R>,
-    ) -> Result<R> {
-        self.validate_context(self.context)?;
-        if layer >= self.layers() {
-            return Err(Error::InvalidQwenShape);
-        }
-        let i = self.index(layer)?;
-        consume(
-            [
-                i.image[0].as_ref().ok_or(Error::ContextPoisoned)?,
-                i.image[1].as_ref().ok_or(Error::ContextPoisoned)?,
-                i.image[2].as_ref().ok_or(Error::ContextPoisoned)?,
-                i.image[3].as_ref().ok_or(Error::ContextPoisoned)?,
-            ],
-            &self.gamma[layer],
-        )
-    }
     pub(crate) fn with_committed_index<R>(
         &self,
         layer: usize,

@@ -8,7 +8,6 @@ use std::rc::Rc;
 // The `pub const` sizes below are the frozen TRAINED-context (262144 cells) values and are kept for the
 // public API; every internal use derives the size of the serving context of its Context from
 // `Context::serving_geometry()`, which equals these at the default (asserted in `leleka-context`).
-pub const QSA_PROMPT_MAX_CELLS: usize = 262144;
 /// Device bytes of one layer at the DEFAULT resident window (32768 cells); a configured `--kv-resident`
 /// window changes it (`QsaPromptKv::allocated_bytes` reports the actual owner).
 pub const QSA_PROMPT_RESIDENT_BYTES: usize = 34_865_152 + 163_904;

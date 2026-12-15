@@ -181,7 +181,6 @@ impl OriginalVerifyLayout {
 /// The sizes the span table is derived from.
 struct Derived {
     plan_i32: usize,
-    max_in: usize,
     scratch_floats: usize,
     max_blocks: usize,
     s2: usize,
@@ -193,12 +192,11 @@ impl Derived {
         let cap = g.max_t * g.k;
         let ptr_off = align(4 + (cap + 1) + cap + cap, 2)?;
         let plan_i32 = add(add(ptr_off, 4 * cap)?, cap + 2)?;
-        let max_in = g.n.max(g.value_heads * 128).max(g.heads * g.head_dim);
         let scratch_floats = add(mul(g.selection.div_ceil(64), g.heads * (g.head_dim + 2))?, 64)?;
         let max_blocks = g.max_cells / g.index_block + 2;
         let s2 = shared_scratch_bytes(g, cap)?;
         let native = native_scratch_bytes(g, cap)?;
-        Ok(Self { plan_i32, max_in, scratch_floats, max_blocks, s2, native })
+        Ok(Self { plan_i32, scratch_floats, max_blocks, s2, native })
     }
 }
 

@@ -102,6 +102,7 @@ pub enum GdnFusedStage {
     /// The updated recurrent state `[128][48][128]`.
     State,
 }
+#[cfg(test)]
 const STAGES: [GdnFusedStage; SLOTS] = [
     GdnFusedStage::Qkv,
     GdnFusedStage::Z,

@@ -55,17 +55,6 @@ impl Api {
         };
         code == 0
     }
-    pub(crate) fn can_write_u32(&self) -> bool {
-        self.write_value.is_some()
-    }
-    /// `cuStreamWriteValue32` of a device-visible mapped host word after every earlier operation of the stream
-    /// (no host callback thread). `MissingSymbol` when the driver lacks the call.
-    pub(crate) fn write_u32_after(&self, s: usize, device_address: u64, value: u32) -> Result<()> {
-        let f = self.write_value.ok_or(Error::MissingSymbol("cuStreamWriteValue32_v2"))?;
-        // SAFETY: `device_address` is the device alias of a live 4-byte mapped host word the caller keeps allocated
-        // past this stream's fence.
-        check("cuStreamWriteValue32_v2", unsafe { f(s as Handle, device_address, value, 0) })
-    }
     /// Flag B after the copies: a stream write of the device alias when the driver takes it, else (or after one
     /// refusal) the host callback raising the mapped host word.
     pub(crate) fn raise_flag_after(&self, s: usize, host_word: usize, device_address: u64, value: u32) -> Result<()> {

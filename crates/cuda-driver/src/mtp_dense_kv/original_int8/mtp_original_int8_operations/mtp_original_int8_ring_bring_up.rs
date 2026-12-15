@@ -62,7 +62,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         let origin = Rc::new(Origin);
         let physical = Rc::new(PhysicalRing {
             context: c,
-            origin: origin.clone(),
+            _origin: origin.clone(),
             sizes,
             buffers: std::array::from_fn(|_| None),
             modules: std::array::from_fn(|_| None),

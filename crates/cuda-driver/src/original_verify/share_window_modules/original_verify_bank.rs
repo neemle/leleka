@@ -52,7 +52,6 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         Ok(OriginalVerifyRow {
             physical: self.physical.clone(),
             generation: self.generation,
-            row,
             position: self.staged.position + row,
         })
     }

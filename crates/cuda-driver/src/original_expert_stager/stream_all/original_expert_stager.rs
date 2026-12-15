@@ -189,23 +189,6 @@ impl OriginalStreamAllForward<'_, '_, '_, '_, '_> {
         self.scope.healthy()?;
         consumer(self.scope.compute.as_mut().ok_or(Error::ContextPoisoned)?)
     }
-    /// The cache prefix and Stage handles were admitted from the genuine Rows
-    /// before it moved. The exact ascending all-expert issuer/copy/used order is
-    /// identical to consume_layer above; this method returns no numerical proof.
-    pub(crate) fn consume_layer(
-        &mut self,
-        rows: &OriginalPromptRows<'_, '_, '_>,
-        layer: u8,
-        experts: &[u32],
-        producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.validate_rows(rows)?;
-        self.scope.check_layer(layer, experts)?;
-        self.scope.walk_layer(layer, experts, producer, |scope, layer, e| {
-            let index = usize::from(layer - scope.first) * scope.experts + e as usize;
-            self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)
-        })
-    }
 }
 impl<'member, 'ctx> OriginalStreamAllMember<'member, 'ctx> {
     pub(crate) fn expert(&self) -> u32 {

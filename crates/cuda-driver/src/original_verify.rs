@@ -145,7 +145,6 @@ pub struct OriginalVerifyBank<'ctx> {
 pub struct OriginalVerifyRow<'ctx> {
     physical: Rc<Physical<'ctx>>,
     generation: u64,
-    row: usize,
     position: usize,
 }
 /// Actual whole residual/token bank from a successful completed window.

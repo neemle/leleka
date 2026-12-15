@@ -98,17 +98,6 @@ impl OriginalFileSourceBlob<'_, '_> {
     pub fn pinned(&self) -> bool {
         self.alias.is_some()
     }
-    pub(crate) fn device_alias(&self, context: &Context<'_>) -> Result<Option<u64>> {
-        self.source.validate_context(context)?;
-        Ok(self.alias)
-    }
-    pub(crate) fn validate_context(&self, context: &Context<'_>) -> Result<()> {
-        self.source.validate_context(context)?;
-        if self.bytes.len() != self.source.layer_bytes[self.layer] {
-            return Err(Error::InvalidSize);
-        }
-        Ok(())
-    }
 }
 impl<'ctx> Context<'ctx> {
     pub fn original_file_expert_source(

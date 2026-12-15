@@ -58,6 +58,7 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
     pub(crate) fn for_probe(lease: OriginalPromptRows<'arena, 'loan, 'ctx>) -> Self {
         Self { lease }
     }
+    #[cfg(test)]
     pub(crate) fn lease(&self) -> &OriginalPromptRows<'arena, 'loan, 'ctx> {
         &self.lease
     }

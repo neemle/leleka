@@ -110,6 +110,7 @@ pub(crate) enum GrVariant {
     /// `kHcPlain`: norm one block per token, plain down projection.
     Plain,
     /// `kHcSplit`: norm one block per token and stream, plain down projection.
+    #[cfg(test)]
     Split,
     /// `kHcStaged`: split norm, cp.async staged down projection.
     Staged,

@@ -31,7 +31,6 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             scratch: None,
             history: [None, None],
             stage: None,
-            options,
             tensor_core: TensorCoreState::new(options.tensor_core_scan),
             failed: false,
         };

@@ -259,17 +259,5 @@ impl Sm120Switches {
     }
 }
 
-/// The assets the switches need (the window preloads them before capture).
-pub(crate) fn assets(s: &Sm120Switches) -> Vec<&'static AssetSpec> {
-    let mut out = Vec::new();
-    if s.attn_daily {
-        out.push(&ATTN_DAILY);
-    }
-    if s.gu_swiglu {
-        out.push(&GU_SWIGLU);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests;

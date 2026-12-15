@@ -15,10 +15,12 @@
 //! No state is acknowledged from metadata: a region is only readable or
 //! writable through the actual arena or the actual host owner.
 
-use super::{
-    OriginalRingBlocks, OriginalSessionLayout, OriginalSessionQsaLayout, OriginalSessionSpan, OriginalSessionState,
-};
-use crate::{Context, Error, Result};
+use super::OriginalRingBlocks;
+#[cfg(test)]
+use super::{OriginalSessionLayout, OriginalSessionQsaLayout, OriginalSessionSpan};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 // ---- plain data and traits: no CUDA types below until `OriginalSessionLayout` (begin)
 
@@ -180,6 +182,7 @@ pub trait OriginalSessionControl {
 
 // ---- plain data and traits (end)
 
+#[cfg(test)]
 fn region_name(q: &OriginalSessionQsaLayout, pool: OriginalKvPool) -> Option<&'static str> {
     use OriginalKvPool::*;
     match pool {
@@ -190,6 +193,7 @@ fn region_name(q: &OriginalSessionQsaLayout, pool: OriginalKvPool) -> Option<&'s
         VScale => (q.kv_int8 && !q.kv_hybrid && !q.kv_q4).then_some("v_scale"),
     }
 }
+#[cfg(test)]
 fn k_region(q: &OriginalSessionQsaLayout) -> &'static str {
     if q.kv_hybrid || (q.kv_int8 && !q.kv_q4) {
         "k_q"
@@ -199,6 +203,7 @@ fn k_region(q: &OriginalSessionQsaLayout) -> &'static str {
         "k_pool"
     }
 }
+#[cfg(test)]
 fn v_region(q: &OriginalSessionQsaLayout) -> &'static str {
     if q.kv_hybrid || q.kv_q4 {
         "v_q4"
@@ -209,6 +214,7 @@ fn v_region(q: &OriginalSessionQsaLayout) -> &'static str {
     }
 }
 
+#[cfg(test)]
 impl OriginalSessionLayout {
     /// Facts for snapshot validation. Pure: reads the layout only.
     pub(crate) fn conversation_facts(&self) -> OriginalSessionFacts {
@@ -306,88 +312,6 @@ impl OriginalSessionLayout {
         }
         let ordinal = self.qsa_ord0.checked_add(owned).ok_or(Error::InvalidSize)?;
         self.qsa.get(ordinal).and_then(Option::as_ref).ok_or(Error::InvalidQwenShape)
-    }
-}
-
-/// Session arena plus host owner, as one [`OriginalSessionBytes`].
-pub(crate) struct OriginalConversationAccess<'a, 'ctx, H: OriginalHostKv> {
-    pub(crate) state: &'a mut OriginalSessionState<'ctx>,
-    pub(crate) context: &'a Context<'ctx>,
-    pub(crate) host: &'a mut H,
-}
-
-fn checked_range(span: OriginalSessionSpan, offset: usize, len: usize) -> Result<usize> {
-    let end = offset.checked_add(len).ok_or(Error::InvalidSize)?;
-    if len == 0 || end > span.bytes {
-        return Err(Error::InvalidSize);
-    }
-    span.offset.checked_add(offset).ok_or(Error::InvalidSize)
-}
-
-impl<H: OriginalHostKv> OriginalSessionBytes for OriginalConversationAccess<'_, '_, H> {
-    fn read(&mut self, region: OriginalRegion, offset: usize, dst: &mut [u8]) -> Result<()> {
-        if dst.is_empty() {
-            return Ok(());
-        }
-        let span = self.state.with_carved_arena(self.context, |_, layout| layout.conversation_span(region))?;
-        match span {
-            Some(span) => {
-                let at = checked_range(span, offset, dst.len())?;
-                self.state.with_carved_arena(self.context, |arena, _| arena.copy_to_range(at, dst))
-            }
-            None => match region {
-                OriginalRegion::Kv { layer, pool, resident } => self.host.read(layer, pool, resident, offset, dst),
-                _ => Err(Error::InvalidQwenShape),
-            },
-        }
-    }
-
-    fn write(&mut self, region: OriginalRegion, offset: usize, src: &[u8]) -> Result<()> {
-        if src.is_empty() {
-            return Ok(());
-        }
-        let span = self.state.with_carved_arena(self.context, |_, layout| layout.conversation_span(region))?;
-        match span {
-            Some(span) => {
-                let at = checked_range(span, offset, src.len())?;
-                // `with_carved_arena` hands out a shared borrow of the arena;
-                // `copy_from_range` needs the exclusive one the owner keeps.
-                self.state.write_arena(self.context, at, src)
-            }
-            None => match region {
-                OriginalRegion::Kv { layer, pool, resident } => self.host.write(layer, pool, resident, offset, src),
-                _ => Err(Error::InvalidQwenShape),
-            },
-        }
-    }
-
-    fn synchronize(&mut self) -> Result<()> {
-        self.state.validate_context(self.context)?;
-        self.context.synchronize()
-    }
-
-    fn set_ple_prev(&mut self, prev: [i32; 2]) {
-        self.state.ple_prev = prev;
-    }
-
-    fn reset_stream_map(&mut self, owned: usize) -> Result<()> {
-        self.state.validate_context(self.context)?;
-        self.host.reset_stream_map(owned)
-    }
-
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()> {
-        self.state.validate_context(self.context)?;
-        self.host.restore_ring(layer, format, blocks)
-    }
-}
-
-impl<'ctx> OriginalSessionState<'ctx> {
-    /// Exclusive arena write at an absolute arena offset. The arena is an
-    /// `Rc<DeviceBuffer>` the owner shares only with itself for reads, so the
-    /// write goes through a fresh exclusive handle check.
-    pub(crate) fn write_arena(&self, c: &Context<'_>, offset: usize, src: &[u8]) -> Result<()> {
-        self.validate_context(c)?;
-        self.arena.as_ref().ok_or(Error::ContextPoisoned)?.copy_from_range_shared(offset, src)
     }
 }
 

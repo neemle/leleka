@@ -176,9 +176,6 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         self.coverage.end.set(end);
         Ok(())
     }
-    pub(crate) fn reject_span(&self, h: crate::ffi::BufferHandle, n: usize) -> Result<()> {
-        self.owner.reject_original_span(h, n)
-    }
     pub(crate) fn completed_addresses(
         &self,
         stage: &OriginalQsaResidentTransport<'ctx>,

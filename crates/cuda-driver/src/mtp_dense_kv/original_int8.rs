@@ -125,7 +125,8 @@ enum Command {
 /// Only bounded CPU mapped-page accesses take short exclusive mapped borrows.
 struct PhysicalRing<'ctx> {
     context: &'ctx Context<'ctx>,
-    origin: Rc<Origin>,
+    /// Keeps the owner of the ring's origin alive for as long as the ring.
+    _origin: Rc<Origin>,
     sizes: [usize; 15],
     buffers: [Option<DeviceBuffer<'ctx>>; 15],
     modules: [Option<Module>; 3],

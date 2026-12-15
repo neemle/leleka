@@ -28,11 +28,6 @@ pub(crate) const ENTRIES: &[&CStr] = &[
     c"leleka_prefill_gdn_rec_kh",
     c"leleka_prefill_gdn_out_norm_y16",
 ];
-/// Entry indices (positions in `ENTRIES`).
-pub(crate) const GR_NORM_RS: usize = 3;
-pub(crate) const GR_MIX_R: usize = 4;
-pub(crate) const GR_WRITE_NORM_RS: usize = 5;
-pub(crate) const GR_WRITE: usize = 6;
 pub(crate) const DEQUANT_FIRST: usize = 7;
 pub(crate) const GDN_CONV_TILED: usize = 13;
 pub(crate) const GDN_L2: usize = 14;

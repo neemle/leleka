@@ -5,7 +5,7 @@ use super::{
     Context, DeviceBuffer, Error, NativeBatchWorkspace, QsaPromptIndexWorkspace, RESERVE, Result, combine, ffi, sizes,
 };
 // used only with some cargo features or targets of this crate
-use super::{DeviceRef, OriginalQsaMappedAppend, OriginalQsaMappedJournal};
+use super::{DeviceRef, OriginalQsaMappedJournal};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},

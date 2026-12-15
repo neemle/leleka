@@ -51,26 +51,6 @@ impl OriginalStreamAll<'_, '_, '_, '_> {
         }
         Ok(())
     }
-    /// Actual producer reads/gathers the blob within this closed callback. It
-    /// must enqueue its last blob read before returning; used is recorded then.
-    /// No whole finite/model capability is returned by stream transport itself.
-    pub(crate) fn consume_layer(
-        &mut self,
-        layer: u8,
-        experts: &[u32],
-        producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.healthy()?;
-        self.check_layer(layer, experts)?;
-        self.walk_layer(layer, experts, producer, |scope, layer, e| {
-            scope
-                .rows
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .cache_expert_span(layer as usize, e as usize)?
-                .ok_or(Error::InvalidQwenShape)
-        })
-    }
     pub(in super::super) fn cleanup(&mut self) -> Result<()> {
         if self.finished {
             return Ok(());

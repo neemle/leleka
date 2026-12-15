@@ -3,7 +3,7 @@
 //! Child of qsa_resident_index. All graph aggregates retain this same Rc journal.
 use super::{
     Cell, Context, Coverage, DeviceBuffer, DeviceRef, Error, NativeBatchWorkspace, OriginalQsaIndexCheckpoint,
-    OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaResidentIndex, Rc, Result,
+    OriginalQsaMappedJournal, OriginalQsaResidentIndex, Rc, Result,
 };
 use crate::OriginalCapture;
 use crate::original_verify::abi::{Arg, Command};

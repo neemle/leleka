@@ -1,9 +1,6 @@
 //! Closed literal Original prompt RMS/RoPE, three-launch index append and TC/radix selection.
 //! Output buffers are genuine exact-T owners, not fabricated active-prefix DeviceBuffers.
-use super::{
-    Context, CurrentGuard, DeviceBuffer, DeviceRef, Error, OriginalQsaMappedAppend, OriginalQsaMappedJournal, Result,
-    combine, ffi,
-};
+use super::{Context, CurrentGuard, DeviceBuffer, DeviceRef, Error, OriginalQsaMappedJournal, Result, combine, ffi};
 use crate::{
     NativeBatchWorkspace,
     qsa_index_ffi::{Arg as A, Arguments, Launch, Module},

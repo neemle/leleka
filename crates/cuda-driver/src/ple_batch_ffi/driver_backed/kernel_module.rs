@@ -1,11 +1,14 @@
 //! Closing of the cuBLAS wrapper, and the KernelModule that loads a PTX image and launches its entries (plain, dynamic
 //! shared memory, cluster), reports the device geometry, and closes.
 
+#[cfg(test)]
+use super::ClusterShape;
 use super::{
-    BatchArg, Blas, CStr, ClusterShape, Destroy, Error, FuncSetAttribute, KernelArguments, KernelModule, Launch,
-    LaunchAttribute, LaunchConfig, LaunchEx, Library, LinearLaunch, ModuleFunction, ModuleLoad, Result, c_int, c_void,
-    check, combine,
+    BatchArg, Blas, CStr, Destroy, Error, FuncSetAttribute, KernelArguments, KernelModule, Launch, Library,
+    LinearLaunch, ModuleFunction, ModuleLoad, Result, c_int, c_void, check, combine,
 };
+#[cfg(test)]
+use crate::launch_ex::{LaunchAttribute, LaunchConfig, LaunchEx};
 
 impl Blas {
     pub(super) fn close_inner(&mut self) -> Result<()> {
@@ -145,6 +148,7 @@ impl KernelModule {
     /// 1]`,
     /// `smem` bytes of dynamic shared memory (opted in first with `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES)`).
     /// Row 2.5 (`qsa_cluster.cu`). Capturable into a graph like any launch.
+    #[cfg(test)]
     pub(crate) fn launch_cluster(
         &self,
         index: usize,
@@ -191,6 +195,7 @@ impl Drop for KernelModule {
 }
 
 /// A cluster launch needs a non-empty grid whose x extent the cluster width divides, 1..=1024 threads and a stream.
+#[cfg(test)]
 fn cluster_launch_admitted(grid: [u32; 2], block: u32, cluster_x: u32, stream: usize) -> bool {
     !(grid[0] == 0
         || grid[1] == 0
@@ -201,6 +206,7 @@ fn cluster_launch_admitted(grid: [u32; 2], block: u32, cluster_x: u32, stream: u
         || stream == 0)
 }
 
+#[cfg(test)]
 fn launch_cluster_kernel(
     launch_ex: LaunchEx,
     function: usize,

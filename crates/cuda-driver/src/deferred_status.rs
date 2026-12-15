@@ -220,6 +220,7 @@ mod device {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn pending() -> usize {
         STATE.with(|cell| cell.borrow().as_ref().map_or(0, |s| s.live.len()))
     }

@@ -1,11 +1,16 @@
 //! Fixed asset `qsa_cluster.cu`: the decode QSA top-k on a thread-block cluster (`leleka_qsa_topk_cluster`, Strata
 //! `block_topk_cluster_kernel`). sm_90+ only. Pure data: PTX bytes, entry name,
 //! pin.
-use crate::kar_decode_levels::{KarDecodeError, PtxPin, admit_ptx};
+use crate::kar_decode_levels::PtxPin;
+#[cfg(test)]
+use crate::kar_decode_levels::{KarDecodeError, admit_ptx};
+#[cfg(test)]
 use std::ffi::CStr;
 
 pub(crate) const PTX: &[u8] = concat!(include_str!("qsa_cluster.ptx"), "\0").as_bytes();
+#[cfg(test)]
 pub(crate) const ENTRIES: &[&CStr] = &[c"leleka_qsa_topk_cluster"];
+#[cfg(test)]
 pub(crate) const TOPK_CLUSTER: usize = 0;
 /// CTAs per query: the cluster size and the grid's x extent.
 pub(crate) const CLUSTER_CTAS: u32 = 8;
@@ -40,6 +45,7 @@ pub(crate) const PIN: PtxPin = PtxPin {
         137, 16, 98, 13, 232, 205, 25, 25,
     ],
 };
+#[cfg(test)]
 pub(crate) fn admit() -> Result<(), KarDecodeError> {
     admit_ptx(PTX, &PIN)
 }

@@ -1,10 +1,9 @@
 //! Capture of the QSA index appends of a verifier window (row by row, or fused over all layers for the commit)
 //! and the host-side publish of mapped K/V prefixes from the append receipts.
 
-use super::original_verify_qsa_journal::{check_armed_window, image_addresses};
+use super::original_verify_qsa_journal::image_addresses;
 use super::{
-    Arg, Command, Error, NativeBatchWorkspace, OriginalCapture, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
-    OriginalQsaResidentIndex, OriginalVerifyBank, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal,
+    Arg, Command, Error, OriginalCapture, OriginalQsaResidentIndex, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal,
     POSITION_ROW_BYTES, Result, whole,
 };
 
@@ -222,56 +221,6 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             Arg::Address(plan.sin),
             Arg::I32(plan.max_pos),
         ]
-    }
-    /// Publish the K/V half of a verifier window only from the append receipts
-    /// produced by the full resident QSA sequence.  This is deliberately a
-    /// separate, consuming phase: an indexer graph cannot advance K/V coverage.
-    pub(crate) fn commit_mapped_prefixes(
-        &self,
-        bank: &OriginalVerifyBank<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        appended: Vec<OriginalQsaMappedAppend>,
-    ) -> Result<()> {
-        self.validate_context(self.context)?;
-        workspace.validate_context(self.context)?;
-        let keep = self.check_appended(bank, &appended)?;
-        for (layer, a) in appended.into_iter().enumerate() {
-            let result = self.kv_mut(layer)?.accept_prefix(workspace, &a, keep);
-            if let Err(e) = result {
-                self.failed.set(true);
-                return Err(e);
-            }
-        }
-        Ok(())
-    }
-    /// The append receipts must be those of the armed window, and each journal must accept its final prefix. Returns
-    /// the number of rows to keep.
-    fn check_appended(&self, bank: &OriginalVerifyBank<'ctx>, appended: &[OriginalQsaMappedAppend]) -> Result<usize> {
-        let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        let staged = bank.staged_window()?;
-        let keep = bank.staged_keep()?;
-        check_armed_window(&live, staged, keep)?;
-        if appended.len() != self.layers() {
-            return Err(Error::InvalidQwenShape);
-        }
-        for (layer, a) in appended.iter().enumerate() {
-            Self::check_receipt(&*self.kv(layer)?, a, (staged.1, staged.2))?;
-        }
-        Ok(keep)
-    }
-    /// A receipt covers exactly the staged window, and its journal accepts the final prefix.
-    fn check_receipt(
-        m: &OriginalQsaMappedJournal<'ctx>,
-        a: &OriginalQsaMappedAppend,
-        (position, rows): (usize, usize),
-    ) -> Result<()> {
-        if a.first_position() != position
-            || a.rows() != rows
-            || a.final_prefix().next_position() != position.checked_add(rows).ok_or(Error::InvalidSize)?
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        m.validate_prefix(a.final_prefix())
     }
 }
 /// The journal addresses of the fused commit: the raw index rows, the tail snapshots and the commit table. Their

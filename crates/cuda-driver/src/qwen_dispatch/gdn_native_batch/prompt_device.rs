@@ -20,7 +20,6 @@ pub struct OriginalGdnPromptDevice<'ctx> {
     history: [Option<DeviceBuffer<'ctx>>; 2],
     /// `prefill_stage.cu`: element-parallel weight dequantization and the kernels with their guards folded in.
     stage: Option<KernelModule>,
-    options: GdnPromptOptions,
     /// The EXPERIMENTAL tensor-core scan of the recurrence (`gdn_prefill_tc.cu`): off unless `options` ask, decided
     /// once.
     tensor_core: TensorCoreState,
