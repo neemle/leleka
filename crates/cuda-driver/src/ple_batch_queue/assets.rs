@@ -58,8 +58,8 @@ impl PleBatchQueue<'_> {
     fn read_row(&mut self, streams: BufferHandle, history: BufferHandle) -> Result<(Vec<f32>, Vec<f32>)> {
         let mut sb = staging(40960)?;
         let mut hb = staging(368640)?;
-        let mut sv = float_owner(10240)?;
-        let mut hv = float_owner(92160)?;
+        let sv = float_owner(10240)?;
+        let hv = float_owner(92160)?;
         let context = self.context;
         let guard = context.enter()?;
         let operation =

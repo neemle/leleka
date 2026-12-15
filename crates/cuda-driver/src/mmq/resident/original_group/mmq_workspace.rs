@@ -58,7 +58,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         self.upload_route_host(values, sorted_source_rows, &plan)?;
         let total = plan.total;
         // Actual indexed non-scatter quantization once for T*10 expert-order columns.
-        let mut layer = OriginalMmqLayer {
+        let layer = OriginalMmqLayer {
             workspace: self,
             arena: None,
             counts: plan.counts,

@@ -142,7 +142,7 @@ fn close_assembly<'ctx>(
     context: &'ctx Context<'ctx>,
     broken: &mut Option<Error>,
 ) {
-    let mut home = home;
+    let home = home;
     release_mtp(&mut *home.executor, home.binding, broken);
     // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a
     // request
