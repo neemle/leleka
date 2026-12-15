@@ -141,7 +141,7 @@ product_path() {
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cpu-kernels -p leleka-cpu-sys -p leleka-cpu-worker -p leleka-gguf \
     -p leleka-gptoss -p leleka-gptoss-igpu -p leleka-harmony -p leleka-igpu -p leleka-kar-codec -p leleka-igpu-worker \
     -p leleka-shm -p leleka-openvino -p leleka-npu-service -p leleka-gptoss-npu -p leleka-npu-worker \
-    -p leleka-gpu-npu-worker -p leleka-model-format -p leleka-obs
+    -p leleka-gpu-npu-worker -p leleka-model-format -p leleka-obs -p leleka-kar-convert
   echo "== product: rustfmt and Clippy on the shipped crates"
   # All hard gates: rustfmt on the control plane, the engine host, the runtime client, the deploy tool, the memory governor and the
   # CUDA crates; Clippy (-D warnings) on the shipped crates and on the two CUDA crates that carry the engine.
