@@ -8,6 +8,7 @@ use std::{
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "test-fakes", derive(serde::Deserialize))]
 pub struct Gpu {
     pub index: u32,
     pub name: String,
@@ -19,6 +20,7 @@ pub struct Gpu {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "test-fakes", derive(serde::Deserialize))]
 pub struct Memory {
     pub total: u64,
     pub available: u64,
@@ -96,6 +98,9 @@ mod linux;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(feature = "test-fakes", target_os = "linux"))]
+mod test_host;
 
 mod parsers;
 #[cfg(target_os = "linux")]

@@ -171,7 +171,10 @@ pub fn parse_env_file(text: &str) -> BTreeMap<String, String> {
 
 #[cfg(target_os = "linux")]
 pub fn probe(request: &ProbeRequest) -> Facts {
-    linux::probe(request)
+    let facts = linux::probe(request);
+    #[cfg(feature = "test-fakes")]
+    let facts = super::test_host::pretend(facts);
+    facts
 }
 
 #[cfg(windows)]

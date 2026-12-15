@@ -7,9 +7,11 @@ use std::process::Command as Process;
 // -----------------------------------------------------------------------------------------------------------
 // the command line
 
-/// `leleka up --dry-run [extra] --profile rtx5090-32g --mode foreground` on the fixture's directories.
-fn dry_run(fixture: &Fixture, bin: &std::path::Path, extra: &[&str]) -> std::process::Output {
+/// `leleka up --dry-run [extra] --profile rtx5090-32g --mode foreground` on the fixture's directories, on the stated
+/// `host` (`LELEKA_TEST_HOST`).
+fn dry_run(fixture: &Fixture, bin: &std::path::Path, host: &str, extra: &[&str]) -> std::process::Output {
     Process::new(LELEKA)
+        .env(TEST_HOST, host)
         .args(["up", "--dry-run"])
         .args(extra)
         .args(["--profile", "rtx5090-32g", "--mode", "foreground", "--assets"])
@@ -29,7 +31,7 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
     let fixture = Fixture::new("dry");
     let bin = fixture.root.join("bin");
     fixture.install_fake_binaries(&bin);
-    let output = dry_run(&fixture, &bin, &[]);
+    let output = dry_run(&fixture, &bin, &big_host(&[rtx5090()]), &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("plan:") && stdout.contains("engine command the service runs:"), "{stdout}");
@@ -37,6 +39,19 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
     assert!(stderr.contains("preflight (profile rtx5090-32g)"), "{stderr}");
     assert_no_directory_exists(&fixture, "--dry-run created");
     check_json_is_one_document_with_the_steps(&fixture, &bin);
+}
+
+/// The reason the dry run used to fail on a hosted runner: the planner pins the archive in RAM on a host that has the
+/// RAM and maps it from the file on one that has not, so the plan follows the host and the host must be stated.
+#[test]
+fn dry_run_on_a_host_with_little_ram_plans_the_file_archive_form() {
+    let fixture = Fixture::new("dry-small");
+    let bin = fixture.root.join("bin");
+    fixture.install_fake_binaries(&bin);
+    let output = dry_run(&fixture, &bin, &small_host(&[rtx5090()]), &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("--kar-archive-file") && !stdout.contains("--kar-archive-fd {FD}"), "{stdout}");
+    assert_no_directory_exists(&fixture, "--dry-run created");
 }
 
 fn assert_no_directory_exists(fixture: &Fixture, what: &str) {
@@ -47,15 +62,16 @@ fn assert_no_directory_exists(fixture: &Fixture, what: &str) {
 
 fn check_json_is_one_document_with_the_steps(fixture: &Fixture, bin: &std::path::Path) {
     // --json is one parseable document with the steps.
-    let output = dry_run(fixture, bin, &["--json"]);
+    let output = dry_run(fixture, bin, &big_host(&[rtx5090()]), &["--json"]);
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["profile"], "rtx5090-32g");
     assert!(json["steps"].as_array().unwrap().iter().any(|s| s["id"] == "kar"));
 }
 
-/// The server profile on a 16 GB card (or on a host without a GPU) cannot pass the GPU memory check.
+/// The server profile on a 16 GB card cannot pass the GPU memory check, whatever else the host has.
 fn up_with_the_server_profile(fixture: &Fixture, bin: &std::path::Path) -> std::process::Output {
     Process::new(LELEKA)
+        .env(TEST_HOST, big_host(&[rtx3080_laptop()]))
         .args(["up", "--profile", "rtx5090-32g", "--mode", "none", "--assets"])
         .arg(&fixture.dirs.assets)
         .arg("--state-dir")

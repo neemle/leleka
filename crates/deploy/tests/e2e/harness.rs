@@ -207,6 +207,8 @@ pub(super) fn start_supervisor_with_env(
     command.spawn().unwrap()
 }
 
+mod stated_host;
+pub(crate) use stated_host::{VARIABLE as TEST_HOST, big_host, rtx3080_laptop, rtx5090, small_host};
 mod up_plan;
 pub(crate) use up_plan::{UpSources, healthy_context, up_options, up_options_with};
 

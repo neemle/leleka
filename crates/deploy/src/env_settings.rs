@@ -14,6 +14,7 @@
 //! * `HF_TOKEN`: the preflight (presence only; the value is never read) and the fake engine's leak check;
 //! * `LELEKA_ROUTE`, `LELEKA_WSL_DISTRO`: the Windows front end's route and WSL distribution;
 //! * `LELEKA_RUNTIME_TOKEN`, `LELEKA_GATEWAY_TOKEN`: the test doubles' check that the supervisor passed the credential;
+//! * `LELEKA_TEST_HOST`: the RAM, GPUs and free disk a test states for the probe (`test-fakes` builds only);
 //! * any name: [`lookup`] (the `LELEKA_*` overrides of `leleka up`) and [`operator_var`] (the extents pin).
 
 use std::{ffi::OsString, path::PathBuf};
@@ -106,6 +107,12 @@ pub fn route() -> Option<String> {
 /// `LELEKA_WSL_DISTRO` as set (an empty value is kept: the caller decides what empty means).
 pub fn wsl_distro() -> Option<String> {
     std::env::var("LELEKA_WSL_DISTRO").ok()
+}
+
+/// `LELEKA_TEST_HOST`, the host an end-to-end test states for the probe (only in a `test-fakes` build).
+#[cfg(feature = "test-fakes")]
+pub fn test_host() -> Option<String> {
+    std::env::var("LELEKA_TEST_HOST").ok()
 }
 
 /// `USERNAME`, `"user"` when unset.
