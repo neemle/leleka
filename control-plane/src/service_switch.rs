@@ -70,8 +70,14 @@ mod storage {
     pub(super) struct Journal {
         dir: PathBuf,
         directory: File,
-        _lock: File,
+        _lock: SwitchLock,
         pub(super) value: Value,
+    }
+    struct SwitchLock(File);
+    impl Drop for SwitchLock {
+        fn drop(&mut self) {
+            let _ = self.0.unlock();
+        }
     }
     impl Journal {
         pub(super) fn open(path: &Path, value: Value) -> Result<Self, String> {
@@ -138,7 +144,7 @@ mod storage {
         Ok(())
     }
     /// Take the exclusive switch lock of the state directory.
-    fn open_lock(dir: &Path) -> Result<File, String> {
+    fn open_lock(dir: &Path) -> Result<SwitchLock, String> {
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -153,7 +159,7 @@ mod storage {
             return Err("unsafe switch lock".into());
         }
         lock.try_lock().map_err(|_| "another switch is running or lock is unavailable")?;
-        Ok(lock)
+        Ok(SwitchLock(lock))
     }
     /// A prior transaction must be finished (any phase when reconciling).
     fn check_prior_transaction(dir: &Path, reconciliation: bool) -> Result<(), String> {
