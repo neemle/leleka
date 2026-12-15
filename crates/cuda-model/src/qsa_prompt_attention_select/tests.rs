@@ -114,14 +114,14 @@ fn launch_slicing_covers_every_query_once() {
     assert_eq!(launch_slices(PromptAttnKernel::Int8V2, 1, 2).len(), 1);
     assert!(launch_slices(PromptAttnKernel::Int8V2, 0, 2).is_empty());
     assert_eq!(slice_offsets(65535, 24, 2051), (65535 * 24 * 256, 65535 * 2051, 65535 * 4, 65535 * 24 * 256));
-    assert_eq!(scale_log2(), 1.442_695_0_f32 / 16.0);
+    assert_eq!(scale_log2(), std::f32::consts::LOG2_E / 16.0);
 }
 
 #[test]
 fn pool_rows_follow_the_page_table() {
     let table = [3, 1, -1];
     assert_eq!(pool_row(&table, 0, 4, 2, 0), Some((3 * 2) * 4));
-    assert_eq!(pool_row(&table, 5, 4, 2, 1), Some(((1 * 2 + 1) * 4 + 1) as i64));
+    assert_eq!(pool_row(&table, 5, 4, 2, 1), Some(((2 + 1) * 4 + 1) as i64));
     assert_eq!(pool_row(&table, 9, 4, 2, 0), None);
     assert_eq!(pool_row(&table, 100, 4, 2, 0), None);
 }

@@ -210,7 +210,7 @@ pub const fn hip_wmma_usable() -> bool {
 
 /// `scale_log2 = 1.4426950408889634f / sqrtf((float) HD)`: log2(e) in binary32 over 16.
 pub fn scale_log2() -> f32 {
-    1.442_695_040_888_963_4_f32 / (HD as f32).sqrt()
+    std::f32::consts::LOG2_E / (HD as f32).sqrt()
 }
 /// `for (q0 = 0; q0 < n_q; q0 += 65535) launch(nb = min(65535, n_q - q0))`.
 pub fn launch_slices(kernel: PromptAttnKernel, n_q: usize, n_head_kv: usize) -> Vec<LaunchSlice> {
