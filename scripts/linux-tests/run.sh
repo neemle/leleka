@@ -103,7 +103,7 @@ for pkg in "${packages[@]}"; do
   start=$SECONDS
   # --no-fail-fast: keep running every test binary even when one fails.
   features=()
-  case "$pkg" in leleka-cuda-driver|leleka-engine-qwen35-cuda|leleka-native-cpu-expert) features=(--features leleka-cuda-driver/cuda-driver) ;; esac
+  case "$pkg" in leleka-cuda-driver|leleka-engine-qwen35-cuda) features=(--features leleka-cuda-driver/cuda-driver) ;; esac
   docker_run cargo test --locked --no-fail-fast ${features[@]+"${features[@]}"} -p "$pkg" -- ${extra[@]+"${extra[@]}"} 2>&1 | tee "$log" | awk -v v="${LELEKA_TEST_VERBOSE:-}" 'v { print; next } /^warning/ { skip=1 } /^$/ { skip=0 } !skip { print }'
   status=${PIPESTATUS[0]}
   elapsed=$((SECONDS - start))
