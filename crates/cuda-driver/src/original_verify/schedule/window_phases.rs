@@ -242,13 +242,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     /// producers publish A and raise B only from completed host callbacks.
     fn publish_group(&mut self, k: usize, groups: usize, group: usize, want: u32) -> Result<()> {
         let span_flag = crate::host_profile::span("drv.group_publish");
-        let flag = self.bank()?.physical.mapped[11]
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .read_u32(0)?;
-        if flag != want {
+        if self.plan_flag()? != want {
             // a resident-only window has no CPU leg that could compute the entries an empty plan leaves out
             if self.bank()?.resident_only {
                 return Err(Error::UnsupportedQwenOperation);
@@ -258,6 +252,16 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.raise_group_flag(k, groups, want)?;
         drop(span_flag);
         Ok(())
+    }
+
+    /// Flag A as the host last wrote it.
+    fn plan_flag(&self) -> Result<u32> {
+        self.bank()?.physical.mapped[11]
+            .try_borrow()
+            .map_err(|_| Error::InvalidQwenShape)?
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .read_u32(0)
     }
 
     /// Raises flag B for the ring unless the test stall hook holds back the last ring of its window.
