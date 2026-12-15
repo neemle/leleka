@@ -65,8 +65,8 @@ pub struct OriginalVerifyQsaJournal<'ctx> {
 }
 
 mod original_verify_rope;
-use original_verify_rope::overlaps;
 use original_verify_rope::POSITION_ROW_BYTES;
+use original_verify_rope::overlaps;
 use original_verify_rope::whole;
 mod original_verify_qsa_journal;
 mod verify_qsa_journal_loan;

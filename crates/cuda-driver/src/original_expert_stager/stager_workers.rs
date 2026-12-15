@@ -2,14 +2,13 @@
 //! and ring-slot waits, and the host memory probe.
 //! Apart from `original_expert_stager_lifecycle`, which is the owner side.
 
-use super::{
-    Active, Arc, AtomicBool, AtomicU8, DeviceBuffer, Error, Flight, JoinHandle, MAX_EXPERTS, MAX_JOBS, MAX_LAYERS,
-    META_CAP, Ordering,
-    OriginalExpertStager, OriginalStagerJob, ResidentExpertBankMember, Result, Shared, Slot, abi, size_of,
-    stream_all, thread,
-};
 #[cfg(unix)]
 use super::Read;
+use super::{
+    Active, Arc, AtomicBool, AtomicU8, DeviceBuffer, Error, Flight, JoinHandle, MAX_EXPERTS, MAX_JOBS, MAX_LAYERS,
+    META_CAP, Ordering, OriginalExpertStager, OriginalStagerJob, ResidentExpertBankMember, Result, Shared, Slot, abi,
+    size_of, stream_all, thread,
+};
 
 impl Shared {
     pub(super) fn fail(&self, error: Error) {

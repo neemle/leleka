@@ -111,10 +111,7 @@ impl<'ctx> Producer<'_, '_, 'ctx> {
         Ok(())
     }
     fn check_formats(&self) -> Result<()> {
-        if self.formats[0] != self.formats[1]
-            || self.formats[0].is_down()
-            || !self.formats[2].is_down()
-        {
+        if self.formats[0] != self.formats[1] || self.formats[0].is_down() || !self.formats[2].is_down() {
             return Err(Error::UnsupportedProjection);
         }
         Ok(())

@@ -2,8 +2,8 @@
 //! feeding the ring slots, the shared Core and timing Stats, the issuer-thread setup and issue depth; Drop stops it.
 
 use super::{
-    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error,
-    LAYER_BOUNDS, MAX_EXPERTS, MAX_LAYERS, Ordering, Result, Stats,
+    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error, LAYER_BOUNDS,
+    MAX_EXPERTS, MAX_LAYERS, Ordering, Result, Stats,
 };
 
 fn env_number(name: &str) -> Option<usize> {

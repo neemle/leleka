@@ -1,7 +1,7 @@
 //! Fixed full-vocabulary integer comparison. This is not a model-state capability.
-use super::{Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
 #[cfg(test)]
 use super::Driver;
+use super::{Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
 
 const WORDS: usize = 248_320;
 const SOURCE_BYTES: usize = WORDS * 4;

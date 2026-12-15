@@ -86,11 +86,7 @@ impl GrConfig {
     }
 
     pub(super) fn down_entry(&self) -> &'static str {
-        if self.variant == GrVariant::Staged {
-            E_STAGED
-        } else {
-            self.plain_down_entry()
-        }
+        if self.variant == GrVariant::Staged { E_STAGED } else { self.plain_down_entry() }
     }
 
     fn plain_down_entry(&self) -> &'static str {

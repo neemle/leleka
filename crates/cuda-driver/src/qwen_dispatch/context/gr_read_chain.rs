@@ -2,13 +2,11 @@
 //! with a single completion fence; cross-stage alias checks live here. Also the single-stage GR projection/norm calls.
 
 use super::fixed_operands::{GrReadInputs, GrReadOutputs};
-use super::{
-    Admission, Asset, Context, DeviceBuffer, Error, Operation, Result, admission, ffi, qwen_ffi,
-};
+use super::{Admission, Asset, Context, DeviceBuffer, Error, Operation, Result, admission, ffi, qwen_ffi};
 // used only with some cargo features or targets of this crate
-use super::{Arguments, FixedKernel, combine};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 use super::prepare_gr_read_set;
+use super::{Arguments, FixedKernel, combine};
 
 /// One admitted stage of the GR read chain: its sealed asset, layout and operand handles.
 type GrStage<'a> = (&'a Asset, qwen_ffi::Layout, [ffi::BufferHandle; 9]);

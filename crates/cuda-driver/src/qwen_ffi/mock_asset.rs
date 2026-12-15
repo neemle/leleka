@@ -1,9 +1,9 @@
 //! Test-only mock asset for CPU-side dispatch tests (never reaches CUDA) and the pinned PTX of the Q6/GR previews.
 //! The preview entry points check the PTX digest and are kept out of the production asset map.
 
-use super::{Error, Result, inspect_ptx};
 #[cfg(test)]
 use super::{Asset, H, HC, N, Operation, Receipt, sha256};
+use super::{Error, Result, inspect_ptx};
 
 #[cfg(test)]
 pub(in super::super) fn mock_asset(operation: Operation) -> Asset {

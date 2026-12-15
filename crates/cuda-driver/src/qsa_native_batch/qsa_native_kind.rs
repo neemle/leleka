@@ -3,7 +3,7 @@
 
 use super::{
     Context, DEQUANT_PTX, DeviceBuffer, Error, KernelModule, NativeBatchWorkspace, PTX, QsaNativeBatchWorkspace,
-    QsaNativeKind, QsaNativePacking, QsaWidths, RESERVE, Result, combine, ffi, batch_sizes,
+    QsaNativeKind, QsaNativePacking, QsaWidths, RESERVE, Result, batch_sizes, combine, ffi,
 };
 use crate::Dims;
 

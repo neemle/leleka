@@ -2,11 +2,11 @@
 //! the plan and window row accessors, with the imports they share.
 
 use super::{
-    ASSET, ASSET_SHA, Arg, Canonical, Cell, Command, Context, DeviceBuffer, DeviceRef, ENTRIES, Error, OriginalGdnShape,
-    MappedAllocation, Module, OriginalGraphResources, OriginalVerifyBank,
-    OriginalVerifyCanonicalGdn, OriginalVerifyGdnJournal, OriginalVerifyGdnWeights, OriginalVerifyGeometry,
-    OriginalVerifyLayout, OriginalVerifyRow, OriginalVerifyWindow, Physical, QSA_ASSET, QSA_ASSET_SHA, QSA_ENTRIES,
-    RESERVE, Rc, RefCell, Result, StagedWindow, combine, diag, kernels, profile, resources,
+    ASSET, ASSET_SHA, Arg, Canonical, Cell, Command, Context, DeviceBuffer, DeviceRef, ENTRIES, Error,
+    MappedAllocation, Module, OriginalGdnShape, OriginalGraphResources, OriginalVerifyBank, OriginalVerifyCanonicalGdn,
+    OriginalVerifyGdnJournal, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyLayout,
+    OriginalVerifyRow, OriginalVerifyWindow, Physical, QSA_ASSET, QSA_ASSET_SHA, QSA_ENTRIES, RESERVE, Rc, RefCell,
+    Result, StagedWindow, combine, diag, kernels, profile, resources,
 };
 
 mod verify_bank_canonical_gdn;

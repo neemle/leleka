@@ -1,7 +1,7 @@
 //! Closed finite witness for five immutable real GR intermediate buffers.
-use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 #[cfg(test)]
 use super::Driver;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 // used only with some cargo features or targets of this crate
 use super::{FixedOperation, Rc};
 const BYTES: [usize; 5] = [40960, 1280, 1280, 40960, 40960];

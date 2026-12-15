@@ -2,8 +2,8 @@
 //! uploading routes (host or device), validating expert counts, and quantizing the Mixed rows into indexed Q8.
 
 use super::{
-    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer,
-    QuantizeSlots, ROW_IDS, Result, X, XQ, bytes, combine, ffi,
+    BOUNDS, Error, GroupArena, GroupWidths, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
+    ROW_IDS, Result, X, XQ, bytes, combine, ffi,
 };
 
 impl<'ctx> MmqWorkspace<'ctx> {

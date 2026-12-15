@@ -5,9 +5,7 @@ use super::{
 };
 // used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
 #[cfg(test)]
-use super::{
-    Device, DownColumns, Driver,
-};
+use super::{Device, DownColumns, Driver};
 // used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
 // used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
 impl Context<'_> {

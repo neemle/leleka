@@ -7,6 +7,7 @@ use leleka_model_format::qwen4exp::{
     FileExpertSourceLease, LayerRole, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan,
     TensorRole,
 };
+use leleka_model_profile::{MAX_EXPERTS, MAX_LAYERS};
 use std::{
     io::Read,
     mem::size_of,
@@ -16,7 +17,6 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-use leleka_model_profile::{MAX_EXPERTS, MAX_LAYERS};
 /// Expert jobs of one window: every expert of every layer of the largest compiled model.
 const MAX_JOBS: usize = MAX_LAYERS as usize * MAX_EXPERTS as usize;
 const WORKER_STACK: usize = 8 * 1024 * 1024;

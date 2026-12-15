@@ -2,8 +2,8 @@
 //! buffer allocation and bounds-checked buffer/handle access for the original prompt expert groups; Drop frees them.
 
 use super::{
-    Context, DeviceBuffer, Error, FORMATS, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS, combine, ffi,
-    GroupWidths, kind, served, shared,
+    Context, DeviceBuffer, Error, FORMATS, GroupWidths, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS,
+    combine, ffi, kind, served, shared,
 };
 
 pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {

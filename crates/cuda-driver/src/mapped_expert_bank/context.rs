@@ -89,10 +89,7 @@ impl Context<'_> {
         n: usize,
         (page, ranges): (usize, &[(usize, usize)]),
     ) -> Result<((usize, usize), usize)> {
-        if !member.belongs_to_lease(lease)
-            || member.role() != Self::bank_role(n)
-            || !Self::whole_experts(member)
-        {
+        if !member.belongs_to_lease(lease) || member.role() != Self::bank_role(n) || !Self::whole_experts(member) {
             return Err(Error::InvalidSize);
         }
         let start = member.bytes().as_ptr() as usize;

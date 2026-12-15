@@ -246,11 +246,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     }
     /// The append receipts must be those of the armed window, and each journal must accept its final prefix. Returns
     /// the number of rows to keep.
-    fn check_appended(
-        &self,
-        bank: &OriginalVerifyBank<'ctx>,
-        appended: &[OriginalQsaMappedAppend],
-    ) -> Result<usize> {
+    fn check_appended(&self, bank: &OriginalVerifyBank<'ctx>, appended: &[OriginalQsaMappedAppend]) -> Result<usize> {
         let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let staged = bank.staged_window()?;
         let keep = bank.staged_keep()?;

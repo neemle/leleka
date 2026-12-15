@@ -120,10 +120,7 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_>, policy:
 }
 
 /// The per-layer gate/up/down role bytes of the experts for the copy-kernel pcie mode 2, else none.
-fn pcie_role_bytes(
-    resources: &OriginalVerifyWindowResources<'_>,
-    pcie_mode: u8,
-) -> Result<Option<Vec<[usize; 3]>>> {
+fn pcie_role_bytes(resources: &OriginalVerifyWindowResources<'_>, pcie_mode: u8) -> Result<Option<Vec<[usize; 3]>>> {
     if pcie_mode != 2 {
         return Ok(None);
     }

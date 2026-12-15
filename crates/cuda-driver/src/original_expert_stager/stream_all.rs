@@ -132,5 +132,5 @@ pub(crate) trait OriginalStreamAllGroupProducer<'ctx> {
     ) -> Result<()>;
 }
 
-mod original_stream_all_options;
 mod original_expert_stager;
+mod original_stream_all_options;

@@ -11,8 +11,8 @@ use super::{
 
 #[test]
 fn the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile_buffers() {
-    use super::flash_hc;
     use super::super::*;
+    use super::flash_hc;
     for tokens in 1..=8usize {
         let (grid, shared) = tiled_down_geometry(flash_hc(), tokens);
         assert_eq!(grid[0], 41, "41 blocks of 8 rows cover the 320 down rows and the 4 inject rows");

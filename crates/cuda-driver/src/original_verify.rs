@@ -4,9 +4,9 @@
 #[allow(unsafe_code)]
 pub(crate) mod abi;
 pub(crate) mod chain;
+pub(crate) mod combine_head;
 #[allow(unsafe_code)]
 mod diag;
-pub(crate) mod combine_head;
 pub(crate) mod down;
 pub(crate) mod draft;
 pub(crate) mod ffn;

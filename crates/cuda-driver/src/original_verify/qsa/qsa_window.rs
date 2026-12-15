@@ -9,6 +9,6 @@ use super::{
     plan_bf16_gemv, rope_abi, scratch_floats,
 };
 
+mod qsa_window_attention_launches;
 mod qsa_window_prelude_rows;
 mod qsa_window_query_key_paths;
-mod qsa_window_attention_launches;

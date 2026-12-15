@@ -11,12 +11,12 @@
 //! combine the planner would have chosen, so the hit rows are added in every case.
 mod plan_hits_combine;
 
-use super::{AssetSpec, Launch, OriginalVerifyWindowOps, Planner, Result, Rows, ffn};
 #[cfg(test)]
 use super::{A, Error};
-pub(crate) use plan_hits_combine::HITS_COMBINE;
+use super::{AssetSpec, Launch, OriginalVerifyWindowOps, Planner, Result, Rows, ffn};
 #[cfg(test)]
 use plan_hits_combine::E_COMBINE_HITS;
+pub(crate) use plan_hits_combine::HITS_COMBINE;
 use plan_hits_combine::{HitsCombineSite, plan_hits_combine};
 
 /// The assets the window preloads before capture for the FFN switches: the folded combine when it is on.

@@ -3,10 +3,9 @@
 
 use super::{
     Context, DeviceBuffer, DeviceRef, Error, MappedAllocation, OriginalGdnShape, OriginalGraphResources,
-    OriginalVerifyBank,
-    OriginalVerifyCanonicalGdn, OriginalVerifyGdnJournal, OriginalVerifyGdnWeights, OriginalVerifyRow,
-    OriginalVerifyWindow, Rc, RefCell, Result, admit, combine, handle, kernels, poison, profile, resources, transport,
-    zero,
+    OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyGdnJournal, OriginalVerifyGdnWeights,
+    OriginalVerifyRow, OriginalVerifyWindow, Rc, RefCell, Result, admit, combine, handle, kernels, poison, profile,
+    resources, transport, zero,
 };
 
 impl<'ctx> OriginalVerifyBank<'ctx> {
@@ -132,8 +131,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         let shape = OriginalGdnShape::of_geometry(&self.physical.layout.geometry);
         let [conv, alpha, beta, dt, a, norm] = shape.weight_bytes();
         for w in weights {
-            for (b, n) in
-                [(&w.conv, conv), (&w.alpha, alpha), (&w.beta, beta), (&w.dt, dt), (&w.a, a), (&w.norm, norm)]
+            for (b, n) in [(&w.conv, conv), (&w.alpha, alpha), (&w.beta, beta), (&w.dt, dt), (&w.a, a), (&w.norm, norm)]
             {
                 admit(self.physical.context, b, n)?;
                 if handle(b)?.overlaps(n, handle(owned)?, owned.len())

@@ -2,8 +2,8 @@
 //! Registration/export and sealed assets are owned by Root integration.
 use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 use crate::NativeBatchWorkspace;
-use crate::qsa_prompt_index::QsaWidths;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
+use crate::qsa_prompt_index::QsaWidths;
 
 const PTX: &[u8] = include_bytes!("qsa_native_batch.ptx");
 // Root binds the exact pinned group32 native dequant asset after source integration.
@@ -63,6 +63,6 @@ pub struct QsaNativeBatchWorkspace<'ctx> {
 }
 
 mod batch_sizes;
-mod qsa_native_kind;
 mod native_projections;
+mod qsa_native_kind;
 pub(crate) use qsa_native_kind::QSA_DEQUANT_ENTRIES;

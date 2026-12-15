@@ -44,7 +44,8 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     }
     /// The device budget and the free memory must cover the owner plus its reserve.
     fn admit_budget(context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
-        let required = Self::device_bytes(context.dims(), capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        let required =
+            Self::device_bytes(context.dims(), capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }

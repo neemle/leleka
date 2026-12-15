@@ -224,10 +224,15 @@ mod device {
         STATE.with(|cell| cell.borrow().as_ref().map_or(0, |s| s.live.len()))
     }
 }
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+pub(crate) use device::pending;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use device::{begin, finish, resolve};
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use device::pending;
 
 #[cfg(not(all(
     feature = "cuda-driver",

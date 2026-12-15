@@ -1,11 +1,11 @@
 //! Literal Original prompt Product grouping. Affine layer -> staged group ->
 //! finite Down owner; no external ready bit or borrowed fabricated weight view.
+#[cfg(test)]
+use super::Driver;
 use super::{
     Context, DeviceBuffer, Error, Layout, MmqFormat, MmqWorkspace, QueuedCommand, Result, STATUS, bytes, combine,
     commands, ffi,
 };
-#[cfg(test)]
-use super::Driver;
 const X: usize = 0;
 const ROW_IDS: usize = 1;
 const IDENTITY: usize = 2;
