@@ -57,7 +57,10 @@ fn eligibility_matches_the_name_and_type_rules() {
         row("blk.1.ple_key.weight", 23, &[256, 2], 16000),
         row("blk.2.attn_k.weight", 1, &[4, 2], 20000),
     ]);
-    assert_eq!(served_names(&[s.clone()], false).into_iter().collect::<Vec<_>>(), vec!["blk.0.attn_qkv.weight"]);
+    assert_eq!(
+        served_names(std::slice::from_ref(&s), false).into_iter().collect::<Vec<_>>(),
+        vec!["blk.0.attn_qkv.weight"]
+    );
     assert_eq!(served_names(&[s], true).len(), 2);
     let mut skip = BTreeSet::from(["blk.1.ple_key.weight".to_string(), "x".to_string()]);
     keep_unquantized_ple_key(&mut skip, Some(4));

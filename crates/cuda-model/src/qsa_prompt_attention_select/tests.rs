@@ -189,7 +189,7 @@ fn reference_attention_has_the_softmax_properties() {
     let q = vec![0.5f32; G * HD];
     let k0 = vec![0.25f32; HD];
     let v0: Vec<f32> = (0..HD).map(|d| d as f32).collect();
-    let one = reference_attention_f64(&q, &[k0.clone()], &[v0.clone()], 1.0 / 16.0);
+    let one = reference_attention_f64(&q, std::slice::from_ref(&k0), std::slice::from_ref(&v0), 1.0 / 16.0);
     for h in 0..G {
         assert_eq!(&one[h * HD..(h + 1) * HD], &v0[..]);
     }
