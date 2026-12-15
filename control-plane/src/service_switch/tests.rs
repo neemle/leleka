@@ -91,6 +91,46 @@ fn durable_phases_lock_and_private_inputs_fail_closed() {
     assert!(storage::read(&path, false, 65536).is_ok());
     fs::remove_dir_all(root).unwrap();
 }
+#[cfg(unix)]
+#[test]
+fn dropping_the_journal_releases_the_lock_while_a_forked_child_still_holds_its_descriptor() {
+    let root = unique_switch_root();
+    let journal = storage::Journal::open(&root, json!({"schema_version":1})).unwrap();
+    let child = ForkedChild::fork();
+    drop(journal);
+    let reopened = storage::Journal::open(&root, json!({"schema_version":1}));
+    child.release();
+    assert!(reopened.is_ok());
+    drop(reopened);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[cfg(unix)]
+struct ForkedChild {
+    pid: libc::pid_t,
+    release: std::io::PipeWriter,
+}
+#[cfg(unix)]
+impl ForkedChild {
+    fn fork() -> Self {
+        use std::io::Read;
+        let (mut gate, release) = std::io::pipe().unwrap();
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            drop(release);
+            let _ = gate.read(&mut [0u8; 1]);
+            unsafe { libc::_exit(0) }
+        }
+        Self { pid, release }
+    }
+    fn release(self) {
+        use std::io::Write;
+        let Self { pid, mut release } = self;
+        let _ = release.write_all(&[1]);
+        drop(release);
+        unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
+    }
+}
 
 /// A directory name under the temp dir that no other test or process uses.
 fn unique_switch_root() -> std::path::PathBuf {
