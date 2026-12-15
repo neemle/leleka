@@ -1,8 +1,8 @@
 //! `LELEKA_BRINGUP_TRACE` + `LELEKA_PREFILL_PROFILE_SYNC`: per-command wall time of the batched prompt
 //! producers (each command drained on its own; attribution only, the drains slow the run). The runtime's
 //! `PREFILL-PROFILE` takes and prints the totals once per chunk.
-use std::sync::Mutex;
 use crate::env_switch::{EnvSwitch, rules};
+use std::sync::Mutex;
 use std::time::Duration;
 
 static TOTALS: Mutex<Vec<(&'static str, usize, &'static str, Duration, u32)>> = Mutex::new(Vec::new());
