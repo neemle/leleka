@@ -124,7 +124,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             cmds,
             KernelAt::new(0, 11),
             KernelShape { grid: [72, 1, 1], block: [256, 1, 1], shared: 0 },
-            vec![A::U64(xq + (blocks * 144) as u64), A::I32((128 * 144))],
+            vec![A::U64(xq + (blocks * 144) as u64), A::I32(128 * 144)],
         )?;
         Self::kernel(
             cmds,
