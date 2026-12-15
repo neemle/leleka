@@ -8,11 +8,8 @@ use super::{Dirs, UpOptions};
 /// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the
 /// JSON document the engine validates. Numbers stay numbers; the two cache members stay text.
 pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, ReconfigureArgs), String> {
-    let mut parse = ReconfigureParse {
-        rest: Vec::new(),
-        document: serde_json::Map::new(),
-        extra: ReconfigureArgs::default(),
-    };
+    let mut parse =
+        ReconfigureParse { rest: Vec::new(), document: serde_json::Map::new(), extra: ReconfigureArgs::default() };
     let mut index = 0;
     while index < args.len() {
         parse.take(args, &mut index)?;
@@ -63,9 +60,7 @@ impl ReconfigureParse {
             }
             return Ok(());
         }
-        let gib: u64 = value
-            .parse()
-            .map_err(|_| format!("{name} needs a whole number of GiB"))?;
+        let gib: u64 = value.parse().map_err(|_| format!("{name} needs a whole number of GiB"))?;
         if !(1..=1024).contains(&gib) {
             return Err(format!("{name} must be 1..1024"));
         }
@@ -78,16 +73,10 @@ impl ReconfigureParse {
     fn setting(&mut self, name: &str, member: &str, value: String) -> Result<(), String> {
         let json = match member {
             "prefix_cache_mib" | "prefix_cache_tail" => serde_json::Value::String(value),
-            "spec_min_p" => serde_json::Value::from(
-                value
-                    .parse::<f64>()
-                    .map_err(|_| format!("{name} needs a number"))?,
-            ),
-            _ => serde_json::Value::from(
-                value
-                    .parse::<i64>()
-                    .map_err(|_| format!("{name} needs a whole number"))?,
-            ),
+            "spec_min_p" => {
+                serde_json::Value::from(value.parse::<f64>().map_err(|_| format!("{name} needs a number"))?)
+            }
+            _ => serde_json::Value::from(value.parse::<i64>().map_err(|_| format!("{name} needs a whole number"))?),
         };
         if self.document.insert(member.to_owned(), json).is_some() {
             return Err(format!("{name} given twice"));
@@ -98,10 +87,7 @@ impl ReconfigureParse {
 
 /// Take the flags of `table` out of `args`; the other arguments (they locate the service) are returned for
 /// `up_options`.
-pub(super) fn split_flags(
-    args: &[String],
-    table: &[(&str, bool)],
-) -> Result<(Vec<String>, Flags), String> {
+pub(super) fn split_flags(args: &[String], table: &[(&str, bool)]) -> Result<(Vec<String>, Flags), String> {
     let mut rest = Vec::new();
     let mut flags = Flags::new();
     let mut index = 0;
@@ -142,10 +128,7 @@ const LOGS_FLAGS: &[(&str, bool)] = &[
 pub(super) fn logs_command(args: &[String], env: &Environment) -> Result<Command, String> {
     let (rest, flags) = split_flags(args, LOGS_FLAGS)?;
     let logs = crate::logview::LogsArgs {
-        tail: flags
-            .get("--tail")
-            .map(|_| number(&flags, "--tail", 50usize))
-            .transpose()?,
+        tail: flags.get("--tail").map(|_| number(&flags, "--tail", 50usize)).transpose()?,
         since: text(&flags, "--since").map(str::to_owned),
         level: text(&flags, "--level").map(str::to_owned),
         component: text(&flags, "--component").map(str::to_owned),
@@ -187,15 +170,8 @@ pub(crate) fn tests_options(dirs: Dirs) -> UpOptions {
     .iter()
     .map(|s| (*s).to_owned())
     .collect();
-    up_options(
-        &args,
-        &Environment {
-            root: false,
-            home: Some(dirs.state.clone()),
-            var: crate::env_settings::nothing,
-        },
-    )
-    .expect("test options")
+    up_options(&args, &Environment { root: false, home: Some(dirs.state.clone()), var: crate::env_settings::nothing })
+        .expect("test options")
 }
 
 /// `leleka reconfigure`: pull the settings flags out, let `up_options` read the rest (where the service lives).

@@ -1,12 +1,12 @@
 //! The service user, the systemd unit, the start and the readiness wait.
 
-use leleka_obs::time::{Clock as _, SystemClock};
+#[cfg(unix)]
+use super::lookup_user;
 use super::{
     ARCHIVE_BYTES, Changes, Command, Context, Duration, Instant, Mode, Path, Stdio, Step, StepState, UnitScopeTag,
     probe_ready, run_tool, say, unit_text,
 };
-#[cfg(unix)]
-use super::lookup_user;
+use leleka_obs::time::{Clock as _, SystemClock};
 
 #[cfg(unix)]
 pub async fn ensure_service_user(ctx: &Context) -> Result<(), String> {
@@ -14,10 +14,7 @@ pub async fn ensure_service_user(ctx: &Context) -> Result<(), String> {
     if name == "root" || lookup_user(name).is_some() {
         return Ok(());
     }
-    say(&format!(
-        "creating the system account {name} (no login shell, home {})",
-        ctx.opts.dirs.state.display()
-    ));
+    say(&format!("creating the system account {name} (no login shell, home {})", ctx.opts.dirs.state.display()));
     let args: Vec<String> = [
         "--system",
         "--no-create-home",
@@ -30,13 +27,7 @@ pub async fn ensure_service_user(ctx: &Context) -> Result<(), String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    run_tool(
-        "useradd",
-        Path::new("useradd"),
-        &args,
-        &ctx.paths.logs().join("install.log"),
-    )
-    .await
+    run_tool("useradd", Path::new("useradd"), &args, &ctx.paths.logs().join("install.log")).await
 }
 
 #[cfg(unix)]
@@ -48,10 +39,7 @@ pub fn chown_tree(root: &Path, uid: u32, gid: u32) -> Result<(), String> {
         }
         chown(root, Some(uid), Some(gid)).map_err(|e| format!("chown {}: {e}", root.display()))?;
         if meta.is_dir() {
-            for entry in std::fs::read_dir(root)
-                .map_err(|e| e.to_string())?
-                .flatten()
-            {
+            for entry in std::fs::read_dir(root).map_err(|e| e.to_string())?.flatten() {
                 chown_tree(&entry.path(), uid, gid)?;
             }
         }
@@ -64,8 +52,8 @@ pub fn hand_over_to_service_user(ctx: &Context) -> Result<(), String> {
     if !matches!(ctx.mode, Mode::Systemd(UnitScopeTag::System)) || ctx.service_user == "root" {
         return Ok(());
     }
-    let (uid, gid) = lookup_user(&ctx.service_user)
-        .ok_or_else(|| format!("service user {} does not exist", ctx.service_user))?;
+    let (uid, gid) =
+        lookup_user(&ctx.service_user).ok_or_else(|| format!("service user {} does not exist", ctx.service_user))?;
     chown_tree(&ctx.paths.dirs.state, uid, gid)?;
     chown_tree(&ctx.paths.dirs.assets, uid, gid)
 }
@@ -73,11 +61,7 @@ pub fn hand_over_to_service_user(ctx: &Context) -> Result<(), String> {
 // ---------------------------------------------------------------------------------------------------------------
 // systemd
 
-pub(super) async fn systemctl(
-    scope: UnitScopeTag,
-    args: &[&str],
-    log: &Path,
-) -> Result<(), String> {
+pub(super) async fn systemctl(scope: UnitScopeTag, args: &[&str], log: &Path) -> Result<(), String> {
     let mut all: Vec<String> = Vec::new();
     if scope == UnitScopeTag::User {
         all.push("--user".into());
@@ -91,13 +75,7 @@ pub(super) async fn systemctl_query(scope: UnitScopeTag, args: &[&str]) -> Strin
     if scope == UnitScopeTag::User {
         command.arg("--user");
     }
-    match command
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .await
-    {
+    match command.args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().await {
         Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
         Err(_) => String::new(),
     }
@@ -108,11 +86,9 @@ pub async fn install_unit(ctx: &Context, scope: UnitScopeTag) -> Result<bool, St
     let changed = std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str());
     if changed {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
         }
-        std::fs::write(&path, &text)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        std::fs::write(&path, &text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     let log = ctx.paths.logs().join("install.log");
     if changed {
@@ -122,11 +98,7 @@ pub async fn install_unit(ctx: &Context, scope: UnitScopeTag) -> Result<bool, St
     Ok(changed)
 }
 
-pub async fn start_unit(
-    ctx: &Context,
-    scope: UnitScopeTag,
-    unit_changed: bool,
-) -> Result<(), String> {
+pub async fn start_unit(ctx: &Context, scope: UnitScopeTag, unit_changed: bool) -> Result<(), String> {
     let log = ctx.paths.logs().join("install.log");
     let active = systemctl_query(scope, &["is-active", ctx.paths.unit_name()]).await;
     if active == "active" && unit_changed {
@@ -173,51 +145,32 @@ pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<()
 
 /// The status document of the supervisor and its phase (`not started` without one).
 fn supervisor_phase(ctx: &Context) -> (Option<serde_json::Value>, String) {
-    let status: Option<serde_json::Value> = std::fs::read_to_string(ctx.paths.status_file())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
-    let phase = status
-        .as_ref()
-        .and_then(|s| s.get("phase"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("not started")
-        .to_owned();
+    let status: Option<serde_json::Value> =
+        std::fs::read_to_string(ctx.paths.status_file()).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let phase =
+        status.as_ref().and_then(|s| s.get("phase")).and_then(|v| v.as_str()).unwrap_or("not started").to_owned();
     (status, phase)
 }
 
 /// The supervisor says it failed: end the wait with its message and the log tail.
-fn check_not_failed(
-    ctx: &Context,
-    status: Option<&serde_json::Value>,
-    phase: &str,
-) -> Result<(), String> {
+fn check_not_failed(ctx: &Context, status: Option<&serde_json::Value>, phase: &str) -> Result<(), String> {
     if phase != "failed" {
         return Ok(());
     }
-    let message = status
-        .and_then(|s| s.get("message"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let message = status.and_then(|s| s.get("message")).and_then(|v| v.as_str()).unwrap_or("");
     Err(format!("the service failed: {message}\n{}", log_tail(ctx)))
 }
 
 async fn check_unit_not_failed(ctx: &Context, scope: UnitScopeTag) -> Result<(), String> {
     let active = systemctl_query(scope, &["is-active", ctx.paths.unit_name()]).await;
     if active == "failed" {
-        return Err(format!(
-            "{} failed\n{}",
-            ctx.paths.unit_name(),
-            log_tail(ctx)
-        ));
+        return Err(format!("{} failed\n{}", ctx.paths.unit_name(), log_tail(ctx)));
     }
     Ok(())
 }
 
 fn say_waiting(phase: &str, started: Instant) {
-    say(&format!(
-        "waiting for ready: {phase} ({:.0}s)",
-        started.elapsed().as_secs_f32()
-    ));
+    say(&format!("waiting for ready: {phase} ({:.0}s)", started.elapsed().as_secs_f32()));
 }
 
 pub(super) fn log_tail(ctx: &Context) -> String {
@@ -241,9 +194,7 @@ pub(super) fn log_tail(ctx: &Context) -> String {
 
 /// Will the `kar` step run `ensure-sharded-streamed`? That tool fetches and verifies the shards itself.
 pub(super) fn kar_runs_tool(ctx: &Context, steps: &[Step]) -> bool {
-    let kar_todo = steps
-        .iter()
-        .any(|s| s.id == "kar" && matches!(s.state, StepState::Todo(_)));
+    let kar_todo = steps.iter().any(|s| s.id == "kar" && matches!(s.state, StepState::Todo(_)));
     let present = std::fs::metadata(ctx.paths.kar()).is_ok_and(|m| m.len() == ARCHIVE_BYTES)
         && ctx.paths.kar_provenance().is_file();
     kar_todo && !(ctx.opts.trust_archive && present)

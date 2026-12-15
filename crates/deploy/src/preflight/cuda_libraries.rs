@@ -17,14 +17,10 @@ pub(super) fn check_cublas(facts: &Facts, needs: &Needs, checks: &mut Vec<Check>
     let blas = facts.lib("libcublas.so.12");
     let blas_lt = facts.lib("libcublasLt.so.12");
     checks.push(match (blas, blas_lt) {
-        (Some(path), Some(_)) => pass(
-            "cublas",
-            "cuBLAS 12",
-            format!("{blas_name} and {blas_lt_name} found ({})", path.display()),
-        ),
-        _ if needs.may_install_cublas => {
-            cublas_download(facts, needs, windows, (blas.is_none(), blas_lt.is_none()))
+        (Some(path), Some(_)) => {
+            pass("cublas", "cuBLAS 12", format!("{blas_name} and {blas_lt_name} found ({})", path.display()))
         }
+        _ if needs.may_install_cublas => cublas_download(facts, needs, windows, (blas.is_none(), blas_lt.is_none())),
         _ => cublas_missing(windows),
     });
 }
@@ -36,13 +32,8 @@ fn cublas_download(facts: &Facts, needs: &Needs, windows: bool, absent: (bool, b
         .into_iter()
         .filter_map(|(is_absent, name)| is_absent.then_some(name))
         .collect();
-    let tools_ok =
-        (facts.tool("curl") || facts.tool("wget")) && facts.tool("tar") && facts.tool("xz");
-    let tools_note = if tools_ok {
-        ""
-    } else {
-        ", but curl/wget, tar and xz are required for that"
-    };
+    let tools_ok = (facts.tool("curl") || facts.tool("wget")) && facts.tool("tar") && facts.tool("xz");
+    let tools_note = if tools_ok { "" } else { ", but curl/wget, tar and xz are required for that" };
     let fix = "apt install curl xz-utils (or pass --cublas-dir DIR with CUDA 12 cuBLAS), \
                or --no-install-cublas to supply it yourself";
     check(
@@ -81,11 +72,7 @@ pub(super) fn check_libcuda(facts: &Facts, checks: &mut Vec<Check>) {
     let windows = facts.os == "windows";
     let (_, _, cuda_name) = library_names(windows);
     checks.push(match facts.lib("libcuda.so.1") {
-        Some(path) => pass(
-            "libcuda",
-            "CUDA driver library",
-            format!("{}", path.display()),
-        ),
+        Some(path) => pass("libcuda", "CUDA driver library", format!("{}", path.display())),
         None => check(
             "libcuda",
             Level::Warn,

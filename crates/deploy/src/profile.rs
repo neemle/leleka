@@ -12,8 +12,7 @@ use std::{collections::BTreeMap, path::Path};
 pub const ARCHIVE_BYTES: u64 = 55_295_529_472;
 /// SHA-256 of the pinned level-2 archive (`qwen4exp_kar_ple.rs` `ARCHIVE_DIGEST`): what the verification stamp of the
 /// archive file is keyed by.
-pub const ARCHIVE_SHA256_HEX: &str =
-    "536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5";
+pub const ARCHIVE_SHA256_HEX: &str = "536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5";
 
 /// SHA-256 of the two pinned IQ3_S shards (`backend.rs` `SHARD0`, `SHARD1`).
 pub const SHARD_SHA256_HEX: [&str; 2] = [
@@ -31,26 +30,14 @@ pub fn archive_sha256() -> [u8; 32] {
 pub const SHARD_BYTES: [u64; 2] = [54_817_524_224, 28_800_138_432];
 
 pub const BUILTIN: [(&str, &str); 4] = [
-    (
-        "rtx5090-32g",
-        include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g.json"),
-    ),
+    ("rtx5090-32g", include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g.json")),
     // Experimental variant of the server profile (the archive as a read-only file, no 55 GB memfd): never auto-selected
     // (empty window).
-    (
-        "rtx5090-32g-file",
-        include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-file.json"),
-    ),
+    ("rtx5090-32g-file", include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-file.json")),
     // Experimental A/B variant of the server profile without the KAR archive (the PLE rows come from GGUF shard 1):
     // never auto-selected.
-    (
-        "rtx5090-32g-gguf-ple",
-        include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-gguf-ple.json"),
-    ),
-    (
-        "rtx3080-16g",
-        include_str!("../../../deploy/rust-runtime/profiles/rtx3080-16g.json"),
-    ),
+    ("rtx5090-32g-gguf-ple", include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-gguf-ple.json")),
+    ("rtx3080-16g", include_str!("../../../deploy/rust-runtime/profiles/rtx3080-16g.json")),
 ];
 
 const PREFILL_CAPACITIES: [u32; 8] = [256, 512, 1024, 2048, 3072, 4096, 6144, 8192];
@@ -113,9 +100,7 @@ pub const SPARSE_MEMFD_BYTES_ESTIMATE: u64 = 16_000_348_672;
 /// that is not measured yet (all zero), the operator's `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits, from `kar_census
 /// --hash-extents` on an archive that matched its full pinned SHA-256). The second form is explicitly experimental and
 /// is logged as such.
-pub fn extents_sha256(
-    env: impl Fn(&str) -> Option<String>,
-) -> Result<([u8; 32], PinSource), String> {
+pub fn extents_sha256(env: impl Fn(&str) -> Option<String>) -> Result<([u8; 32], PinSource), String> {
     let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
     if compiled != [0u8; 32] {
         return Ok((compiled, PinSource::Compiled));
@@ -123,7 +108,8 @@ pub fn extents_sha256(
     let text = env("LELEKA_KAR_EXTENTS_SHA256").ok_or_else(|| {
         "memfd_extents=ple_only needs the pinned SHA-256 of the archive's extents, which is not compiled in yet: \
         measure it with `kar_census ARCHIVE --hash-extents` (an archive that matched its full pinned SHA-256) and \
-        either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 for this experiment".to_owned()
+        either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 for this experiment"
+            .to_owned()
     })?;
     let mut out = [0u8; 32];
     hex::decode_to_slice(text.trim(), &mut out)

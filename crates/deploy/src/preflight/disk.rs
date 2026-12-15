@@ -15,23 +15,11 @@ pub(super) fn check_disk(facts: &Facts, needs: &Needs, checks: &mut Vec<Check>) 
     if problems.is_empty() {
         let summary: Vec<String> = by_volume
             .iter()
-            .map(|(label, need, free)| {
-                format!("{label}: {} free (need {})", gib(*free), gib(*need))
-            })
+            .map(|(label, need, free)| format!("{label}: {} free (need {})", gib(*free), gib(*need)))
             .collect();
-        checks.push(pass(
-            "disk",
-            "disk space",
-            [summary, notes].concat().join("; "),
-        ));
+        checks.push(pass("disk", "disk space", [summary, notes].concat().join("; ")));
     } else {
-        checks.push(check(
-            "disk",
-            Level::Fail,
-            "disk space",
-            problems.join("; "),
-            Some(disk_fix(needs)),
-        ));
+        checks.push(check("disk", Level::Fail, "disk space", problems.join("; "), Some(disk_fix(needs))));
     }
 }
 
@@ -41,9 +29,7 @@ fn disk_fix(needs: &Needs) -> String {
          point --assets at a larger volume. Nothing was downloaded yet",
         gib(needs.shard_bytes_missing + needs.kar_bytes_missing),
         gib(needs.shard_bytes_missing),
-        gib(needs
-            .kar_bytes_missing
-            .min(ARCHIVE_BYTES + ARCHIVE_BYTES / 5))
+        gib(needs.kar_bytes_missing.min(ARCHIVE_BYTES + ARCHIVE_BYTES / 5))
     )
 }
 
@@ -71,10 +57,7 @@ fn volume_needs(facts: &Facts, needs: &Needs) -> [(&'static str, u64); 3] {
         0
     };
     [
-        (
-            "assets",
-            needs.shard_bytes_missing + needs.kar_bytes_missing + 2 * GIB,
-        ),
+        ("assets", needs.shard_bytes_missing + needs.kar_bytes_missing + 2 * GIB),
         ("state", 2 * GIB),
         ("prefix", prefix_need),
     ]

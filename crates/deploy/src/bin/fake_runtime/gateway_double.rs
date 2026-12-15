@@ -9,17 +9,9 @@ pub(super) fn strata(fake: &Path, args: &[String]) {
         ["api-key", "init", "--file", file] => init_api_key(file),
         ["model", "fetch", _, "--output", dir] => fetch_and_say(dir),
         ["model", "verify", _, "--output", _] => println!("verified"),
-        [
-            "model",
-            "ensure-sharded-streamed",
-            _,
-            "--source-dir",
-            source_dir,
-            "--output",
-            kar,
-            "--levels",
-            "2",
-        ] => ensure_streamed_archive(source_dir, kar),
+        ["model", "ensure-sharded-streamed", _, "--source-dir", source_dir, "--output", kar, "--levels", "2"] => {
+            ensure_streamed_archive(source_dir, kar)
+        }
         ["model", "extract-tokenizer", _, "--output", dir] => extract_tokenizer(dir),
         ["serve", "--config", config] => api(fake, config),
         other => {
@@ -49,9 +41,7 @@ fn init_api_key(file: &str) {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let _ = options
-            .open(file)
-            .and_then(|mut f| f.write_all(key.as_bytes()));
+        let _ = options.open(file).and_then(|mut f| f.write_all(key.as_bytes()));
     }
     println!("{{\"created\":false}}");
 }
@@ -60,30 +50,19 @@ fn ensure_streamed_archive(source_dir: &str, kar: &str) {
     // Like the real tool: fetch and verify the shards first.
     fetch_shards(source_dir);
     if !Path::new(kar).exists() {
-        fs::File::create(kar)
-            .and_then(|f| f.set_len(55_295_529_472))
-            .expect("sparse archive");
+        fs::File::create(kar).and_then(|f| f.set_len(55_295_529_472)).expect("sparse archive");
         fs::write(format!("{kar}.provenance.json"), "{}").expect("provenance");
     }
     println!("created and verified experimental streamed KAR-2: {kar}");
 }
 
 pub(super) fn api(fake: &Path, config: &str) {
-    let config: serde_json::Value = fs::read_to_string(config)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+    let config: serde_json::Value =
+        fs::read_to_string(config).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let bind = config["bind"].as_str().unwrap_or("127.0.0.1:0").to_owned();
-    let engine_address = config["runtime"]["address"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
-    let key = config["api_key_file"]
-        .as_str()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    let engine_address = config["runtime"]["address"].as_str().unwrap_or("").to_owned();
+    let key =
+        config["api_key_file"].as_str().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default().trim().to_owned();
     require_runtime_token();
     let listener = TcpListener::bind(&bind).unwrap_or_else(|e| {
         eprintln!("fake api: cannot bind {bind}: {e}");
@@ -137,9 +116,7 @@ fn request_complete(raw: &[u8]) -> bool {
         let wanted = head
             .lines()
             .find_map(|l| {
-                l.to_ascii_lowercase()
-                    .strip_prefix("content-length:")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
+                l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())
             })
             .unwrap_or(0);
         body.len() >= wanted
@@ -169,15 +146,9 @@ fn answer(request: &str, path: &str, fake: &Path, state: (bool, bool)) -> (&'sta
 
 fn ready_answer(ready: bool) -> (&'static str, String) {
     if ready {
-        (
-            "200 OK",
-            "{\"service\":\"leleka-control-plane\",\"ready\":true}".to_owned(),
-        )
+        ("200 OK", "{\"service\":\"leleka-control-plane\",\"ready\":true}".to_owned())
     } else {
-        (
-            "503 Service Unavailable",
-            "{\"service\":\"leleka-control-plane\",\"ready\":false}".to_owned(),
-        )
+        ("503 Service Unavailable", "{\"service\":\"leleka-control-plane\",\"ready\":false}".to_owned())
     }
 }
 
@@ -188,10 +159,7 @@ fn reconfigure_answer(request: &str, ready: bool) -> (&'static str, String) {
     }
     let body = request.split("\r\n\r\n").nth(1).unwrap_or("{}");
     let settings: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-    (
-        "200 OK",
-        serde_json::json!({"settings": settings}).to_string(),
-    )
+    ("200 OK", serde_json::json!({"settings": settings}).to_string())
 }
 
 /// The control plane's own view: the worker state and the request that is active (a switch file makes one stay active).
@@ -201,8 +169,7 @@ fn metrics_answer(fake: &Path, ready: bool) -> (&'static str, String) {
         let _ = fs::remove_file(fake.join("hang-decode"));
         return (
             "200 OK",
-            "{\"worker\":\"ready\",\"up\":true,\"active\":true,\"active_elapsed_ms\":600000}"
-                .to_owned(),
+            "{\"worker\":\"ready\",\"up\":true,\"active\":true,\"active_elapsed_ms\":600000}".to_owned(),
         );
     }
     (

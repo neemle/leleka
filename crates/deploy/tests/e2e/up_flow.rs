@@ -38,12 +38,7 @@ impl Scene {
         let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
         fake_libraries(&cublas);
         mtp_source(&mtp);
-        Scene {
-            fixture,
-            bin_src,
-            cublas,
-            mtp,
-        }
+        Scene { fixture, bin_src, cublas, mtp }
     }
 
     fn options(&self, extra: &[&str]) -> Options {
@@ -60,10 +55,7 @@ async fn first_run_builds_everything(scene: &Scene, opts: &Options) -> String {
     assert!(
         steps
             .iter()
-            .filter(|s| matches!(
-                s.id,
-                "binaries" | "secrets" | "model" | "kar" | "tokenizer" | "config" | "mtp-pack"
-            ))
+            .filter(|s| matches!(s.id, "binaries" | "secrets" | "model" | "kar" | "tokenizer" | "config" | "mtp-pack"))
             .all(|s| s.state.tag() == "todo")
     );
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
@@ -85,10 +77,7 @@ async fn first_run_builds_everything(scene: &Scene, opts: &Options) -> String {
 /// Returns the environment file.
 fn check_modes_config_and_calls(scene: &Scene) -> String {
     let (fixture, paths) = (&scene.fixture, scene.fixture.dirs.paths());
-    assert_eq!(
-        fs::metadata(paths.env_file()).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(fs::metadata(paths.env_file()).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(
         fs::metadata(paths.kar()).unwrap().permissions().mode() & 0o222,
         0,
@@ -97,10 +86,7 @@ fn check_modes_config_and_calls(scene: &Scene) -> String {
     let config = RunConfig::read(&paths.run_config()).unwrap();
     assert_eq!(config.profile.name, "rtx3080-16g");
     let env_first = fs::read_to_string(paths.env_file()).unwrap();
-    assert!(
-        env_first.contains(&format!("LD_LIBRARY_PATH={}", scene.cublas.display())),
-        "{env_first}"
-    );
+    assert!(env_first.contains(&format!("LD_LIBRARY_PATH={}", scene.cublas.display())), "{env_first}");
     assert_eq!(
         (
             count_calls(fixture, "model fetch"),
@@ -137,11 +123,7 @@ async fn second_run_does_nothing(scene: &Scene, opts: &Options, env_first: &str)
         ),
         (0, 0, 1, 1)
     );
-    assert_eq!(
-        fs::read_to_string(paths.env_file()).unwrap(),
-        env_first,
-        "tokens must never rotate"
-    );
+    assert_eq!(fs::read_to_string(paths.env_file()).unwrap(), env_first, "tokens must never rotate");
 }
 
 /// Resumable: a lost archive is rebuilt, everything else is left alone.
@@ -151,22 +133,10 @@ async fn a_lost_archive_is_rebuilt(scene: &Scene, opts: &leleka_deploy::cli::UpO
     fs::remove_file(paths.kar()).unwrap();
     let ctx = healthy_context(opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
-    assert_eq!(
-        steps.iter().find(|s| s.id == "kar").unwrap().state.tag(),
-        "todo"
-    );
-    assert_eq!(
-        steps.iter().find(|s| s.id == "model").unwrap().state.tag(),
-        "done"
-    );
+    assert_eq!(steps.iter().find(|s| s.id == "kar").unwrap().state.tag(), "todo");
+    assert_eq!(steps.iter().find(|s| s.id == "model").unwrap().state.tag(), "done");
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
-    assert_eq!(
-        (
-            count_calls(fixture, "model fetch"),
-            count_calls(fixture, "ensure-sharded-streamed")
-        ),
-        (0, 2)
-    );
+    assert_eq!((count_calls(fixture, "model fetch"), count_calls(fixture, "ensure-sharded-streamed")), (0, 2));
 }
 
 /// `--reverify` forces the verification again.
@@ -174,10 +144,7 @@ async fn reverify_forces_the_verification(scene: &Scene) {
     let reverify = scene.options(&["--reverify"]);
     let ctx = healthy_context(&reverify);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
-    assert_eq!(
-        steps.iter().find(|s| s.id == "model").unwrap().state.tag(),
-        "todo"
-    );
+    assert_eq!(steps.iter().find(|s| s.id == "model").unwrap().state.tag(), "todo");
     let _ = FsState::default();
 }
 
@@ -185,10 +152,7 @@ async fn reverify_forces_the_verification(scene: &Scene) {
 fn write_archive_with_provenance(fixture: &Fixture) {
     let paths = fixture.dirs.paths();
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
-    fs::File::create(paths.kar())
-        .unwrap()
-        .set_len(55_295_529_472)
-        .unwrap();
+    fs::File::create(paths.kar()).unwrap().set_len(55_295_529_472).unwrap();
     fs::write(paths.kar_provenance(), "{}").unwrap();
 }
 
@@ -203,11 +167,7 @@ async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verif
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     let kar = steps.iter().find(|s| s.id == "kar").unwrap();
     assert_eq!(kar.state.tag(), "todo");
-    assert!(
-        kar.state.why().contains("--trust-archive"),
-        "{:?}",
-        kar.state
-    );
+    assert!(kar.state.why().contains("--trust-archive"), "{:?}", kar.state);
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
     assert_eq!(
         (
@@ -225,15 +185,7 @@ async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verif
 async fn check_strict_plan_reverifies(scene: &Scene) {
     let strict = healthy_context(&scene.options(&["--reverify"]));
     let steps = plan_steps(&strict, &gather_fs(&strict).await);
-    assert!(
-        !steps
-            .iter()
-            .find(|s| s.id == "kar")
-            .unwrap()
-            .state
-            .why()
-            .contains("--trust-archive")
-    );
+    assert!(!steps.iter().find(|s| s.id == "kar").unwrap().state.why().contains("--trust-archive"));
 }
 
 #[tokio::test]

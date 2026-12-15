@@ -13,19 +13,11 @@ impl StepState {
     }
     pub fn why(&self) -> &str {
         match self {
-            StepState::Done(s)
-            | StepState::Todo(s)
-            | StepState::Skip(s)
-            | StepState::Blocked(s) => s,
+            StepState::Done(s) | StepState::Todo(s) | StepState::Skip(s) | StepState::Blocked(s) => s,
         }
     }
 }
 
 pub(super) fn step(id: &'static str, title: &str, state: StepState, commands: Vec<String>) -> Step {
-    Step {
-        id,
-        title: title.to_owned(),
-        state,
-        commands,
-    }
+    Step { id, title: title.to_owned(), state, commands }
 }

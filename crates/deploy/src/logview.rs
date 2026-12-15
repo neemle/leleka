@@ -90,9 +90,7 @@ mod collection;
 mod entries;
 mod logs_command;
 mod report;
-pub use collection::{
-    collect, join_requests, parse_since, recent_requests, recent_requests_line, summarize,
-};
+pub use collection::{collect, join_requests, parse_since, recent_requests, recent_requests_line, summarize};
 pub use entries::{for_each_line, generations, parse_line, render_entry, sources_in};
 pub use logs_command::{build_report, filter_from, run_logs, sanitize};
 pub use report::{gather_report, run_report};

@@ -29,34 +29,17 @@ pub fn schtasks(args: &[&str]) -> Result<String, String> {
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("cannot run schtasks.exe: {e}"))?;
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    if output.status.success() {
-        Ok(text)
-    } else {
-        Err(text.trim().to_owned())
-    }
+    let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    if output.status.success() { Ok(text) } else { Err(text.trim().to_owned()) }
 }
 
 /// Register `spec` (replacing a task of the same name). Writes the XML next to `xml_dir` first.
 fn register(spec: &TaskSpec, xml_dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(xml_dir)
-        .map_err(|e| format!("cannot create {}: {e}", xml_dir.display()))?;
+    std::fs::create_dir_all(xml_dir).map_err(|e| format!("cannot create {}: {e}", xml_dir.display()))?;
     let file = xml_dir.join(format!("task-{}.xml", spec.name));
     std::fs::write(&file, utf16le_with_bom(&task_xml(spec)))
         .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-    schtasks(&[
-        "/Create",
-        "/TN",
-        &spec.name,
-        "/XML",
-        &file.display().to_string(),
-        "/F",
-    ])
-    .map(|_| ())
+    schtasks(&["/Create", "/TN", &spec.name, "/XML", &file.display().to_string(), "/F"]).map(|_| ())
 }
 
 pub fn print_task_state(name: &str) -> bool {
@@ -85,9 +68,7 @@ pub fn print_task_state(name: &str) -> bool {
 /// `leleka service ...` on this host (the native route). Windows only; elsewhere systemd does this job.
 pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
     if !cfg!(windows) {
-        note(
-            "`leleka service` manages a Windows scheduled task; on Linux `leleka up` installs the systemd unit",
-        );
+        note("`leleka service` manages a Windows scheduled task; on Linux `leleka up` installs the systemd unit");
         return 2;
     }
     let paths = opts.dirs.paths();

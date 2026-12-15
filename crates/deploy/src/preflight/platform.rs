@@ -6,11 +6,7 @@ use super::{Check, Facts, Level, check, pass};
 pub(super) fn check_platform(facts: &Facts, checks: &mut Vec<Check>) -> bool {
     let windows = facts.os == "windows";
     if (facts.os == "linux" || windows) && facts.arch == "x86_64" {
-        let detail = if windows {
-            "windows x86_64 (native engine)"
-        } else {
-            "linux x86_64"
-        };
+        let detail = if windows { "windows x86_64 (native engine)" } else { "linux x86_64" };
         checks.push(pass("platform", "platform", detail.into()));
         return true;
     }

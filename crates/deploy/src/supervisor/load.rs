@@ -9,17 +9,11 @@ use super::{
 type Operation = (String, String);
 
 impl ServiceSupervisor {
-    pub(super) async fn load_model(
-        &mut self,
-        engine: &mut Child,
-        gateway: &mut Child,
-    ) -> Result<(), Flow> {
+    pub(super) async fn load_model(&mut self, engine: &mut Child, gateway: &mut Child) -> Result<(), Flow> {
         let engine_addr = self.engine_addr;
-        self.wait_port(engine_addr, engine, "the engine", Duration::from_secs(300))
-            .await?;
+        self.wait_port(engine_addr, engine, "the engine", Duration::from_secs(300)).await?;
         let daemon_addr = self.daemon_addr;
-        self.wait_port(daemon_addr, gateway, "the gateway", Duration::from_secs(60))
-            .await?;
+        self.wait_port(daemon_addr, gateway, "the gateway", Duration::from_secs(60)).await?;
         let id = self.config.model_id.clone();
         self.wait_gateway_connected(engine, &id).await?;
         let operation = self.request_load(&id).await?;
@@ -34,10 +28,7 @@ impl ServiceSupervisor {
                 return Err(Flow::Stopped);
             }
             if let Ok(Some(status)) = engine.try_wait() {
-                return fail(
-                    1,
-                    format!("the engine exited ({status}) before the gateway connected"),
-                );
+                return fail(1, format!("the engine exited ({status}) before the gateway connected"));
             }
             if let Ok((true, text)) = self.cli(&["status"]).await
                 && parse_runtime_status(&text, id).is_some_and(|(connected, _)| connected)
@@ -55,10 +46,7 @@ impl ServiceSupervisor {
 
     /// The typed `load-mtp`; the operation it started, when the CLI printed one.
     async fn request_load(&mut self, id: &str) -> Result<Option<Operation>, Flow> {
-        self.set_phase(
-            Phase::Loading,
-            "loading the model (verifies the shards and the archive)",
-        );
+        self.set_phase(Phase::Loading, "loading the model (verifies the shards and the archive)");
         self.log.line(concat!(
             "loading the model: leleka-cli load-mtp (the engine verifies SHA-256 ",
             "of shards and archive; this takes minutes)"
@@ -66,13 +54,9 @@ impl ServiceSupervisor {
         match self.cli(&["load-mtp", id, self.config.mtp_profile()]).await {
             Ok((true, text)) => Ok(parse_operation(&text)),
             // The CLI never retries an uncertain command; neither do we.
-            Ok((false, text)) => fail(
-                1,
-                format!(
-                    "load-mtp was refused: {}",
-                    text.lines().last().unwrap_or("no output")
-                ),
-            ),
+            Ok((false, text)) => {
+                fail(1, format!("load-mtp was refused: {}", text.lines().last().unwrap_or("no output")))
+            }
             Err(message) => fail(1, message),
         }
     }
@@ -91,10 +75,7 @@ impl ServiceSupervisor {
             }
             self.fail_if_engine_exited(engine)?;
             if self.model_is_ready(id).await {
-                self.log.line(&format!(
-                    "model loaded in {:.0}s",
-                    started.elapsed().as_secs_f32()
-                ));
+                self.log.line(&format!("model loaded in {:.0}s", started.elapsed().as_secs_f32()));
                 return Ok(());
             }
             self.check_load_progress(id, operation, started).await?;
@@ -109,21 +90,13 @@ impl ServiceSupervisor {
     }
 
     /// The load has not been refused, and its time is not up.
-    async fn check_load_progress(
-        &self,
-        id: &str,
-        operation: Option<&Operation>,
-        started: Instant,
-    ) -> Result<(), Flow> {
+    async fn check_load_progress(&self, id: &str, operation: Option<&Operation>, started: Instant) -> Result<(), Flow> {
         self.check_load_not_failed(id, operation).await?;
         self.check_load_deadline(started)
     }
 
     fn say_still_loading(&self, started: Instant) {
-        self.log.line(&format!(
-            "still loading ({:.0}s)",
-            started.elapsed().as_secs_f32()
-        ));
+        self.log.line(&format!("still loading ({:.0}s)", started.elapsed().as_secs_f32()));
     }
 
     fn fail_if_engine_exited(&self, engine: &mut Child) -> Result<(), Flow> {
@@ -146,11 +119,7 @@ impl ServiceSupervisor {
 
     /// The engine process stays up when its load fails; the operation record says so. Do not wait
     /// out the timeout for a load that has already been refused.
-    async fn check_load_not_failed(
-        &self,
-        id: &str,
-        operation: Option<&Operation>,
-    ) -> Result<(), Flow> {
+    async fn check_load_not_failed(&self, id: &str, operation: Option<&Operation>) -> Result<(), Flow> {
         if let Some((operation_id, epoch)) = operation
             && let Ok((true, text)) = self.cli(&["operation", id, operation_id, epoch]).await
             && let Some(state) = parse_operation_state(&text)
@@ -161,11 +130,7 @@ impl ServiceSupervisor {
                 format!(
                     "the engine {} the load; the last lines of {}:
 {}",
-                    if state == OPERATION_FAILED {
-                        "refused"
-                    } else {
-                        "lost"
-                    },
+                    if state == OPERATION_FAILED { "refused" } else { "lost" },
                     self.paths.logs().join("engine.log").display(),
                     tail_of(&self.paths.logs().join("engine.log"), 8)
                 ),

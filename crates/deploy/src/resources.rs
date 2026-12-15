@@ -79,9 +79,7 @@ impl Preset {
         match text {
             "dedicated" => Ok(Preset::Dedicated),
             "workstation" => Ok(Preset::Workstation),
-            other => Err(format!(
-                "unknown preset '{other}' (use dedicated or workstation)"
-            )),
+            other => Err(format!("unknown preset '{other}' (use dedicated or workstation)")),
         }
     }
 }
@@ -137,8 +135,7 @@ impl ResourcePlan {
         out.push_str(&format!(
             "  vram      budget {}{}\n",
             gib_text(self.gpu_budget_bytes),
-            self.vram_free_after_mib
-                .map_or(String::new(), |free| format!(", ~{} MiB stay free", free))
+            self.vram_free_after_mib.map_or(String::new(), |free| format!(", ~{} MiB stay free", free))
         ));
         out.push_str(&self.host_ram_line(facts));
         for warning in &self.warnings {
@@ -154,10 +151,7 @@ impl ResourcePlan {
                 "  host ram  caches shed below {} MiB available, requests refused below {} MiB{}\n",
                 soft,
                 hard,
-                after.map_or(String::new(), |b| format!(
-                    "; ~{} free after the start",
-                    gib_text(b)
-                ))
+                after.map_or(String::new(), |b| format!("; ~{} free after the start", gib_text(b)))
             ),
             (None, Some(after)) => format!(
                 "  host ram  engine defaults; ~{} of {} free after the start\n",
@@ -174,6 +168,5 @@ mod tests;
 
 mod sizing;
 pub use sizing::{
-    apply, compute, prefill_capacity_for_budget, with_resident_archive, with_resident_bytes,
-    workstation_ram_target,
+    apply, compute, prefill_capacity_for_budget, with_resident_archive, with_resident_bytes, workstation_ram_target,
 };

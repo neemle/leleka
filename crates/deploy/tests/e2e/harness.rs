@@ -26,11 +26,8 @@ pub(super) fn free_port() -> u16 {
     static NEXT: AtomicU16 = AtomicU16::new(0);
     loop {
         let step = NEXT.fetch_add(1, Ordering::Relaxed);
-        let candidate = 20_000
-            + ((std::process::id() as u16)
-                .wrapping_mul(31)
-                .wrapping_add(step.wrapping_mul(7)))
-                % 9_000;
+        let candidate =
+            20_000 + ((std::process::id() as u16).wrapping_mul(31).wrapping_add(step.wrapping_mul(7))) % 9_000;
         if TcpListener::bind(("127.0.0.1", candidate)).is_ok() {
             return candidate;
         }
@@ -48,11 +45,7 @@ impl Fixture {
         let root = std::env::temp_dir().join(format!("leleka-e2e-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs {
-            prefix: root.join("prefix"),
-            state: root.join("state"),
-            assets: root.join("assets"),
-        };
+        let dirs = Dirs { prefix: root.join("prefix"), state: root.join("state"), assets: root.join("assets") };
         let ports = Ports {
             api: format!("127.0.0.1:{}", free_port()),
             engine: format!("127.0.0.1:{}", free_port()),
@@ -81,16 +74,11 @@ impl Fixture {
         fs::create_dir_all(paths.run_dir()).unwrap();
         fs::write(
             paths.env_file(),
-            format!(
-                "{RUNTIME_TOKEN_ENV}={}\n{GATEWAY_TOKEN_ENV}={}\n",
-                "r".repeat(40),
-                "g".repeat(40)
-            ),
+            format!("{RUNTIME_TOKEN_ENV}={}\n{GATEWAY_TOKEN_ENV}={}\n", "r".repeat(40), "g".repeat(40)),
         )
         .unwrap();
         fs::write(paths.api_key(), KEY).unwrap();
-        let mut config =
-            RunConfig::new(&self.dirs, self.ports.clone(), 0, profile, BTreeMap::new());
+        let mut config = RunConfig::new(&self.dirs, self.ports.clone(), 0, profile, BTreeMap::new());
         config.shutdown_grace_s = 2;
         // The flow tests are not about the expert tier (it has no table here): it is off on purpose, as after
         // `--no-expert-tier`.
@@ -102,9 +90,7 @@ impl Fixture {
     }
 
     pub(super) fn status(&self) -> Option<serde_json::Value> {
-        fs::read_to_string(self.dirs.paths().status_file())
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+        fs::read_to_string(self.dirs.paths().status_file()).ok().and_then(|t| serde_json::from_str(&t).ok())
     }
 
     pub(super) fn wait_for(
@@ -158,10 +144,7 @@ impl Fixture {
         .unwrap();
         let mut text = String::new();
         let _ = stream.read_to_string(&mut text);
-        text.split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0)
+        text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0)
     }
 }
 
@@ -172,10 +155,7 @@ impl Drop for Fixture {
 }
 
 pub(super) fn signal(pid: u64, name: &str) {
-    let _ = Process::new("kill")
-        .arg(format!("-{name}"))
-        .arg(pid.to_string())
-        .status();
+    let _ = Process::new("kill").arg(format!("-{name}")).arg(pid.to_string()).status();
 }
 
 pub(super) fn pid_alive(pid: u64) -> bool {
@@ -200,11 +180,7 @@ pub(super) fn inheritable_sealed_memfd(bytes: &[u8]) -> fs::File {
     use std::io::Write;
     let mut file = fs::File::from(memfd_create("test-archive", MemfdFlags::ALLOW_SEALING).unwrap());
     file.write_all(bytes).unwrap();
-    fcntl_add_seals(
-        &file,
-        SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL,
-    )
-    .unwrap();
+    fcntl_add_seals(&file, SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL).unwrap();
     file
 }
 
@@ -225,9 +201,7 @@ pub(super) fn start_supervisor_with_env(
         command.arg("--kar-fd").arg(fd.to_string());
     }
     // A token in the environment of the supervisor must not reach any child.
-    command
-        .env("HF_TOKEN", "hf_test_value_that_must_not_leak")
-        .stdin(Stdio::null());
+    command.env("HF_TOKEN", "hf_test_value_that_must_not_leak").stdin(Stdio::null());
     let log = fs::File::create(fixture.root.join("supervisor.out")).unwrap();
     command.stdout(log.try_clone().unwrap()).stderr(log);
     command.spawn().unwrap()
@@ -250,16 +224,12 @@ pub(super) fn mtp_source(dir: &Path) {
 }
 
 pub(super) fn count_calls(fixture: &Fixture, needle: &str) -> usize {
-    fs::read_to_string(fixture.fake_dir().join("calls.log"))
-        .unwrap_or_default()
-        .matches(needle)
-        .count()
+    fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap_or_default().matches(needle).count()
 }
 
 /// Rewrite `leleka.json` with `change` applied (the fixture writes the defaults).
 pub(super) fn tune(config: &Path, change: impl FnOnce(&mut serde_json::Value)) {
-    let mut value: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(config).unwrap()).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&fs::read_to_string(config).unwrap()).unwrap();
     change(&mut value);
     fs::write(config, serde_json::to_string_pretty(&value).unwrap()).unwrap();
 }

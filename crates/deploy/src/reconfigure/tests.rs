@@ -19,11 +19,7 @@ fn gpu(total: u64, free: u64) -> Gpu {
 fn host(cores: u32, ram_gib: u64, avail_gib: u64, gpus: Vec<Gpu>) -> Facts {
     Facts {
         cpu_cores: cores,
-        memory: Memory {
-            total: ram_gib * GIB,
-            available: avail_gib * GIB,
-            swap_total: 0,
-        },
+        memory: Memory { total: ram_gib * GIB, available: avail_gib * GIB, swap_total: 0 },
         gpus,
         ..Facts::default()
     }
@@ -31,16 +27,9 @@ fn host(cores: u32, ram_gib: u64, avail_gib: u64, gpus: Vec<Gpu>) -> Facts {
 
 /// The server as `leleka up` left it (no preset): the dedicated profile of the RTX 5090.
 fn server_config() -> RunConfig {
-    let dirs = Dirs {
-        prefix: "/opt/leleka".into(),
-        state: "/var/lib/leleka/state".into(),
-        assets: "/data".into(),
-    };
-    let ports = Ports {
-        api: "127.0.0.1:8081".into(),
-        engine: "127.0.0.1:18766".into(),
-        daemon: "127.0.0.1:18080".into(),
-    };
+    let dirs = Dirs { prefix: "/opt/leleka".into(), state: "/var/lib/leleka/state".into(), assets: "/data".into() };
+    let ports =
+        Ports { api: "127.0.0.1:8081".into(), engine: "127.0.0.1:18766".into(), daemon: "127.0.0.1:18080".into() };
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
     // the tests describe the full copy; the shipped profile is `ple_only`
     profile.memfd_extents = crate::profile::MemfdExtents::Full;
@@ -66,17 +55,8 @@ fn big_host() -> Facts {
 }
 
 /// `plan` on the big server host with the archive resident, for a budget and a preset and no other setting.
-fn plan_on_big_host(
-    config: &RunConfig,
-    budget: Option<u64>,
-    preset: Option<Preset>,
-) -> Result<Planned, String> {
-    plan(
-        config,
-        &request(budget, preset, json!({})),
-        &big_host(),
-        true,
-    )
+fn plan_on_big_host(config: &RunConfig, budget: Option<u64>, preset: Option<Preset>) -> Result<Planned, String> {
+    plan(config, &request(budget, preset, json!({})), &big_host(), true)
 }
 
 mod planning;

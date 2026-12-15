@@ -44,7 +44,8 @@ impl MemoryBudget {
             && (block % 256 != 0 || block > 8192)
         {
             return Err("memory.prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill \
-                chunk)".into());
+                chunk)"
+                .into());
         }
         Ok(())
     }
@@ -70,18 +71,12 @@ impl MemoryBudget {
     /// `auto` cache is sized from the memory that is free when the stack opens (75 % of it, ceiling 96 GiB), so it
     /// grows whenever RAM is freed elsewhere; a number never does (`leleka_memory::plan::explicit_prefix_budget`).
     pub fn prefix_cache_cap_mib(&self) -> Option<u64> {
-        self.prefix_cache_mib
-            .as_deref()?
-            .parse::<u64>()
-            .ok()
-            .filter(|mib| *mib > 0)
+        self.prefix_cache_mib.as_deref()?.parse::<u64>().ok().filter(|mib| *mib > 0)
     }
 
     /// The prefix cache is configured and not switched off (`0`).
     pub fn prefix_cache_on(&self) -> bool {
-        self.prefix_cache_mib
-            .as_deref()
-            .is_some_and(|mib| mib != "0")
+        self.prefix_cache_mib.as_deref().is_some_and(|mib| mib != "0")
     }
 
     /// The engine environment this section adds.
@@ -103,16 +98,12 @@ impl MemoryBudget {
         if self.prefix_cache_on() {
             put(RETENTION_ENV, self.retention_seconds());
         }
-        put(
-            HEAL_ENV,
-            self.heal.map(|v| if v { "1" } else { "0" }.to_owned()),
-        );
+        put(HEAL_ENV, self.heal.map(|v| if v { "1" } else { "0" }.to_owned()));
         put(RESIDENT_ENV, text(self.resident_budget_gib));
         env
     }
 
     fn retention_seconds(&self) -> Option<String> {
-        self.prefix_retention_min
-            .map(|minutes| minutes.saturating_mul(60).to_string())
+        self.prefix_retention_min.map(|minutes| minutes.saturating_mul(60).to_string())
     }
 }

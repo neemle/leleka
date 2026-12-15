@@ -3,9 +3,7 @@
 use super::{Duration, Path, TcpListener, TcpStream, flag, fs};
 
 pub(super) fn alive(address: &str) -> bool {
-    address
-        .parse()
-        .is_ok_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok())
+    address.parse().is_ok_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok())
 }
 
 pub(super) fn engine(fake: &Path, args: &[String]) {
@@ -38,10 +36,7 @@ pub(super) fn engine(fake: &Path, args: &[String]) {
 fn announce_listening(fake: &Path, listen: &str) {
     let _ = fs::remove_file(fake.join("loaded"));
     let _ = fs::write(fake.join("engine.pid"), std::process::id().to_string());
-    eprintln!(
-        "fake engine: listening on {listen} pid {}",
-        std::process::id()
-    );
+    eprintln!("fake engine: listening on {listen} pid {}", std::process::id());
 }
 
 /// `--verify-only`: the load-time source verification, no listener, no model.
@@ -66,10 +61,9 @@ fn check_environment(fake: &Path, args: &[String]) {
     }
     // `fail-engine-budget` holds a `--gpu-budget` value (bytes) the engine refuses to start with: a new setting that
     // does not come up, while the previous one does.
-    if let (Ok(refused), Some(budget)) = (
-        fs::read_to_string(fake.join("fail-engine-budget")),
-        flag(args, "--gpu-budget"),
-    ) && refused.trim() == budget
+    if let (Ok(refused), Some(budget)) =
+        (fs::read_to_string(fake.join("fail-engine-budget")), flag(args, "--gpu-budget"))
+        && refused.trim() == budget
     {
         eprintln!("fake engine: refusing a budget of {budget} bytes");
         std::process::exit(9);
@@ -88,10 +82,7 @@ fn check_archive(args: &[String]) {
             eprintln!("fake engine: descriptor {fd} is not an inherited regular file");
             std::process::exit(4);
         }
-        eprintln!(
-            "fake engine: kar fd {number} bytes {}",
-            meta.map(|m| m.len()).unwrap_or(0)
-        );
+        eprintln!("fake engine: kar fd {number} bytes {}", meta.map(|m| m.len()).unwrap_or(0));
     } else if let Some(file) = flag(args, "--kar-archive-file") {
         if !Path::new(file).is_file() {
             eprintln!("fake engine: archive file {file} missing");

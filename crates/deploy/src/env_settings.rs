@@ -55,9 +55,7 @@ pub fn user_profile() -> Option<PathBuf> {
 
 /// The home directory as text, `HOME` first and `USERPROFILE` second (the report replaces it by `~`).
 pub fn home_text() -> Option<String> {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok()
+    std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok()
 }
 
 /// `LOCALAPPDATA` (the Windows per-user data folder), `None` in a session that does not set it.

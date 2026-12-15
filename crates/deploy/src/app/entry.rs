@@ -50,11 +50,8 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
         #[cfg(windows)]
         crate::winsys::hide_console();
     }
-    let environment = Environment {
-        root: is_root(),
-        home: crate::env_settings::home_dir(),
-        var: crate::env_settings::lookup,
-    };
+    let environment =
+        Environment { root: is_root(), home: crate::env_settings::home_dir(), var: crate::env_settings::lookup };
     match parse(&args, &environment) {
         Ok(command) => run_command(command).await,
         Err(message) => {
@@ -98,9 +95,7 @@ async fn run_local_command(command: Command) -> i32 {
             0
         }
         Command::Profiles(Some(name)) => show_profile(&name),
-        Command::Run { config, kar_fd } => {
-            supervisor::run(supervisor::Options { config, kar_fd }).await
-        }
+        Command::Run { config, kar_fd } => supervisor::run(supervisor::Options { config, kar_fd }).await,
         Command::SealProbe(file) => seal_probe(&file),
         Command::ExecInherit(rest) => exec_inherit_command(&rest),
         Command::SealExec(rest) => seal_exec_command(&rest),

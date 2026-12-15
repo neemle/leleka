@@ -7,11 +7,7 @@ use super::{
 
 /// [`tier_report`] with the file's state supplied by the caller (`shown` is the path to print; `state` is only called
 /// when needed).
-pub fn tier_report_with(
-    config: &RunConfig,
-    shown: &str,
-    state: impl FnOnce() -> FileState,
-) -> TierReport {
+pub fn tier_report_with(config: &RunConfig, shown: &str, state: impl FnOnce() -> FileState) -> TierReport {
     let expected = expected_digest(&config.profile).to_owned();
     if config.profile.expert_profile.is_none() {
         return TierReport {
@@ -35,29 +31,13 @@ pub fn tier_report_with(
 }
 
 /// A report for a tier that is off. `found`: whether the operator opted out, the path shown and the digest found.
-fn tier_off(
-    expected: &str,
-    reason: String,
-    found: (bool, Option<String>, Option<String>),
-) -> TierReport {
+fn tier_off(expected: &str, reason: String, found: (bool, Option<String>, Option<String>)) -> TierReport {
     let (opted_out, path, sha256) = found;
-    TierReport {
-        on: false,
-        opted_out,
-        path,
-        sha256,
-        expected_sha256: Some(expected.to_owned()),
-        reason,
-    }
+    TierReport { on: false, opted_out, path, sha256, expected_sha256: Some(expected.to_owned()), reason }
 }
 
 /// The report of a tier that is configured and not opted out, from the state of its table.
-fn report_for_state(
-    config: &RunConfig,
-    shown: String,
-    expected: String,
-    state: FileState,
-) -> TierReport {
+fn report_for_state(config: &RunConfig, shown: String, expected: String, state: FileState) -> TierReport {
     match state {
         FileState::Absent => tier_off(
             &expected,
@@ -68,10 +48,7 @@ fn report_for_state(
         ),
         FileState::WrongDigest { actual } => tier_off(
             &expected,
-            format!(
-                "{shown} has sha256 {actual}, not the pinned {}; it is not used",
-                short_digest(&expected)
-            ),
+            format!("{shown} has sha256 {actual}, not the pinned {}; it is not used", short_digest(&expected)),
             (false, Some(shown), Some(actual)),
         ),
         FileState::Valid => valid_table_report(config, shown, expected),
@@ -99,10 +76,7 @@ fn valid_table_report(config: &RunConfig, shown: String, expected: String) -> Ti
 /// The engine environment for a start, and the tier report it was built from: the configured environment minus the
 /// expert-tier switches when the table is not valid. `up` only sets them for a verified file; this keeps the engine
 /// from reading a file that went missing or changed since, and the report is what the supervisor logs.
-pub fn start_environment(
-    config: &RunConfig,
-    assets: &Path,
-) -> (BTreeMap<String, String>, TierReport) {
+pub fn start_environment(config: &RunConfig, assets: &Path) -> (BTreeMap<String, String>, TierReport) {
     let mut env = config.engine_environment();
     let report = tier_report(config, assets);
     if !report.on {

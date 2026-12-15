@@ -16,12 +16,7 @@ fn nvidia_smi() -> Option<PathBuf> {
 }
 
 fn query(smi: &Path, columns: &str) -> std::io::Result<std::process::Output> {
-    Command::new(smi)
-        .args([
-            &format!("--query-gpu={columns}"),
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
+    Command::new(smi).args([&format!("--query-gpu={columns}"), "--format=csv,noheader,nounits"]).output()
 }
 
 pub fn probe(request: &ProbeRequest) -> Facts {
@@ -33,10 +28,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
     };
     // The memory governor's Win32 view, rendered as /proc/meminfo: available = available physical memory,
     // swap = commit limit - RAM (`leleka-memory/src/winproc.rs`).
-    facts.memory = HostProc::default()
-        .read("/proc/meminfo")
-        .map(|text| parse_meminfo(&text))
-        .unwrap_or_default();
+    facts.memory = HostProc::default().read("/proc/meminfo").map(|text| parse_meminfo(&text)).unwrap_or_default();
     facts.cpu_cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
     facts.cpu_physical_cores = crate::winsys::physical_cores().unwrap_or(0);
 
@@ -51,9 +43,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
 
 fn probe_nvidia_smi(facts: &mut Facts) {
     match nvidia_smi() {
-        None => {
-            facts.nvidia_smi_error = Some("nvidia-smi.exe was not found in PATH or System32".into())
-        }
+        None => facts.nvidia_smi_error = Some("nvidia-smi.exe was not found in PATH or System32".into()),
         Some(smi) => {
             facts.nvidia_smi_found = true;
             query_gpus(facts, &smi);
@@ -62,10 +52,7 @@ fn probe_nvidia_smi(facts: &mut Facts) {
 }
 
 fn query_gpus(facts: &mut Facts, smi: &Path) {
-    let first = query(
-        smi,
-        "index,name,driver_version,memory.total,memory.free,compute_cap",
-    );
+    let first = query(smi, "index,name,driver_version,memory.total,memory.free,compute_cap");
     match first {
         Ok(output) if output.status.success() => {
             facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout));
@@ -76,12 +63,7 @@ fn query_gpus(facts: &mut Facts, smi: &Path) {
             }
             _ => {
                 let text = String::from_utf8_lossy(&output.stderr);
-                facts.nvidia_smi_error = Some(
-                    text.lines()
-                        .next()
-                        .unwrap_or("nvidia-smi failed")
-                        .to_owned(),
-                );
+                facts.nvidia_smi_error = Some(text.lines().next().unwrap_or("nvidia-smi failed").to_owned());
             }
         },
         Err(error) => facts.nvidia_smi_error = Some(error.to_string()),
@@ -96,9 +78,8 @@ fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
     }
     // Where `scripts/windows/fetch-cublas.ps1` puts the two cuBLAS DLLs.
     // LOCALAPPDATA is not set in every kind of terminal or service session: fall back to the profile folder.
-    let local = crate::env_settings::local_app_data().or_else(|| {
-        crate::env_settings::user_profile().map(|home| home.join("AppData").join("Local"))
-    });
+    let local = crate::env_settings::local_app_data()
+        .or_else(|| crate::env_settings::user_profile().map(|home| home.join("AppData").join("Local")));
     if let Some(local) = local {
         library_dirs.push(local.join("leleka").join("cublas").join("bin"));
     }
@@ -109,9 +90,7 @@ fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
         library_dirs.push(root.join("System32"));
     }
     for (soname, dll) in WINDOWS_LIBRARIES {
-        facts
-            .libs
-            .insert(soname.to_owned(), find_in_dirs(dll, &library_dirs));
+        facts.libs.insert(soname.to_owned(), find_in_dirs(dll, &library_dirs));
     }
 }
 
@@ -119,11 +98,7 @@ fn probe_dirs(facts: &mut Facts, request: &ProbeRequest) {
     for (key, path) in &request.dirs {
         facts.dirs.insert(
             key.clone(),
-            DirFact {
-                path: path.clone(),
-                free_bytes: crate::winsys::free_bytes(path),
-                fs_type: None,
-            },
+            DirFact { path: path.clone(), free_bytes: crate::winsys::free_bytes(path), fs_type: None },
         );
     }
 }
@@ -139,9 +114,7 @@ fn probe_ports(facts: &mut Facts, request: &ProbeRequest) {
 fn probe_binaries(facts: &mut Facts, request: &ProbeRequest) {
     if let Some(dir) = &request.binary_dir {
         for name in &request.binaries {
-            facts
-                .binaries
-                .insert(name.clone(), dir.join(name).is_file());
+            facts.binaries.insert(name.clone(), dir.join(name).is_file());
         }
     }
 }

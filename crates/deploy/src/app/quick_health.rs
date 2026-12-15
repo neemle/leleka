@@ -19,9 +19,7 @@ impl Health {
 
     fn wrong_archive_size(&mut self, size: u64) {
         let pinned = crate::profile::ARCHIVE_BYTES;
-        self.problem(format!(
-            "the archive has {size} bytes, the pinned archive {pinned}"
-        ));
+        self.problem(format!("the archive has {size} bytes, the pinned archive {pinned}"));
     }
 
     /// Print the notes and the verdict; the exit code (0 only when there is no problem).
@@ -48,17 +46,12 @@ fn decode_digest(hex_text: &str) -> Option<[u8; 32]> {
 }
 
 fn identity_of(path: &Path) -> Option<FileIdentity> {
-    std::fs::File::open(path)
-        .and_then(|f| f.metadata())
-        .ok()
-        .and_then(|m| FileIdentity::of(&m))
+    std::fs::File::open(path).and_then(|f| f.metadata()).ok().and_then(|m| FileIdentity::of(&m))
 }
 
 pub(super) fn report_model_files(paths: &Paths, config: &RunConfig, health: &mut Health) {
     let stamps = VerifyStamps::new(paths.engine_stamps(), false);
-    println!(
-        "model files (a file that matched its pinned digest and is unchanged is not hashed again at a start):"
-    );
+    println!("model files (a file that matched its pinned digest and is unchanged is not hashed again at a start):");
     for index in 0..2 {
         report_shard(paths, &stamps, index, health);
     }
@@ -69,19 +62,12 @@ pub(super) fn report_model_files(paths: &Paths, config: &RunConfig, health: &mut
 
 fn report_shard(paths: &Paths, stamps: &VerifyStamps, index: usize, health: &mut Health) {
     let path = paths.shard(index);
-    let state = match (
-        decode_digest(crate::profile::SHARD_SHA256_HEX[index]),
-        identity_of(&path),
-    ) {
+    let state = match (decode_digest(crate::profile::SHARD_SHA256_HEX[index]), identity_of(&path)) {
         (_, None) => {
-            health
-                .problems
-                .push(format!("shard {index} is missing: {}", path.display()));
+            health.problems.push(format!("shard {index} is missing: {}", path.display()));
             "MISSING"
         }
-        (Some(digest), Some(id)) if stamps.trusts("gguf", &digest, &id) => {
-            "stamped (verified in its present state)"
-        }
+        (Some(digest), Some(id)) if stamps.trusts("gguf", &digest, &id) => "stamped (verified in its present state)",
         _ => {
             health.notes.push(format!(
                 concat!(
@@ -96,21 +82,12 @@ fn report_shard(paths: &Paths, stamps: &VerifyStamps, index: usize, health: &mut
     println!("  shard {index}: {state}  {}", path.display());
 }
 
-const ARCHIVE_NOT_STAMPED: &str = concat!(
-    "the archive is not stamped: the next start of the engine hashes the sealed copy ",
-    "(about a minute)"
-);
+const ARCHIVE_NOT_STAMPED: &str =
+    concat!("the archive is not stamped: the next start of the engine hashes the sealed copy ", "(about a minute)");
 
-fn archive_state(
-    kar: &Path,
-    config: &RunConfig,
-    stamps: &VerifyStamps,
-    health: &mut Health,
-) -> String {
+fn archive_state(kar: &Path, config: &RunConfig, stamps: &VerifyStamps, health: &mut Health) -> String {
     match identity_of(kar) {
-        _ if config.profile.kar_source == KarSource::None => {
-            "not used (kar_source none)".to_owned()
-        }
+        _ if config.profile.kar_source == KarSource::None => "not used (kar_source none)".to_owned(),
         None => {
             health.problem(format!("the archive is missing: {}", kar.display()));
             "MISSING".to_owned()
@@ -132,28 +109,17 @@ fn archive_state(
 /// The supervisor status file, the answer of `/ready` and what they say about the service.
 pub(super) async fn report_service(paths: &Paths, config: &RunConfig, health: &mut Health) {
     let api = config.ports.api.clone();
-    let supervisor: Option<Value> = std::fs::read_to_string(paths.status_file())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let supervisor: Option<Value> =
+        std::fs::read_to_string(paths.status_file()).ok().and_then(|t| serde_json::from_str(&t).ok());
     let ready = steps::probe_ready_at(paths, &api).await;
     println!("service:");
     match &supervisor {
-        Some(s) => print!(
-            "  {}",
-            render_supervisor(s, unix_now())
-                .replace('\n', "\n  ")
-                .trim_end_matches(' ')
-        ),
-        None => println!(
-            "  no status file in {} (the service has not run)",
-            paths.run_dir().display()
-        ),
+        Some(s) => print!("  {}", render_supervisor(s, unix_now()).replace('\n', "\n  ").trim_end_matches(' ')),
+        None => println!("  no status file in {} (the service has not run)", paths.run_dir().display()),
     }
     println!("  API answers /ready: {}", if ready { "yes" } else { "NO" });
     if !ready {
-        health
-            .problems
-            .push("the API does not answer /ready".into());
+        health.problems.push("the API does not answer /ready".into());
     }
     if let Some(s) = &supervisor {
         check_supervisor(s, health);
@@ -163,15 +129,10 @@ pub(super) async fn report_service(paths: &Paths, config: &RunConfig, health: &m
 fn check_supervisor(s: &Value, health: &mut Health) {
     let age = unix_now().saturating_sub(s["updated_unix"].as_u64().unwrap_or(0));
     if age > 120 && !matches!(s["phase"].as_str(), Some("stopped" | "failed")) {
-        health.problems.push(format!(
-            "the supervisor's status is {age} s old: it is not running"
-        ));
+        health.problems.push(format!("the supervisor's status is {age} s old: it is not running"));
     }
     if s["phase"].as_str() == Some("failed") {
-        health.problems.push(format!(
-            "the supervisor failed: {}",
-            s["message"].as_str().unwrap_or("")
-        ));
+        health.problems.push(format!("the supervisor failed: {}", s["message"].as_str().unwrap_or("")));
     }
 }
 
@@ -197,10 +158,7 @@ pub(super) fn report_logs_and_requests(paths: &Paths, config: &RunConfig, health
 
 /// A note when a fifth or more of the last requests (at least ten were made) failed or were rejected.
 fn note_failed_requests(health: &mut Health, recent: &[Value]) {
-    let failed = recent
-        .iter()
-        .filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected")))
-        .count();
+    let failed = recent.iter().filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected"))).count();
     if recent.len() >= 10 && failed * 5 > recent.len() {
         health.notes.push(format!(
             concat!(

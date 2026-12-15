@@ -1,11 +1,11 @@
 //! Linux probe of the host facts: /proc, nvidia-smi, ports and the CUDA libraries in the loader path.
 
+#[cfg(target_os = "linux")]
+use super::lab_holder_running;
 use super::{
     DirFact, Facts, Path, PathBuf, ProbeRequest, count_physical_cores, find_library, fs_type_for, is_wsl,
     parse_cgroup_max, parse_meminfo, parse_nvidia_smi,
 };
-#[cfg(target_os = "linux")]
-use super::lab_holder_running;
 use std::{net::TcpListener, process::Command};
 
 fn read(path: &str) -> String {
@@ -37,10 +37,7 @@ fn free_bytes(path: &Path) -> Option<u64> {
 
 fn memfd_works() -> bool {
     use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
-    let Ok(fd) = memfd_create(
-        "leleka-preflight",
-        MemfdFlags::ALLOW_SEALING | MemfdFlags::CLOEXEC,
-    ) else {
+    let Ok(fd) = memfd_create("leleka-preflight", MemfdFlags::ALLOW_SEALING | MemfdFlags::CLOEXEC) else {
         return false;
     };
     fcntl_add_seals(&fd, SealFlags::SEAL).is_ok()
@@ -75,10 +72,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
 }
 
 fn probe_nvidia_smi(facts: &mut Facts) {
-    let smi = which(
-        "nvidia-smi",
-        &["/usr/lib/wsl/lib", "/usr/bin", "/usr/local/bin"],
-    );
+    let smi = which("nvidia-smi", &["/usr/lib/wsl/lib", "/usr/bin", "/usr/local/bin"]);
     match smi {
         None => {
             facts.nvidia_smi_error = Some("nvidia-smi was not found in PATH".into());
@@ -109,10 +103,7 @@ fn query_gpus(facts: &mut Facts, smi: PathBuf) {
 /// compute_cap is unknown to old drivers: retry without it.
 fn retry_without_compute_cap(facts: &mut Facts, first: &std::process::Output) {
     let retry = Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=index,name,driver_version,memory.total,memory.free",
-            "--format=csv,noheader,nounits",
-        ])
+        .args(["--query-gpu=index,name,driver_version,memory.total,memory.free", "--format=csv,noheader,nounits"])
         .output();
     match retry {
         Ok(second) if second.status.success() => {
@@ -120,12 +111,7 @@ fn retry_without_compute_cap(facts: &mut Facts, first: &std::process::Output) {
         }
         _ => {
             let text = String::from_utf8_lossy(&first.stderr);
-            facts.nvidia_smi_error = Some(
-                text.lines()
-                    .next()
-                    .unwrap_or("nvidia-smi failed")
-                    .to_owned(),
-            );
+            facts.nvidia_smi_error = Some(text.lines().next().unwrap_or("nvidia-smi failed").to_owned());
         }
     }
 }
@@ -140,19 +126,11 @@ fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
     if let Some(paths) = crate::env_settings::library_path() {
         library_dirs.extend(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
     }
-    for fixed in [
-        "/usr/lib/wsl/lib",
-        "/usr/local/cuda/lib64",
-        "/usr/lib/x86_64-linux-gnu",
-        "/usr/lib64",
-    ] {
+    for fixed in ["/usr/lib/wsl/lib", "/usr/local/cuda/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib64"] {
         library_dirs.push(PathBuf::from(fixed));
     }
     for soname in ["libcuda.so.1", "libcublas.so.12", "libcublasLt.so.12"] {
-        facts.libs.insert(
-            soname.to_owned(),
-            find_library(soname, &library_dirs, &ldconfig),
-        );
+        facts.libs.insert(soname.to_owned(), find_library(soname, &library_dirs, &ldconfig));
     }
 }
 
@@ -172,10 +150,7 @@ fn probe_dirs(facts: &mut Facts, request: &ProbeRequest) {
 
 fn probe_tools(facts: &mut Facts) {
     for tool in ["curl", "wget", "tar", "xz", "systemctl", "ldd"] {
-        facts.tools.insert(
-            tool.to_owned(),
-            which(tool, &["/usr/sbin", "/sbin"]).is_some(),
-        );
+        facts.tools.insert(tool.to_owned(), which(tool, &["/usr/sbin", "/sbin"]).is_some());
     }
 }
 
@@ -190,17 +165,14 @@ fn probe_ports(facts: &mut Facts, request: &ProbeRequest) {
 fn probe_binaries(facts: &mut Facts, request: &ProbeRequest) {
     if let Some(dir) = &request.binary_dir {
         for name in &request.binaries {
-            facts
-                .binaries
-                .insert(name.clone(), is_executable(&dir.join(name)));
+            facts.binaries.insert(name.clone(), is_executable(&dir.join(name)));
         }
     }
 }
 
 fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// Only under WSL2 (the 8-core laptop on route A) the CPU pool's workers must not outnumber the physical cores, as on

@@ -116,12 +116,8 @@ pub use scope::resolve_mode;
 pub use step_plan::plan_steps;
 
 use expert_table_step::expert_profile_step;
-use host_steps::{
-    binaries_step, cublas_step, layout_step, preflight_step, secrets_step, strata_next,
-};
-use model_steps::{
-    config_step, kar_state, kar_step, model_step, mtp_pack_step, tokenizer_step, trusts_archive,
-};
+use host_steps::{binaries_step, cublas_step, layout_step, preflight_step, secrets_step, strata_next};
+use model_steps::{config_step, kar_state, kar_step, model_step, mtp_pack_step, tokenizer_step, trusts_archive};
 use service_steps::{ready_step, service_steps};
 use step_plan::{gib_text, windows_shards_present};
 use step_state::step;

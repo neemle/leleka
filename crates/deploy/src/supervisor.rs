@@ -49,10 +49,7 @@ pub struct Failure {
 }
 
 fn fail<T>(code: i32, message: impl Into<String>) -> Result<T, Flow> {
-    Err(Flow::Fatal(Failure {
-        code,
-        message: message.into(),
-    }))
+    Err(Flow::Fatal(Failure { code, message: message.into() }))
 }
 
 #[derive(Debug)]
@@ -172,9 +169,7 @@ mod status;
 mod supervise;
 use children::ChildSpec;
 pub use children::own_group;
-pub use cli_output::{
-    parse_operation, parse_operation_state, parse_runtime_status, tail_of, valid_token,
-};
+pub use cli_output::{parse_operation, parse_operation_state, parse_runtime_status, tail_of, valid_token};
 pub use logfile::{format_utc, rotate_log, write_private};
 use logfile::{open_log, private_append, unix_now};
 #[cfg(target_os = "linux")]

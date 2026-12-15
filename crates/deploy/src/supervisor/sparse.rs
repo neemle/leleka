@@ -11,9 +11,7 @@ impl ServiceSupervisor {
         (0..2).all(|index| {
             let digest = {
                 let mut out = [0u8; 32];
-                hex::decode_to_slice(crate::profile::SHARD_SHA256_HEX[index], &mut out)
-                    .is_ok()
-                    .then_some(out)
+                hex::decode_to_slice(crate::profile::SHARD_SHA256_HEX[index], &mut out).is_ok().then_some(out)
             };
             let identity = std::fs::File::open(self.paths.shard(index))
                 .and_then(|f| f.metadata())
@@ -36,9 +34,7 @@ impl ServiceSupervisor {
         let args = self.config.verify_args(false);
         match self.spawn("preverify", ChildSpec::plain(&program, &args)) {
             Ok(child) => {
-                self.log.line(
-                    "hashing the shards while the archive is copied (stamps are not current)",
-                );
+                self.log.line("hashing the shards while the archive is copied (stamps are not current)");
                 Some(child)
             }
             Err(_) => None,

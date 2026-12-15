@@ -1,8 +1,8 @@
 //! Starting the engine, waiting for its port, the `leleka-cli` calls and recovering a dead engine.
 
 use super::{
-    Clock, BTreeMap, Child, ChildSpec, Command, Duration, Failure, File, FileIdentity, Flow, Instant, KarArg, KarSource,
-    Phase, ServiceSupervisor, SocketAddr, Stdio, archive_sha256, fail, timeout, unix_now,
+    BTreeMap, Child, ChildSpec, Clock, Command, Duration, Failure, File, FileIdentity, Flow, Instant, KarArg,
+    KarSource, Phase, ServiceSupervisor, SocketAddr, Stdio, archive_sha256, fail, timeout, unix_now,
 };
 
 impl ServiceSupervisor {
@@ -11,8 +11,7 @@ impl ServiceSupervisor {
         self.set_phase(Phase::StartingEngine, "starting the engine");
         // The expert tier is re-checked at every start: a missing or changed table is logged loudly and the engine is
         // not handed the switches that name it (`expert_profile::start_environment`).
-        let (env, tier) =
-            crate::expert_profile::start_environment(&self.config, &self.paths.dirs.assets);
+        let (env, tier) = crate::expert_profile::start_environment(&self.config, &self.paths.dirs.assets);
         self.log.line(&tier.line());
         let (kar_arg, stdin) = self.archive_handoff()?;
         let engine_args = self.engine_arguments(kar_arg, stdin.is_some());
@@ -39,10 +38,7 @@ impl ServiceSupervisor {
         match &self.archive {
             Some(file) => {
                 let stdin = file.try_clone().map_err(|e| {
-                    Flow::Fatal(Failure {
-                        code: 1,
-                        message: format!("cannot duplicate the sealed descriptor: {e}"),
-                    })
+                    Flow::Fatal(Failure { code: 1, message: format!("cannot duplicate the sealed descriptor: {e}") })
                 })?;
                 Ok((KarArg::Fd, Some(stdin)))
             }
@@ -73,22 +69,13 @@ impl ServiceSupervisor {
     ) -> Result<Child, Flow> {
         let inference = self.paths.bin("leleka-inference");
         let (program, args) = if stdin.is_some() {
-            let mut args = vec![
-                "exec-inherit".to_owned(),
-                "--".to_owned(),
-                inference.display().to_string(),
-            ];
+            let mut args = vec!["exec-inherit".to_owned(), "--".to_owned(), inference.display().to_string()];
             args.extend(engine_args);
             (self.paths.bin("leleka"), args)
         } else {
             (inference, engine_args)
         };
-        let spec = ChildSpec {
-            program: &program,
-            args: &args,
-            extra: env,
-            stdin,
-        };
+        let spec = ChildSpec { program: &program, args: &args, extra: env, stdin };
         self.spawn("engine", spec)
     }
 
@@ -96,8 +83,7 @@ impl ServiceSupervisor {
     /// life of this supervisor, so a restarted engine need not hash it again; and when the copy came from a file
     /// in a stable state, record that state so the next start of the service can skip the hash too.
     fn remember_verified_archive(&mut self) {
-        if self.config.verify_stamps && self.archive.is_some() && self.archive_sparse_pin.is_none()
-        {
+        if self.config.verify_stamps && self.archive.is_some() && self.archive_sparse_pin.is_none() {
             if !self.archive_attested
                 && let Some(identity) = self.source_identity
             {
@@ -108,16 +94,9 @@ impl ServiceSupervisor {
     }
 
     fn record_archive_stamp(&self, identity: &FileIdentity) {
-        match self
-            .stamps
-            .record("kar-source", &archive_sha256(), identity)
-        {
-            Ok(()) => self
-                .log
-                .line("recorded the verification stamp of the archive file"),
-            Err(error) => self
-                .log
-                .line(&format!("could not record the archive stamp: {error}")),
+        match self.stamps.record("kar-source", &archive_sha256(), identity) {
+            Ok(()) => self.log.line("recorded the verification stamp of the archive file"),
+            Err(error) => self.log.line(&format!("could not record the archive stamp: {error}")),
         }
     }
 
@@ -138,13 +117,7 @@ impl ServiceSupervisor {
                 return Ok(());
             }
             if started.elapsed() > limit {
-                return fail(
-                    1,
-                    format!(
-                        "{what} did not listen on {address} within {}s",
-                        limit.as_secs()
-                    ),
-                );
+                return fail(1, format!("{what} did not listen on {address} within {}s", limit.as_secs()));
             }
             if !self.pause(Duration::from_millis(500)).await {
                 return Err(Flow::Stopped);
@@ -152,19 +125,11 @@ impl ServiceSupervisor {
         }
     }
 
-    fn check_not_exited(
-        &self,
-        watched: &mut Child,
-        what: &str,
-        address: SocketAddr,
-    ) -> Result<(), Flow> {
+    fn check_not_exited(&self, watched: &mut Child, what: &str, address: SocketAddr) -> Result<(), Flow> {
         if let Ok(Some(status)) = watched.try_wait() {
             return fail(
                 1,
-                format!(
-                    "{what} exited ({status}) before listening on {address}; see {}",
-                    self.paths.logs().display()
-                ),
+                format!("{what} exited ({status}) before listening on {address}; see {}", self.paths.logs().display()),
             );
         }
         Ok(())
@@ -185,10 +150,7 @@ impl ServiceSupervisor {
             .await
             .map_err(|_| "leleka-cli timed out".to_owned())?
             .map_err(|e| format!("cannot run leleka-cli: {e}"))?;
-        Ok((
-            output.status.success(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-        ))
+        Ok((output.status.success(), String::from_utf8_lossy(&output.stdout).into_owned()))
     }
 
     /// The engine process is gone (it exited, or `hard_kill` ended it): start it again, waiting longer after each
@@ -236,10 +198,7 @@ impl ServiceSupervisor {
             Ok(child) => Ok(Some(child)),
             Err(Flow::Stopped) => Err(Flow::Stopped),
             Err(Flow::Fatal(failure)) => {
-                self.log.line(&format!(
-                    "the engine did not come back: {}",
-                    failure.message
-                ));
+                self.log.line(&format!("the engine did not come back: {}", failure.message));
                 Ok(None)
             }
         }

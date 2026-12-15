@@ -48,12 +48,7 @@ pub fn with_resident_bytes(facts: &Facts, bytes: u64) -> Facts {
     facts
 }
 
-pub fn compute(
-    facts: &Facts,
-    gpu: Option<&Gpu>,
-    profile: &Profile,
-    preset: Preset,
-) -> ResourcePlan {
+pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Preset) -> ResourcePlan {
     let mut plan = ResourcePlan {
         preset,
         cores: facts.cpu_cores,
@@ -108,11 +103,7 @@ fn plan_cpu(plan: &mut ResourcePlan, facts: &Facts, preset: Preset) {
 fn plan_vram(plan: &mut ResourcePlan, gpu: &Gpu, profile: &Profile, preset: Preset) {
     let budget_mib = profile.gpu_budget_bytes / MIB;
     if preset == Preset::Workstation {
-        let cap_mib = (gpu
-            .vram_free_mib
-            .saturating_sub(WORKSTATION_VRAM_MARGIN_MIB)
-            / 1024)
-            * 1024;
+        let cap_mib = (gpu.vram_free_mib.saturating_sub(WORKSTATION_VRAM_MARGIN_MIB) / 1024) * 1024;
         if cap_mib < budget_mib {
             cap_vram(plan, profile, cap_mib);
         }
@@ -168,37 +159,18 @@ fn free_ram_target(facts: &Facts, profile: &Profile, preset: Preset) -> u64 {
             workstation_ram_target(facts.memory.total).min(WINDOWS_WORKSTATION_RAM_TARGET_BYTES)
         }
         Preset::Workstation => workstation_ram_target(facts.memory.total),
-        Preset::Dedicated => profile
-            .memory
-            .soft_floor_mib
-            .map_or(4 * GIB, |mib| mib * MIB),
+        Preset::Dedicated => profile.memory.soft_floor_mib.map_or(4 * GIB, |mib| mib * MIB),
     }
 }
 
 /// The pinned form (sealed memfd or resident bank) against the RAM that is available.
-fn plan_pinned_form(
-    plan: &mut ResourcePlan,
-    facts: &Facts,
-    profile: &Profile,
-    target: u64,
-    resident_file: bool,
-) {
+fn plan_pinned_form(plan: &mut ResourcePlan, facts: &Facts, profile: &Profile, target: u64, resident_file: bool) {
     let ram = &facts.memory;
-    let engine = if profile.expert_source == ExpertSource::Resident {
-        ENGINE_FIXED_RESIDENT_BYTES
-    } else {
-        ENGINE_EXTRA_BYTES
-    };
-    let footprint = if resident_file {
-        engine
-    } else {
-        profile.memfd_bytes() + engine
-    };
+    let engine =
+        if profile.expert_source == ExpertSource::Resident { ENGINE_FIXED_RESIDENT_BYTES } else { ENGINE_EXTRA_BYTES };
+    let footprint = if resident_file { engine } else { profile.memfd_bytes() + engine };
     let after = ram.available.saturating_sub(footprint);
-    let reserve = profile
-        .memory
-        .reserve_mib
-        .map_or(DEFAULT_RESERVE_BYTES, |mib| mib * MIB);
+    let reserve = profile.memory.reserve_mib.map_or(DEFAULT_RESERVE_BYTES, |mib| mib * MIB);
     if after >= target + reserve {
         plan.ram_expected_free_after_bytes = Some(after);
         return;
@@ -208,12 +180,7 @@ fn plan_pinned_form(
 
 /// Not enough RAM for the pinned form: map the archive and the experts from disk instead of failing.
 /// `sizes` is (the free RAM to keep, the reserve, the pinned footprint).
-fn plan_mapped_fallback(
-    plan: &mut ResourcePlan,
-    facts: &Facts,
-    sizes: (u64, u64, u64),
-    resident_file: bool,
-) {
+fn plan_mapped_fallback(plan: &mut ResourcePlan, facts: &Facts, sizes: (u64, u64, u64), resident_file: bool) {
     let (target, reserve, footprint) = sizes;
     let available = facts.memory.available;
     let resident = available.saturating_sub(target + reserve + MAPPED_OVERHEAD_BYTES) / GIB;
@@ -248,11 +215,7 @@ fn plan_windows_mapped(plan: &mut ResourcePlan, facts: &Facts, profile: &Profile
     }
     let ram = &facts.memory;
     let workstation = preset == Preset::Workstation;
-    let desktop = if workstation {
-        WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES
-    } else {
-        WINDOWS_DESKTOP_RESERVE_BYTES
-    };
+    let desktop = if workstation { WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES } else { WINDOWS_DESKTOP_RESERVE_BYTES };
     let engine_fixed = MAPPED_ENGINE_FIXED_BYTES;
     let room = ram.available.saturating_sub(desktop + engine_fixed) / GIB;
     plan.resident_budget_gib = Some(room.min(24) as u32);
@@ -284,8 +247,7 @@ pub fn apply(
     }
     if let Some((soft, hard)) = plan.ram_floors_mib {
         // The profile's floors are its dedicated-host values; the workstation preset only raises them.
-        let raised =
-            |current: Option<u64>, wanted: u64| Some(current.map_or(wanted, |c| c.max(wanted)));
+        let raised = |current: Option<u64>, wanted: u64| Some(current.map_or(wanted, |c| c.max(wanted)));
         profile.memory.soft_floor_mib = raised(profile.memory.soft_floor_mib, soft);
         profile.memory.hard_floor_mib = raised(profile.memory.hard_floor_mib, hard);
     }
@@ -314,9 +276,7 @@ fn apply_mapped_form(profile: &mut Profile, resident: u32) {
     profile.memory.lock = Some("off".into());
     profile.memory.heal = Some(false);
     profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
-    profile.min_ram_available_bytes = profile
-        .min_ram_available_bytes
-        .min(MAPPED_MIN_AVAILABLE_BYTES);
+    profile.min_ram_available_bytes = profile.min_ram_available_bytes.min(MAPPED_MIN_AVAILABLE_BYTES);
 }
 
 /// The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or
@@ -339,11 +299,7 @@ fn fit_prefill_chunk(profile: &mut Profile) {
 }
 
 /// The working-set and worker count the plan asks for, unless the profile already names them.
-fn apply_environment(
-    plan: &ResourcePlan,
-    profile: &Profile,
-    engine_env: &mut BTreeMap<String, String>,
-) {
+fn apply_environment(plan: &ResourcePlan, profile: &Profile, engine_env: &mut BTreeMap<String, String>) {
     if let Some(gib) = plan.mapped_working_set_gib
         && !profile.engine_env.contains_key(MAPPED_WORKING_SET_ENV)
     {
@@ -358,11 +314,7 @@ fn apply_environment(
 
 /// The Windows RAM floors: only ever lowered, and only when the profile asks for more than the Windows values.
 fn lower_windows_floors(profile: &mut Profile, soft: u64, hard: u64) {
-    if profile
-        .memory
-        .soft_floor_mib
-        .is_none_or(|current| current > soft)
-    {
+    if profile.memory.soft_floor_mib.is_none_or(|current| current > soft) {
         profile.memory.soft_floor_mib = Some(soft);
         profile.memory.hard_floor_mib = Some(hard);
     }

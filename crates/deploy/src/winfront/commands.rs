@@ -1,10 +1,10 @@
 //! The Windows front's `status`, `reconfigure` and `down`.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
     Bridge, Duration, PathBuf, Session, StatusReport, Value, fetch_status_with_key, forward, linux_to_unc, note,
     open_session, print_status, probe_ready_with_key, send_reconfigure, split_reconfigure,
 };
+use leleka_obs::time::{Clock as _, SystemClock};
 
 pub(super) async fn status(args: &[String]) -> i32 {
     let session = match open_session(args, false) {
@@ -54,10 +54,7 @@ async fn probe_gateway(key: Option<&str>, api: &str) -> (bool, Option<Value>) {
 fn print_not_running(args: &[String], message: String) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     if json {
-        println!(
-            "{{\"ready\": false, \"reason\": {}}}",
-            Value::String(message)
-        );
+        println!("{{\"ready\": false, \"reason\": {}}}", Value::String(message));
     } else {
         println!("ready: false\n{message}");
     }
@@ -66,9 +63,7 @@ fn print_not_running(args: &[String], message: String) -> i32 {
 
 /// `run/status.json` of the supervisor inside the distribution.
 fn supervisor_status(bridge: &Bridge, state_dir: &str) -> Option<Value> {
-    bridge
-        .read_file(&format!("{state_dir}/run/status.json"))
-        .and_then(|text| serde_json::from_str(&text).ok())
+    bridge.read_file(&format!("{state_dir}/run/status.json")).and_then(|text| serde_json::from_str(&text).ok())
 }
 
 /// The table lives in the distribution: the digest is taken there (`sha256sum`), the report is the same as on a Linux
@@ -131,10 +126,7 @@ fn reachable_api(session: &Session) -> Result<(String, std::net::SocketAddr), i3
     let state_dir = session.state_dir();
     let api = session.api(&state_dir);
     let Some(key) = session.bridge.read_file(&format!("{state_dir}/api-key")) else {
-        note(&format!(
-            "no API key in {state_dir}/api-key of {} (is the service prepared?)",
-            session.bridge.distro
-        ));
+        note(&format!("no API key in {state_dir}/api-key of {} (is the service prepared?)", session.bridge.distro));
         return Err(1);
     };
     let Some(address) = crate::config::probe_address(&api) else {
@@ -163,9 +155,7 @@ pub(super) async fn down(args: &[String]) -> i32 {
     };
     let pid_text = pid.to_string();
     if bridge.capture("kill", &["-0", &pid_text]).is_err() {
-        note(&format!(
-            "the supervisor (pid {pid}) is not running any more"
-        ));
+        note(&format!("the supervisor (pid {pid}) is not running any more"));
         return 0;
     }
     interrupt_and_wait(bridge, pid, &pid_text).await
@@ -186,37 +176,27 @@ async fn interrupt_and_wait(bridge: &Bridge, pid: u64, pid_text: &str) -> i32 {
 /// A systemd user unit inside the distribution? Stop it: the exit code of `down`, or `None` when there is no active
 /// unit.
 fn stop_user_unit(bridge: &Bridge) -> Option<i32> {
-    let unit = bridge
-        .capture("systemctl", &["--user", "is-active", "leleka.service"])
-        .unwrap_or_default();
+    let unit = bridge.capture("systemctl", &["--user", "is-active", "leleka.service"]).unwrap_or_default();
     if unit.trim() != "active" && unit.trim() != "activating" {
         return None;
     }
-    Some(
-        match bridge.capture("systemctl", &["--user", "stop", "leleka.service"]) {
-            Ok(_) => {
-                note("stopped leleka.service (user unit in WSL)");
-                0
-            }
-            Err(message) => {
-                note(&message);
-                1
-            }
-        },
-    )
+    Some(match bridge.capture("systemctl", &["--user", "stop", "leleka.service"]) {
+        Ok(_) => {
+            note("stopped leleka.service (user unit in WSL)");
+            0
+        }
+        Err(message) => {
+            note(&message);
+            1
+        }
+    })
 }
 
 /// The pid of the supervisor that is neither stopped nor failed, from its status file.
 fn running_supervisor(bridge: &Bridge, state_dir: &str) -> Option<u64> {
     let supervisor = supervisor_status(bridge, state_dir);
-    let pid = supervisor
-        .as_ref()
-        .and_then(|s| s["supervisor_pid"].as_u64());
-    let phase = supervisor
-        .as_ref()
-        .and_then(|s| s["phase"].as_str())
-        .unwrap_or("")
-        .to_owned();
+    let pid = supervisor.as_ref().and_then(|s| s["supervisor_pid"].as_u64());
+    let phase = supervisor.as_ref().and_then(|s| s["phase"].as_str()).unwrap_or("").to_owned();
     pid.filter(|_| !matches!(phase.as_str(), "stopped" | "failed"))
 }
 
@@ -243,12 +223,7 @@ pub(super) fn find_repo() -> Option<PathBuf> {
     let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
     for start in starts.into_iter().flatten() {
         for dir in start.ancestors() {
-            if dir
-                .join("scripts")
-                .join("windows")
-                .join("fetch-cublas.ps1")
-                .is_file()
-            {
+            if dir.join("scripts").join("windows").join("fetch-cublas.ps1").is_file() {
                 return Some(dir.to_path_buf());
             }
         }

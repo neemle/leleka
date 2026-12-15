@@ -40,20 +40,8 @@ pub(super) fn gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / GIB as f64)
 }
 
-pub(super) fn check(
-    id: &'static str,
-    level: Level,
-    title: &str,
-    detail: String,
-    fix: Option<String>,
-) -> Check {
-    Check {
-        id,
-        level,
-        title: title.to_owned(),
-        detail,
-        fix,
-    }
+pub(super) fn check(id: &'static str, level: Level, title: &str, detail: String, fix: Option<String>) -> Check {
+    Check { id, level, title: title.to_owned(), detail, fix }
 }
 
 pub(super) fn pass(id: &'static str, title: &str, detail: String) -> Check {

@@ -1,11 +1,11 @@
 //! The pinned numbers and the table embedded in the binary: installed offline before any download.
 
+#[cfg(test)]
+use super::with_suffix;
 use super::{
     EMBEDDED, EMBEDDED_ORIGIN, FIXTURE, FileState, MAX_BYTES, Outcome, PINNED_BYTES, PINNED_SHA256, Path, Request,
     SOURCES, UPSTREAM_COMMIT, embedded_for, file_state, fixture_digest, provision, sha256_hex, short_digest, temp,
 };
-#[cfg(test)]
-use super::with_suffix;
 
 #[test]
 fn the_pinned_numbers_are_consistent() {
@@ -28,10 +28,7 @@ fn a_file_is_absent_valid_or_wrong() {
         matches!(file_state(&path, PINNED_SHA256), FileState::WrongDigest { actual } if actual == fixture_digest())
     );
     std::fs::write(&path, vec![0u8; (MAX_BYTES + 5) as usize]).unwrap();
-    assert!(matches!(
-        file_state(&path, PINNED_SHA256),
-        FileState::WrongDigest { .. }
-    ));
+    assert!(matches!(file_state(&path, PINNED_SHA256), FileState::WrongDigest { .. }));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -60,17 +57,11 @@ fn the_embedded_table_is_installed_offline_before_any_download() {
     };
     assert_eq!(
         provision(&request, &mut never).unwrap(),
-        Outcome::Installed {
-            origin: EMBEDDED_ORIGIN.into(),
-            moved_aside: None
-        }
+        Outcome::Installed { origin: EMBEDDED_ORIGIN.into(), moved_aside: None }
     );
     assert_eq!(file_state(&dest, PINNED_SHA256), FileState::Valid);
     assert!(!with_suffix(&dest, ".part").exists());
-    assert_eq!(
-        provision(&request, &mut never).unwrap(),
-        Outcome::AlreadyPresent
-    );
+    assert_eq!(provision(&request, &mut never).unwrap(), Outcome::AlreadyPresent);
     check_explicit_file_wins_over_the_embedded_table(&dir, &request, &mut never);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -83,15 +74,7 @@ fn check_explicit_file_wins_over_the_embedded_table(
     let other = dir.join("other.bin");
     std::fs::write(&other, EMBEDDED).unwrap();
     let second = dir.join("second").join("p.bin");
-    let outcome = provision(
-        &Request {
-            dest: &second,
-            local: Some(&other),
-            ..*request
-        },
-        never,
-    )
-    .unwrap();
+    let outcome = provision(&Request { dest: &second, local: Some(&other), ..*request }, never).unwrap();
     assert!(matches!(outcome, Outcome::Installed { origin, .. } if origin.ends_with("other.bin")));
 }
 
@@ -110,10 +93,7 @@ fn an_embedded_table_that_fails_its_digest_falls_back_to_the_download() {
     };
     assert_eq!(
         provision(&request, &mut fetch).unwrap(),
-        Outcome::Installed {
-            origin: "https://one.test/p.bin".into(),
-            moved_aside: None
-        }
+        Outcome::Installed { origin: "https://one.test/p.bin".into(), moved_aside: None }
     );
     check_without_a_source_the_failure_names_the_embedded_table(&request, &mut fetch);
     let _ = std::fs::remove_dir_all(dir);
@@ -124,18 +104,8 @@ fn check_without_a_source_the_failure_names_the_embedded_table(
     fetch: &mut impl FnMut(&str, &Path) -> Result<(), String>,
 ) {
     let _ = std::fs::remove_file(request.dest);
-    let error = provision(
-        &Request {
-            sources: &[],
-            ..*request
-        },
-        fetch,
-    )
-    .unwrap_err();
-    assert!(
-        error.contains("embedded") && error.contains("is not the expected"),
-        "{error}"
-    );
+    let error = provision(&Request { sources: &[], ..*request }, fetch).unwrap_err();
+    assert!(error.contains("embedded") && error.contains("is not the expected"), "{error}");
 }
 
 /// Live check of the pinned sources (needs network and curl): `cargo test -p leleka-deploy -- --ignored

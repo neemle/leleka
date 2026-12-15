@@ -1,11 +1,11 @@
 //! Preparing and re-planning the steps of `up`.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
-    Changes, Context, RunConfig, Step, StepState, ensure_kar, extract_tokenizer, fetch_and_verify_model,
-    gather_fs, import_mtp_pack, init_api_key, install_binaries, install_cublas, kar_runs_tool, make_dirs, plan_steps,
+    Changes, Context, RunConfig, Step, StepState, ensure_kar, extract_tokenizer, fetch_and_verify_model, gather_fs,
+    import_mtp_pack, init_api_key, install_binaries, install_cublas, kar_runs_tool, make_dirs, plan_steps,
     provision_expert_profile, say, write_configs, write_secrets_and_env,
 };
+use leleka_obs::time::{Clock as _, SystemClock};
 
 pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
     let mut changes = Changes::default();
@@ -16,18 +16,10 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
         }
         say(&format!("[{}/{}] {}", index + 1, total, step.title));
         let started = SystemClock.now();
-        let result: Result<(), String> = if step.id == "secrets" {
-            prepare_secrets(ctx).await?
-        } else {
-            run_step(ctx, step.id, &mut changes).await
-        };
+        let result: Result<(), String> =
+            if step.id == "secrets" { prepare_secrets(ctx).await? } else { run_step(ctx, step.id, &mut changes).await };
         result.map_err(|e| format!("step {} failed: {e}", step.id))?;
-        say(&format!(
-            "[{}/{}] done in {:.1}s",
-            index + 1,
-            total,
-            started.elapsed().as_secs_f32()
-        ));
+        say(&format!("[{}/{}] done in {:.1}s", index + 1, total, started.elapsed().as_secs_f32()));
     }
     Ok(changes)
 }
@@ -36,10 +28,7 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
 fn step_runs(ctx: &Context, steps: &[Step], step: &Step) -> Result<bool, String> {
     match &step.state {
         StepState::Blocked(why) => {
-            return Err(format!(
-                "step {} ({}) is blocked: {why}",
-                step.id, step.title
-            ));
+            return Err(format!("step {} ({}) is blocked: {why}", step.id, step.title));
         }
         StepState::Done(_) | StepState::Skip(_) => return Ok(false),
         StepState::Todo(_) => {}
@@ -73,19 +62,13 @@ async fn run_host_step(ctx: &Context, id: &str, changes: &mut Changes) -> Result
         "layout" => make_dirs(ctx),
         "binaries" => install_binaries(ctx).map(|n| {
             changes.binaries += n;
-            say(&format!(
-                "installed {n} binaries into {}",
-                ctx.paths.bin_dir().display()
-            ))
+            say(&format!("installed {n} binaries into {}", ctx.paths.bin_dir().display()))
         }),
         "expert-profile" => provision_expert_profile(ctx),
         "cublas" => install_cublas(ctx).await,
         "config" => write_configs(ctx).map(|n| {
             changes.configs += n;
-            say(&format!(
-                "wrote {n} configuration file(s) in {}",
-                ctx.paths.dirs.state.display()
-            ))
+            say(&format!("wrote {n} configuration file(s) in {}", ctx.paths.dirs.state.display()))
         }),
         other => Err(format!("internal error: no executor for step {other}")),
     }
@@ -107,7 +90,5 @@ pub async fn replan(ctx: &Context) -> Vec<Step> {
 }
 
 pub fn config_of(ctx: &Context) -> Result<&RunConfig, String> {
-    ctx.config
-        .as_ref()
-        .ok_or_else(|| "no profile could be selected".to_owned())
+    ctx.config.as_ref().ok_or_else(|| "no profile could be selected".to_owned())
 }

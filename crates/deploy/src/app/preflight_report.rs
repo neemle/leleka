@@ -1,21 +1,20 @@
 //! `leleka preflight` and the sealed-archive probe: the host checks and the JSON plan.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::{Context, Report, Step, UpOptions, Value, gather, json};
+use leleka_obs::time::{Clock as _, SystemClock};
 
 /// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the
 /// file.
 #[cfg(unix)]
 pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
     let started = SystemClock.now();
-    let (memfd, _identity, report) =
-        match crate::sealed::seal_file_report(file, None, &mut sealing_progress) {
-            Ok(done) => done,
-            Err(message) => {
-                eprintln!("leleka seal-probe: {message}");
-                return 1;
-            }
-        };
+    let (memfd, _identity, report) = match crate::sealed::seal_file_report(file, None, &mut sealing_progress) {
+        Ok(done) => done,
+        Err(message) => {
+            eprintln!("leleka seal-probe: {message}");
+            return 1;
+        }
+    };
     let sealed_s = started.elapsed().as_secs_f64();
     let length = memfd.metadata().map_or(0, |m| m.len());
     let source = match std::fs::File::open(file) {
@@ -38,20 +37,12 @@ pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
 
 #[cfg(unix)]
 fn sealing_progress(done: u64, total: u64) {
-    eprintln!(
-        "sealing: {:.1} of {:.1} GiB",
-        done as f64 / 1073741824.0,
-        total as f64 / 1073741824.0
-    );
+    eprintln!("sealing: {:.1} of {:.1} GiB", done as f64 / 1073741824.0, total as f64 / 1073741824.0);
 }
 
 /// The SHA-256 of the memfd and of the file, read side by side; `Err` is the offset where a read failed.
 #[cfg(unix)]
-fn digests_of(
-    memfd: &std::fs::File,
-    source: &std::fs::File,
-    length: u64,
-) -> Result<(String, String), u64> {
+fn digests_of(memfd: &std::fs::File, source: &std::fs::File, length: u64) -> Result<(String, String), u64> {
     use sha2::{Digest, Sha256};
     use std::os::unix::fs::FileExt;
     let (mut from_memfd, mut from_file) = (Sha256::new(), Sha256::new());
@@ -69,20 +60,12 @@ fn digests_of(
         from_file.update(&other[..n]);
         offset += n as u64;
     }
-    Ok((
-        hex::encode(from_memfd.finalize()),
-        hex::encode(from_file.finalize()),
-    ))
+    Ok((hex::encode(from_memfd.finalize()), hex::encode(from_file.finalize())))
 }
 
 /// The one line of the probe: how the copy was read, how long it took and whether the two digests agree.
 #[cfg(unix)]
-fn print_probe(
-    file: &std::path::Path,
-    length: u64,
-    (strategy, sealed_s): (&str, f64),
-    (a, b): (&str, &str),
-) {
+fn print_probe(file: &std::path::Path, length: u64, (strategy, sealed_s): (&str, f64), (a, b): (&str, &str)) {
     println!(
         "seal-probe {} bytes {} read={} sealed in {:.1} s ({:.0} MB/s) sha256(memfd)={} sha256(file)={} {}",
         file.display(),
@@ -129,10 +112,7 @@ pub(super) async fn preflight(opts: UpOptions) -> i32 {
         }
         (Ok(_), Some(report)) => {
             if opts.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(report).expect("serializable")
-                );
+                println!("{}", serde_json::to_string_pretty(report).expect("serializable"));
             } else {
                 print_report(report);
             }

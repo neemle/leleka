@@ -14,27 +14,14 @@ use crate::profile::{ARCHIVE_BYTES, SHARD_BYTES};
 use std::path::{Path, PathBuf};
 
 #[cfg(not(windows))]
-pub const BINARIES: [&str; 6] = [
-    "leleka",
-    "leleka-api",
-    "leleka-inference",
-    "leleka-daemon",
-    "leleka-cli",
-    "leleka-seal-exec",
-];
+pub const BINARIES: [&str; 6] =
+    ["leleka", "leleka-api", "leleka-inference", "leleka-daemon", "leleka-cli", "leleka-seal-exec"];
 /// Windows: five programs (the sealed-memfd shim `leleka-seal-exec` is Linux-only; the file-backed archive needs none).
 #[cfg(windows)]
-pub const BINARIES: [&str; 5] = [
-    "leleka.exe",
-    "leleka-api.exe",
-    "leleka-inference.exe",
-    "leleka-daemon.exe",
-    "leleka-cli.exe",
-];
-pub const SHARD_NAMES: [&str; 2] = [
-    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
-    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
-];
+pub const BINARIES: [&str; 5] =
+    ["leleka.exe", "leleka-api.exe", "leleka-inference.exe", "leleka-daemon.exe", "leleka-cli.exe"];
+pub const SHARD_NAMES: [&str; 2] =
+    ["Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf", "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf"];
 pub const KAR_NAME: &str = "qwen-iq3-s-l2-v4.kar";
 pub const MTP_FILES: [&str; 4] = ["dense.bin", "dense.txt", "draft_vocab.bin", "experts.bin"];
 pub const MANIFEST: &str = "qwen-iq3-s";
@@ -43,16 +30,11 @@ pub const MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
 /// The typed load of `kar_source: none` (experimental): the same MTP stack with the PLE rows read from the GGUF shard.
 pub const NATIVE_MTP_PROFILE: &str = "qwen4exp-native-mtp-v1";
 /// Digest of the pinned IQ3_S shard pair (`crates/engine-qwen35-cuda/src/backend.rs` `MODEL_DIGEST`).
-pub const MODEL_DIGEST: &str =
-    "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
+pub const MODEL_DIGEST: &str = "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
 
 /// The file name of a program of this deployment on the current OS.
 pub fn binary_file_name(name: &str) -> String {
-    if cfg!(windows) && !name.ends_with(".exe") {
-        format!("{name}.exe")
-    } else {
-        name.to_owned()
-    }
+    if cfg!(windows) && !name.ends_with(".exe") { format!("{name}.exe") } else { name.to_owned() }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,11 +54,9 @@ impl Dirs {
             // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the profile's
             // ACL, which excludes other users. The model volume (140 GB) is better put on a big disk with `--assets
             // D:\leleka`.
-            let pick =
-                |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
+            let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
             let local = env("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| {
-                home.map(|h| h.join("AppData").join("Local"))
-                    .unwrap_or_else(|| PathBuf::from("C:\\leleka-data"))
+                home.map(|h| h.join("AppData").join("Local")).unwrap_or_else(|| PathBuf::from("C:\\leleka-data"))
             });
             let base = local.join("leleka");
             return Dirs {
@@ -90,11 +70,7 @@ impl Dirs {
     }
 
     #[cfg_attr(windows, allow(dead_code))]
-    fn unix_defaults(
-        root: bool,
-        home: Option<&Path>,
-        env: impl Fn(&str) -> Option<String>,
-    ) -> Dirs {
+    fn unix_defaults(root: bool, home: Option<&Path>, env: impl Fn(&str) -> Option<String>) -> Dirs {
         let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
         if root {
             Dirs {
@@ -208,21 +184,11 @@ impl Paths {
 /// Bytes still missing on the model volume, from the current sizes of the pinned files. A file with the wrong size
 /// counts as missing (fetch resumes or restarts it; the archive step refuses a wrong archive).
 pub fn missing_asset_bytes(paths: &Paths) -> (u64, u64) {
-    let size = |path: PathBuf| {
-        std::fs::metadata(path)
-            .ok()
-            .filter(|m| m.is_file())
-            .map(|m| m.len())
-    };
+    let size = |path: PathBuf| std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len());
     let mut shards = 0u64;
     for (index, expected) in SHARD_BYTES.iter().enumerate() {
         let have = size(paths.shard(index)).unwrap_or(0);
-        let part = size(
-            paths
-                .model_dir()
-                .join(format!("{}.part", SHARD_NAMES[index])),
-        )
-        .unwrap_or(0);
+        let part = size(paths.model_dir().join(format!("{}.part", SHARD_NAMES[index]))).unwrap_or(0);
         if have != *expected {
             shards += expected.saturating_sub(part.max(have.min(*expected)));
         }
@@ -244,14 +210,8 @@ mod tests {
     #[test]
     fn windows_defaults_live_under_the_profile() {
         let dirs = Dirs::defaults(false, Some(Path::new("C:\\Users\\para")), crate::env_settings::nothing);
-        assert_eq!(
-            dirs.state,
-            PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka\\state")
-        );
-        assert_eq!(
-            dirs.prefix,
-            PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka")
-        );
+        assert_eq!(dirs.state, PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka\\state"));
+        assert_eq!(dirs.prefix, PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka"));
         let overridden = Dirs::defaults(false, None, |name| match name {
             "LOCALAPPDATA" => Some("D:\\Local".to_owned()),
             "LELEKA_ASSETS" => Some("E:\\models".to_owned()),
@@ -274,44 +234,26 @@ mod tests {
             (name == "LELEKA_ASSETS").then(|| "/data/leleka".to_owned())
         });
         assert_eq!(overridden.assets, PathBuf::from("/data/leleka"));
-        assert_eq!(
-            overridden.prefix,
-            PathBuf::from("/home/para/.local/share/leleka")
-        );
+        assert_eq!(overridden.prefix, PathBuf::from("/home/para/.local/share/leleka"));
     }
 
     #[test]
     fn paths_are_derived_from_the_three_roots() {
-        let dirs = Dirs {
-            prefix: "/opt/leleka".into(),
-            state: "/var/lib/leleka/state".into(),
-            assets: "/data".into(),
-        };
+        let dirs = Dirs { prefix: "/opt/leleka".into(), state: "/var/lib/leleka/state".into(), assets: "/data".into() };
         let paths = dirs.paths();
         assert_eq!(
             paths.bin("leleka-inference"),
             PathBuf::from("/opt/leleka/bin").join(binary_file_name("leleka-inference"))
         );
-        assert_eq!(
-            paths.kar_provenance(),
-            PathBuf::from("/data/qwen-iq3-s-l2-v4.kar.provenance.json")
-        );
-        assert_eq!(
-            paths.tokenizer_dir(),
-            PathBuf::from("/data/tokenizer-assets/tokenizer")
-        );
+        assert_eq!(paths.kar_provenance(), PathBuf::from("/data/qwen-iq3-s-l2-v4.kar.provenance.json"));
+        assert_eq!(paths.tokenizer_dir(), PathBuf::from("/data/tokenizer-assets/tokenizer"));
     }
 
     #[test]
     fn missing_bytes_of_an_empty_volume_are_the_whole_model() {
         let dir = std::env::temp_dir().join(format!("leleka-layout-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let paths = Dirs {
-            prefix: dir.clone(),
-            state: dir.clone(),
-            assets: dir.join("assets"),
-        }
-        .paths();
+        let paths = Dirs { prefix: dir.clone(), state: dir.clone(), assets: dir.join("assets") }.paths();
         let (shards, kar) = missing_asset_bytes(&paths);
         assert_eq!(shards, SHARD_BYTES[0] + SHARD_BYTES[1]);
         assert!(kar > ARCHIVE_BYTES);

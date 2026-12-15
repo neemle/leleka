@@ -105,8 +105,8 @@ mod tests;
 mod reconfigure_commit;
 mod settings;
 pub use reconfigure_commit::{
-    new_request_id, persist, persist_offline, plan, read_outcome, record_settings, take_request,
-    write_outcome, write_request,
+    new_request_id, persist, persist_offline, plan, read_outcome, record_settings, take_request, write_outcome,
+    write_request,
 };
 use settings::gpu_of;
 pub use settings::{apply_settings, effective, optimistic};

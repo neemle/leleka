@@ -1,8 +1,8 @@
 //! The Linux sealing of the KAR archive: a sealed memfd, the sparse extent copy and the exec of the engine.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::substitute;
 use leleka_model_format::{kar::Extent, verify_stamp::FileIdentity};
+use leleka_obs::time::{Clock as _, SystemClock};
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
 use std::{
     convert::Infallible,
@@ -20,10 +20,7 @@ mod copy;
 use std::os::unix::fs::FileExt;
 
 pub const SEALS: SealFlags = SealFlags::from_bits_truncate(
-    SealFlags::WRITE.bits()
-        | SealFlags::GROW.bits()
-        | SealFlags::SHRINK.bits()
-        | SealFlags::SEAL.bits(),
+    SealFlags::WRITE.bits() | SealFlags::GROW.bits() | SealFlags::SHRINK.bits() | SealFlags::SEAL.bits(),
 );
 /// Block size the tests use to cover several blocks and a ragged tail.
 #[cfg(test)]
@@ -31,11 +28,7 @@ const COPY_CHUNK: usize = 32 << 20;
 
 /// Copy `path` into a new sealed, close-on-exec memfd. `expect_bytes` pins the exact length. `progress` gets
 /// (copied, total) about every 4 GiB.
-pub fn seal_file(
-    path: &Path,
-    expect_bytes: Option<u64>,
-    progress: &mut impl FnMut(u64, u64),
-) -> Result<File, String> {
+pub fn seal_file(path: &Path, expect_bytes: Option<u64>, progress: &mut impl FnMut(u64, u64)) -> Result<File, String> {
     seal_file_with_identity(path, expect_bytes, progress).map(|(file, _)| file)
 }
 
@@ -55,14 +48,7 @@ pub fn seal_file_report(
     path: &Path,
     expect_bytes: Option<u64>,
     progress: &mut impl FnMut(u64, u64),
-) -> Result<
-    (
-        File,
-        Option<FileIdentity>,
-        leleka_model_format::bulk_read::Report,
-    ),
-    String,
-> {
+) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
     seal_ranges(path, expect_bytes, None, progress)
 }
 
@@ -78,8 +64,7 @@ pub fn seal_extents(
     extents: &[Extent],
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<(File, Option<FileIdentity>), String> {
-    seal_extents_report(path, expect_bytes, extents, progress)
-        .map(|(file, identity, _)| (file, identity))
+    seal_extents_report(path, expect_bytes, extents, progress).map(|(file, identity, _)| (file, identity))
 }
 
 /// As [`seal_extents`], also returning how the file was read.
@@ -88,14 +73,7 @@ pub fn seal_extents_report(
     expect_bytes: Option<u64>,
     extents: &[Extent],
     progress: &mut impl FnMut(u64, u64),
-) -> Result<
-    (
-        File,
-        Option<FileIdentity>,
-        leleka_model_format::bulk_read::Report,
-    ),
-    String,
-> {
+) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
     seal_ranges(path, expect_bytes, Some(extents), progress)
 }
 
@@ -118,14 +96,7 @@ fn check_extents(extents: &[Extent], total: u64) -> Result<(), String> {
 }
 
 /// A sealed memfd, the identity of the file it was copied from and how the copy was read.
-type SealedArchive = Result<
-    (
-        File,
-        Option<FileIdentity>,
-        leleka_model_format::bulk_read::Report,
-    ),
-    String,
->;
+type SealedArchive = Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String>;
 
 fn seal_ranges(
     path: &Path,
@@ -158,48 +129,32 @@ fn seal_ranges(
 }
 
 /// The archive file, which must be a regular file of the expected length.
-fn open_archive(
-    path: &Path,
-    expect_bytes: Option<u64>,
-) -> Result<(File, std::fs::Metadata), String> {
+fn open_archive(path: &Path, expect_bytes: Option<u64>) -> Result<(File, std::fs::Metadata), String> {
     let source = File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    let metadata = source
-        .metadata()
-        .map_err(|e| format!("cannot inspect the archive: {e}"))?;
+    let metadata = source.metadata().map_err(|e| format!("cannot inspect the archive: {e}"))?;
     if !metadata.is_file() {
         return Err("the archive must be a regular file".into());
     }
     if let Some(expected) = expect_bytes
         && metadata.len() != expected
     {
-        return Err(format!(
-            "the archive has {} bytes, expected {expected}",
-            metadata.len()
-        ));
+        return Err(format!("the archive has {} bytes, expected {expected}", metadata.len()));
     }
     Ok((source, metadata))
 }
 
 fn create_memfd(total: u64) -> Result<File, String> {
-    let fd = memfd_create(
-        "leleka-sealed-archive",
-        MemfdFlags::ALLOW_SEALING | MemfdFlags::CLOEXEC,
-    )
-    .map_err(|e| format!("memfd_create failed: {e}"))?;
+    let fd = memfd_create("leleka-sealed-archive", MemfdFlags::ALLOW_SEALING | MemfdFlags::CLOEXEC)
+        .map_err(|e| format!("memfd_create failed: {e}"))?;
     let memory = File::from(fd);
     // The final size first (before the GROW seal exists), so that workers write disjoint ranges.
-    memory
-        .set_len(total)
-        .map_err(|e| format!("cannot size the memfd (out of memory?): {e}"))?;
+    memory.set_len(total).map_err(|e| format!("cannot size the memfd (out of memory?): {e}"))?;
     Ok(memory)
 }
 
 fn seal_memfd(memory: &File) -> Result<(), String> {
     fcntl_add_seals(memory, SEALS).map_err(|e| format!("sealing failed: {e}"))?;
-    if !fcntl_get_seals(memory)
-        .map_err(|e| format!("cannot read seals: {e}"))?
-        .contains(SEALS)
-    {
+    if !fcntl_get_seals(memory).map_err(|e| format!("cannot read seals: {e}"))?.contains(SEALS) {
         return Err("the kernel did not apply every seal".into());
     }
     Ok(())
@@ -211,8 +166,7 @@ pub fn open_inherited(fd: u32) -> Result<File, String> {
     if !(3..=1_048_576).contains(&fd) {
         return Err("an inherited descriptor must be 3 or higher".into());
     }
-    File::open(format!("/proc/self/fd/{fd}"))
-        .map_err(|e| format!("descriptor {fd} is not open in this process: {e}"))
+    File::open(format!("/proc/self/fd/{fd}")).map_err(|e| format!("descriptor {fd} is not open in this process: {e}"))
 }
 
 /// The descriptor the parent passed with `--kar-fd` must be what the engine will accept: a regular, unlinked
@@ -220,9 +174,7 @@ pub fn open_inherited(fd: u32) -> Result<File, String> {
 pub fn check_inherited_archive(fd: u32, expect_bytes: u64) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let file = open_inherited(fd)?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("cannot inspect descriptor {fd}: {e}"))?;
+    let meta = file.metadata().map_err(|e| format!("cannot inspect descriptor {fd}: {e}"))?;
     if !meta.is_file() || meta.nlink() != 0 || meta.len() != expect_bytes {
         return Err(format!(
             "descriptor {fd} is not an unlinked regular file of {expect_bytes} bytes (it has {} bytes, {} links)",
@@ -230,13 +182,8 @@ pub fn check_inherited_archive(fd: u32, expect_bytes: u64) -> Result<(), String>
             meta.nlink()
         ));
     }
-    if !fcntl_get_seals(&file)
-        .map_err(|e| format!("cannot read the seals of descriptor {fd}: {e}"))?
-        .contains(SEALS)
-    {
-        return Err(format!(
-            "descriptor {fd} lacks the WRITE, GROW, SHRINK and SEAL seals"
-        ));
+    if !fcntl_get_seals(&file).map_err(|e| format!("cannot read the seals of descriptor {fd}: {e}"))?.contains(SEALS) {
+        return Err(format!("descriptor {fd} lacks the WRITE, GROW, SHRINK and SEAL seals"));
     }
     Ok(())
 }
@@ -245,29 +192,21 @@ pub fn check_inherited_archive(fd: u32, expect_bytes: u64) -> Result<(), String>
 /// (`memfd_extents: ple_only`) holds only its extents, a full copy holds the whole archive.
 pub fn inherited_archive_allocated_bytes(fd: u32) -> Result<u64, String> {
     use std::os::unix::fs::MetadataExt;
-    let meta = open_inherited(fd)?
-        .metadata()
-        .map_err(|e| format!("cannot inspect descriptor {fd}: {e}"))?;
+    let meta = open_inherited(fd)?.metadata().map_err(|e| format!("cannot inspect descriptor {fd}: {e}"))?;
     Ok(meta.blocks() * 512)
 }
 
 /// `leleka exec-inherit -- COMMAND ARG...`: standard input is the sealed archive. Move it to a descriptor
 /// number >= 3 (inheritable), give the command `/dev/null` as standard input, replace `{FD}` and `exec`.
 pub fn exec_inherit(args: &[String]) -> Result<Infallible, String> {
-    let command =
-        match args.split_first() {
-            Some((separator, rest)) if separator == "--" && !rest.is_empty() => rest,
-            _ => return Err(
-                "usage: leleka exec-inherit -- COMMAND ARG... ({FD} marks the sealed descriptor)"
-                    .into(),
-            ),
-        };
+    let command = match args.split_first() {
+        Some((separator, rest)) if separator == "--" && !rest.is_empty() => rest,
+        _ => return Err("usage: leleka exec-inherit -- COMMAND ARG... ({FD} marks the sealed descriptor)".into()),
+    };
     let stdin = std::io::stdin();
-    let moved = rustix::io::dup(stdin.as_fd())
-        .map_err(|e| format!("cannot duplicate standard input: {e}"))?;
+    let moved = rustix::io::dup(stdin.as_fd()).map_err(|e| format!("cannot duplicate standard input: {e}"))?;
     let devnull = File::open("/dev/null").map_err(|e| format!("cannot open /dev/null: {e}"))?;
-    rustix::stdio::dup2_stdin(&devnull)
-        .map_err(|e| format!("cannot replace standard input: {e}"))?;
+    rustix::stdio::dup2_stdin(&devnull).map_err(|e| format!("cannot replace standard input: {e}"))?;
     let number = moved.into_raw_fd();
     if number < 3 {
         return Err("the sealed descriptor landed on a standard stream".into());
@@ -286,15 +225,10 @@ pub fn seal_exec(args: &[String]) -> Result<Infallible, String> {
     let plan = super::parse_seal_exec(args)?;
     let started = SystemClock.now();
     let progress = |done: u64, total: u64| {
-        eprintln!(
-            "leleka seal-exec: {:.1} of {:.1} GiB",
-            done as f64 / 1073741824.0,
-            total as f64 / 1073741824.0
-        );
+        eprintln!("leleka seal-exec: {:.1} of {:.1} GiB", done as f64 / 1073741824.0, total as f64 / 1073741824.0);
     };
     let (memory, extents) = seal_for_exec(&plan, progress)?;
-    let moved = rustix::io::dup(memory.as_fd())
-        .map_err(|e| format!("cannot duplicate the sealed descriptor: {e}"))?;
+    let moved = rustix::io::dup(memory.as_fd()).map_err(|e| format!("cannot duplicate the sealed descriptor: {e}"))?;
     let number = moved.into_raw_fd();
     if number < 3 {
         return Err("the sealed descriptor landed on a standard stream".into());
@@ -311,25 +245,15 @@ fn seal_for_exec(
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(File, Option<Vec<Extent>>), String> {
     if !plan.sparse_ple {
-        return Ok((
-            seal_file(&plan.file, plan.expect_bytes, &mut progress)?,
-            None,
-        ));
+        return Ok((seal_file(&plan.file, plan.expect_bytes, &mut progress)?, None));
     }
-    let expect = plan
-        .expect_bytes
-        .ok_or("--sparse-ple needs --expect-bytes (the pinned archive length)")?;
+    let expect = plan.expect_bytes.ok_or("--sparse-ple needs --expect-bytes (the pinned archive length)")?;
     let extents = super::archive_serve_extents(&plan.file, expect)?;
     let (memory, _) = seal_extents(&plan.file, Some(expect), &extents, &mut progress)?;
     Ok((memory, Some(extents)))
 }
 
-fn report_sealed(
-    memory: &File,
-    number: i32,
-    extents: Option<&[Extent]>,
-    started: std::time::Instant,
-) {
+fn report_sealed(memory: &File, number: i32, extents: Option<&[Extent]>, started: std::time::Instant) {
     let length = memory.metadata().map(|m| m.len()).unwrap_or(0);
     eprintln!(
         "leleka seal-exec: sealed memfd fd={number} bytes={length}{} in {:.1}s",

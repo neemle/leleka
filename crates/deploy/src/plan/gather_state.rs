@@ -16,13 +16,11 @@ pub(super) fn current_bin_dir() -> PathBuf {
 pub fn expert_profile_state(profile: &Profile, assets: &Path) -> Option<ExpertProfileState> {
     use crate::expert_profile::{FileState, expected_digest, file_state};
     let relative = profile.expert_profile.as_ref()?;
-    Some(
-        match file_state(&assets.join(relative), expected_digest(profile)) {
-            FileState::Absent => ExpertProfileState::Absent,
-            FileState::Valid => ExpertProfileState::Valid,
-            FileState::WrongDigest { .. } => ExpertProfileState::WrongDigest,
-        },
-    )
+    Some(match file_state(&assets.join(relative), expected_digest(profile)) {
+        FileState::Absent => ExpertProfileState::Absent,
+        FileState::Valid => ExpertProfileState::Valid,
+        FileState::WrongDigest { .. } => ExpertProfileState::WrongDigest,
+    })
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -72,36 +70,17 @@ pub fn gather(opts: &UpOptions, var: crate::env_settings::EnvLookup) -> Context 
     let installs = !same_dir(&bin_src, &installed);
     let mut needs = base_needs(opts, &paths, &facts, &mode, (installs, has_sm86));
     let (config, report) = configured(opts, &facts, gpu, &mut profile, &mut needs);
-    Context {
-        opts: opts.clone(),
-        facts,
-        paths,
-        bin_src,
-        manifest,
-        profile,
-        mode,
-        service_user,
-        config,
-        report,
-        needs,
-    }
+    Context { opts: opts.clone(), facts, paths, bin_src, manifest, profile, mode, service_user, config, report, needs }
 }
 
 /// Probe the source of the binaries, or the installed copy when the source has none (re-run after install).
 fn probed_binary_dir(bin_src: &Path, installed: &Path) -> PathBuf {
-    if BINARIES.iter().all(|b| bin_src.join(b).is_file()) {
-        bin_src.to_path_buf()
-    } else {
-        installed.to_path_buf()
-    }
+    if BINARIES.iter().all(|b| bin_src.join(b).is_file()) { bin_src.to_path_buf() } else { installed.to_path_buf() }
 }
 
 /// Does the build carry sm_86 kernels, when a manifest says?
 fn sm86_of(manifest: &Option<Result<Manifest, String>>) -> Option<bool> {
-    manifest
-        .as_ref()
-        .and_then(|m| m.as_ref().ok())
-        .map(Manifest::has_sm86)
+    manifest.as_ref().and_then(|m| m.as_ref().ok()).map(Manifest::has_sm86)
 }
 
 /// The configuration and the preflight report, when the profile is usable.
@@ -164,34 +143,20 @@ fn tuned_profile(opts: &UpOptions, gpu: Option<&crate::facts::Gpu>) -> Result<Pr
 
 /// An inherited sealed archive means the service runs in the foreground under whoever holds the descriptor.
 fn chosen_mode(opts: &UpOptions) -> ModeChoice {
-    if opts.kar_fd.is_some() && opts.mode == ModeChoice::Auto {
-        ModeChoice::Foreground
-    } else {
-        opts.mode
-    }
+    if opts.kar_fd.is_some() && opts.mode == ModeChoice::Auto { ModeChoice::Foreground } else { opts.mode }
 }
 
 fn service_user_of(opts: &UpOptions, mode: &Mode, var: crate::env_settings::EnvLookup) -> String {
     if matches!(mode, Mode::Systemd(UnitScopeTag::System)) {
-        opts.service_user
-            .clone()
-            .unwrap_or_else(|| "leleka".to_owned())
+        opts.service_user.clone().unwrap_or_else(|| "leleka".to_owned())
     } else {
-        var("USER")
-            .or_else(|| var("LOGNAME"))
-            .unwrap_or_else(|| "root".to_owned())
+        var("USER").or_else(|| var("LOGNAME")).unwrap_or_else(|| "root".to_owned())
     }
 }
 
 /// The needs of the host checks before a profile is considered. `binaries`: whether the binaries are installed from
 /// another directory, and whether the build carries sm_86 kernels (when a manifest says).
-fn base_needs(
-    opts: &UpOptions,
-    paths: &Paths,
-    facts: &Facts,
-    mode: &Mode,
-    binaries: (bool, Option<bool>),
-) -> Needs {
+fn base_needs(opts: &UpOptions, paths: &Paths, facts: &Facts, mode: &Mode, binaries: (bool, Option<bool>)) -> Needs {
     let (shards, kar) = missing_asset_bytes(paths);
     Needs {
         gpu_index: opts.gpu,
@@ -217,11 +182,7 @@ fn base_needs(
 
 /// The bytes of an asset that `up` has to fetch: none where it does not fetch.
 fn missing_bytes(opts: &UpOptions, facts: &Facts, bytes: u64) -> u64 {
-    if fetches_assets(opts, facts) {
-        bytes
-    } else {
-        0
-    }
+    if fetches_assets(opts, facts) { bytes } else { 0 }
 }
 
 fn cublas_installable(opts: &UpOptions, facts: &Facts) -> bool {
@@ -264,12 +225,7 @@ fn configure_engine(
     let base_profile = p.clone();
     let planned_host = host_for_planning(opts, facts, p);
     let resources = crate::resources::compute(&planned_host, gpu, p, opts.preset);
-    crate::resources::apply(
-        &resources,
-        p,
-        &mut engine_env,
-        opts.gpu_budget_gib.is_some(),
-    );
+    crate::resources::apply(&resources, p, &mut engine_env, opts.gpu_budget_gib.is_some());
     needs.resources = Some(resources);
     add_expert_tier_environment(opts, p, needs, &mut engine_env);
     let config = run_config(opts, p, engine_env, base_profile);
@@ -288,26 +244,11 @@ fn expert_tier_need(opts: &UpOptions, p: &Profile) -> Option<ExpertProfileState>
 
 /// An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
 fn host_for_planning(opts: &UpOptions, facts: &Facts, p: &Profile) -> Facts {
-    if opts.kar_fd.is_some() {
-        crate::resources::with_resident_bytes(facts, p.memfd_bytes())
-    } else {
-        facts.clone()
-    }
+    if opts.kar_fd.is_some() { crate::resources::with_resident_bytes(facts, p.memfd_bytes()) } else { facts.clone() }
 }
 
-fn run_config(
-    opts: &UpOptions,
-    p: &Profile,
-    engine_env: BTreeMap<String, String>,
-    base_profile: Profile,
-) -> RunConfig {
-    let mut config = RunConfig::new(
-        &opts.dirs,
-        opts.ports.clone(),
-        opts.gpu,
-        p.clone(),
-        engine_env,
-    );
+fn run_config(opts: &UpOptions, p: &Profile, engine_env: BTreeMap<String, String>, base_profile: Profile) -> RunConfig {
+    let mut config = RunConfig::new(&opts.dirs, opts.ports.clone(), opts.gpu, p.clone(), engine_env);
     config.preset = opts.preset;
     config.expert_tier = !opts.no_expert_tier;
     config.base_profile = Some(base_profile);
@@ -326,10 +267,7 @@ fn add_expert_tier_environment(
     if needs.expert_profile != Some(ExpertProfileState::OptedOut)
         && let Some(relative) = &p.expert_profile
     {
-        engine_env.insert(
-            crate::expert_profile::SLOTS_ENV.to_owned(),
-            "auto".to_owned(),
-        );
+        engine_env.insert(crate::expert_profile::SLOTS_ENV.to_owned(), "auto".to_owned());
         engine_env.insert(
             crate::expert_profile::PROFILE_ENV.to_owned(),
             opts.dirs.assets.join(relative).display().to_string(),
@@ -338,11 +276,7 @@ fn add_expert_tier_environment(
 }
 
 pub(super) fn port_of(address: &str) -> u16 {
-    address
-        .rsplit(':')
-        .next()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(0)
+    address.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0)
 }
 
 pub(super) fn same_dir(a: &Path, b: &Path) -> bool {

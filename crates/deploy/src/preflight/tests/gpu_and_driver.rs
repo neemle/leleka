@@ -15,10 +15,7 @@ fn the_expert_tier_is_always_reported_on_or_off() {
     assert!(report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf"));
     for (state, needle) in [
         (ExpertProfileState::Absent, "OFF until installed"),
-        (
-            ExpertProfileState::WrongDigest,
-            "does not have the pinned sha256",
-        ),
+        (ExpertProfileState::WrongDigest, "does not have the pinned sha256"),
         (ExpertProfileState::OptedOut, "--no-expert-tier was given"),
     ] {
         let report = report_for(Some(state));
@@ -27,11 +24,7 @@ fn the_expert_tier_is_always_reported_on_or_off() {
         assert!(text.contains("OFF") && text.contains(needle), "{text}");
     }
     // an absent table names the way out
-    assert!(
-        report_for(Some(ExpertProfileState::Absent))
-            .render()
-            .contains("--expert-profile-file")
-    );
+    assert!(report_for(Some(ExpertProfileState::Absent)).render().contains("--expert-profile-file"));
 }
 
 #[test]
@@ -64,16 +57,10 @@ fn a_running_lab_holder_is_named_as_the_reason_the_gpu_is_taken() {
     facts.gpus[0].vram_free_mib = 1200;
     facts.lab_holder = true;
     let text = evaluate(&facts, &profile, &needs()).render();
-    assert!(
-        text.contains("kar_holder") && text.contains("Lab mode"),
-        "{text}"
-    );
+    assert!(text.contains("kar_holder") && text.contains("Lab mode"), "{text}");
     facts.lab_holder = false;
     let text = evaluate(&facts, &profile, &needs()).render();
-    assert!(
-        !text.contains("kar_holder") && text.contains("--gpu-budget-gib"),
-        "{text}"
-    );
+    assert!(!text.contains("kar_holder") && text.contains("--gpu-budget-gib"), "{text}");
 }
 
 #[test]
@@ -97,15 +84,9 @@ fn sm86_card_needs_binaries_with_the_companion_feature() {
     facts.gpus[0].vram_free_mib = 15000;
     let mut n = needs();
     n.binary_has_sm86 = Some(false);
-    assert_eq!(
-        level_of(&evaluate(&facts, &profile, &n), "arch"),
-        Level::Fail
-    );
+    assert_eq!(level_of(&evaluate(&facts, &profile, &n), "arch"), Level::Fail);
     n.binary_has_sm86 = None;
-    assert_eq!(
-        level_of(&evaluate(&facts, &profile, &n), "arch"),
-        Level::Warn
-    );
+    assert_eq!(level_of(&evaluate(&facts, &profile, &n), "arch"), Level::Warn);
 }
 
 #[test]
@@ -114,15 +95,9 @@ fn missing_cublas_is_fixable_unless_the_tools_are_missing_too() {
     let mut facts = server_facts();
     facts.libs.insert("libcublas.so.12".into(), None);
     facts.libs.insert("libcublasLt.so.12".into(), None);
-    assert_eq!(
-        level_of(&evaluate(&facts, &profile, &needs()), "cublas"),
-        Level::Warn
-    );
+    assert_eq!(level_of(&evaluate(&facts, &profile, &needs()), "cublas"), Level::Warn);
     facts.tools.insert("xz".into(), false);
-    assert_eq!(
-        level_of(&evaluate(&facts, &profile, &needs()), "cublas"),
-        Level::Fail
-    );
+    assert_eq!(level_of(&evaluate(&facts, &profile, &needs()), "cublas"), Level::Fail);
     let mut n = needs();
     n.may_install_cublas = false;
     facts.tools.insert("xz".into(), true);

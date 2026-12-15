@@ -12,19 +12,12 @@ pub fn embedded_for(expected: &str) -> Option<&'static [u8]> {
 
 /// `8f59b4aa...388975baf`, the form the docs use.
 pub fn short_digest(digest: &str) -> String {
-    if digest.len() > 20 {
-        format!("{}...{}", &digest[..8], &digest[digest.len() - 9..])
-    } else {
-        digest.to_owned()
-    }
+    if digest.len() > 20 { format!("{}...{}", &digest[..8], &digest[digest.len() - 9..]) } else { digest.to_owned() }
 }
 
 /// The digest the profile requires: its own `expert_profile_sha256`, else the pinned upstream one.
 pub fn expected_digest(profile: &Profile) -> &str {
-    profile
-        .expert_profile_sha256
-        .as_deref()
-        .unwrap_or(PINNED_SHA256)
+    profile.expert_profile_sha256.as_deref().unwrap_or(PINNED_SHA256)
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -42,16 +35,10 @@ pub fn file_state(path: &Path, expected: &str) -> FileState {
         return FileState::Absent;
     }
     if bytes.len() as u64 > MAX_BYTES {
-        return FileState::WrongDigest {
-            actual: format!("(larger than {MAX_BYTES} bytes)"),
-        };
+        return FileState::WrongDigest { actual: format!("(larger than {MAX_BYTES} bytes)") };
     }
     let actual = sha256_hex(&bytes);
-    if actual == expected {
-        FileState::Valid
-    } else {
-        FileState::WrongDigest { actual }
-    }
+    if actual == expected { FileState::Valid } else { FileState::WrongDigest { actual } }
 }
 
 pub(super) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -72,12 +59,9 @@ pub(super) fn commit(part: &Path, dest: &Path, expected: &str) -> Result<Option<
     }
     let mut moved = None;
     if dest.exists() {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let aside = with_suffix(dest, &format!(".rejected-{stamp}"));
-        std::fs::rename(dest, &aside)
-            .map_err(|e| format!("cannot move {} aside: {e}", dest.display()))?;
+        std::fs::rename(dest, &aside).map_err(|e| format!("cannot move {} aside: {e}", dest.display()))?;
         moved = Some(aside);
     }
     // Same directory, so the rename is atomic: the engine never sees a half-written table.
@@ -100,8 +84,7 @@ pub fn provision(
         return Ok(Outcome::AlreadyPresent);
     }
     if let Some(parent) = request.dest.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
     let part = with_suffix(request.dest, ".part");
     let _ = std::fs::remove_file(&part);
@@ -120,9 +103,7 @@ pub fn provision(
 
 /// `--expert-profile-file`: copy the file given by the operator, which must be the pinned table.
 fn install_local(request: &Request, local: &Path, part: &Path) -> Result<Outcome, String> {
-    let size = std::fs::metadata(local)
-        .map_err(|e| format!("--expert-profile-file {}: {e}", local.display()))?
-        .len();
+    let size = std::fs::metadata(local).map_err(|e| format!("--expert-profile-file {}: {e}", local.display()))?.len();
     if size > MAX_BYTES {
         return Err(format!(
             "--expert-profile-file {} has {size} bytes; the expert profile is {PINNED_BYTES}",
@@ -140,10 +121,7 @@ fn install_local(request: &Request, local: &Path, part: &Path) -> Result<Outcome
             e = e
         )
     })?;
-    Ok(Outcome::Installed {
-        origin: local.display().to_string(),
-        moved_aside,
-    })
+    Ok(Outcome::Installed { origin: local.display().to_string(), moved_aside })
 }
 
 /// The table embedded in this binary; `None` (with the reason in `failures`) when there is none or it does not install.
@@ -153,10 +131,7 @@ fn install_embedded(request: &Request, part: &Path, failures: &mut Vec<String>) 
         .map_err(|e| format!("cannot write {}: {e}", part.display()))
         .and_then(|()| commit(part, request.dest, request.expected));
     match result {
-        Ok(moved_aside) => Some(Outcome::Installed {
-            origin: EMBEDDED_ORIGIN.to_owned(),
-            moved_aside,
-        }),
+        Ok(moved_aside) => Some(Outcome::Installed { origin: EMBEDDED_ORIGIN.to_owned(), moved_aside }),
         Err(message) => {
             let _ = std::fs::remove_file(part);
             failures.push(format!("{EMBEDDED_ORIGIN}: {message}"));
@@ -169,11 +144,7 @@ fn no_source_error(request: &Request, failures: &[String]) -> String {
     format!(
         "no download source is known for sha256 {}{}; copy the file to {} or pass --expert-profile-file PATH",
         request.expected,
-        if failures.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", failures.join("; "))
-        },
+        if failures.is_empty() { String::new() } else { format!(" ({})", failures.join("; ")) },
         request.dest.display()
     )
 }
@@ -189,10 +160,7 @@ fn download_sources(
         let result = fetch(url, part).and_then(|()| commit(part, request.dest, request.expected));
         match result {
             Ok(moved_aside) => {
-                return Ok(Outcome::Installed {
-                    origin: (*url).to_owned(),
-                    moved_aside,
-                });
+                return Ok(Outcome::Installed { origin: (*url).to_owned(), moved_aside });
             }
             Err(message) => {
                 let _ = std::fs::remove_file(part);
@@ -239,9 +207,7 @@ impl FileState {
         match observed {
             None => FileState::Absent,
             Some(actual) if actual == expected => FileState::Valid,
-            Some(actual) => FileState::WrongDigest {
-                actual: actual.to_owned(),
-            },
+            Some(actual) => FileState::WrongDigest { actual: actual.to_owned() },
         }
     }
 }
@@ -252,9 +218,7 @@ pub fn tier_report(config: &RunConfig, assets: &Path) -> TierReport {
     match &config.profile.expert_profile {
         Some(relative) => {
             let path = assets.join(relative);
-            tier_report_with(config, &path.display().to_string(), || {
-                file_state(&path, &expected)
-            })
+            tier_report_with(config, &path.display().to_string(), || file_state(&path, &expected))
         }
         None => tier_report_with(config, "", || FileState::Absent),
     }

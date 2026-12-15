@@ -78,10 +78,8 @@ pub struct ProbeRequest {
 }
 
 /// Directories where a Windows `nvidia-smi.exe` lives when it is not in `PATH`.
-pub const WINDOWS_NVIDIA_SMI_DIRS: [&str; 2] = [
-    "C:\\Windows\\System32",
-    "C:\\Program Files\\NVIDIA Corporation\\NVSMI",
-];
+pub const WINDOWS_NVIDIA_SMI_DIRS: [&str; 2] =
+    ["C:\\Windows\\System32", "C:\\Program Files\\NVIDIA Corporation\\NVSMI"];
 
 /// The DLL that stands for each soname the Linux preflight looks up (`facts.libs` keeps the soname keys on both OSes).
 pub const WINDOWS_LIBRARIES: [(&str, &str); 3] = [

@@ -7,21 +7,11 @@ use super::{
 
 #[test]
 fn the_expert_profile_is_planned_before_the_big_downloads() {
-    let ctx = context(
-        options(&[]),
-        Mode::Foreground,
-        "NVIDIA GeForce RTX 5090",
-        120,
-    );
-    let ids: Vec<&str> = plan_steps(&ctx, &FsState::default())
-        .iter()
-        .map(|s| s.id)
-        .collect();
+    let ctx = context(options(&[]), Mode::Foreground, "NVIDIA GeForce RTX 5090", 120);
+    let ids: Vec<&str> = plan_steps(&ctx, &FsState::default()).iter().map(|s| s.id).collect();
     let at = |id: &str| ids.iter().position(|i| *i == id).unwrap();
     assert!(
-        at("expert-profile") < at("model")
-            && at("expert-profile") < at("kar")
-            && at("expert-profile") < at("config"),
+        at("expert-profile") < at("model") && at("expert-profile") < at("kar") && at("expert-profile") < at("config"),
         "{ids:?}"
     );
 }
@@ -50,17 +40,10 @@ fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
 
 fn check_the_offline_route_installs_from_the_local_file() {
     let local = expert_step(
-        &[
-            "--no-fetch",
-            "--expert-profile-file",
-            "/mnt/usb/expert-profile.bin",
-        ],
+        &["--no-fetch", "--expert-profile-file", "/mnt/usb/expert-profile.bin"],
         ExpertProfileState::Absent,
     );
-    assert!(
-        matches!(&local, StepState::Todo(why) if why.contains("/mnt/usb/expert-profile.bin")),
-        "{local:?}"
-    );
+    assert!(matches!(&local, StepState::Todo(why) if why.contains("/mnt/usb/expert-profile.bin")), "{local:?}");
 }
 
 fn check_a_wrong_digest_is_blocked() {
@@ -73,23 +56,14 @@ fn check_a_wrong_digest_is_blocked() {
 }
 
 fn check_a_wrong_digest_is_replaced_on_request() {
-    let replace = expert_step(
-        &["--expert-profile-file", "/x/p.bin"],
-        ExpertProfileState::WrongDigest,
-    );
-    assert!(
-        matches!(&replace, StepState::Todo(why) if why.contains("moved aside")),
-        "{replace:?}"
-    );
+    let replace = expert_step(&["--expert-profile-file", "/x/p.bin"], ExpertProfileState::WrongDigest);
+    assert!(matches!(&replace, StepState::Todo(why) if why.contains("moved aside")), "{replace:?}");
 }
 
 fn check_the_opt_out_is_skipped() {
     // the explicit opt-out is a Skip that says OFF
     let off = expert_step(&["--no-expert-tier"], ExpertProfileState::OptedOut);
-    assert!(
-        matches!(&off, StepState::Skip(why) if why.contains("OFF")),
-        "{off:?}"
-    );
+    assert!(matches!(&off, StepState::Skip(why) if why.contains("OFF")), "{off:?}");
 }
 
 fn check_another_digest_is_blocked_with_both_ways_out(ctx: &Context) {
@@ -107,12 +81,7 @@ fn check_another_digest_is_blocked_with_both_ways_out(ctx: &Context) {
 
 #[test]
 fn only_a_profile_with_another_digest_needs_a_download_or_a_file() {
-    let mut ctx = context(
-        options(&[]),
-        Mode::Foreground,
-        "NVIDIA GeForce RTX 5090",
-        120,
-    );
+    let mut ctx = context(options(&[]), Mode::Foreground, "NVIDIA GeForce RTX 5090", 120);
     // no curl or wget: the embedded table does not need them
     ctx.facts.tools.insert("curl".into(), false);
     ctx.needs.expert_profile = Some(ExpertProfileState::Absent);
@@ -125,10 +94,7 @@ fn only_a_profile_with_another_digest_needs_a_download_or_a_file() {
     check_another_digest_is_blocked_with_both_ways_out(&ctx);
     ctx.opts.expert_profile_file = Some("/x/p.bin".into());
     let steps = plan_steps(&ctx, &FsState::default());
-    assert!(matches!(
-        state_of(&steps, "expert-profile"),
-        StepState::Todo(_)
-    ));
+    assert!(matches!(state_of(&steps, "expert-profile"), StepState::Todo(_)));
 }
 
 #[test]
@@ -147,16 +113,8 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
     // written).
     let with_tier = gathered(&[]);
     let config = with_tier.config.as_ref().unwrap();
-    assert!(
-        config.expert_tier
-            && config
-                .engine_env
-                .contains_key(crate::expert_profile::PROFILE_ENV)
-    );
-    assert_eq!(
-        with_tier.needs.expert_profile,
-        Some(ExpertProfileState::Absent)
-    );
+    assert!(config.expert_tier && config.engine_env.contains_key(crate::expert_profile::PROFILE_ENV));
+    assert_eq!(with_tier.needs.expert_profile, Some(ExpertProfileState::Absent));
     check_the_opt_out_is_recorded(&gathered(&["--no-expert-tier"]));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -164,16 +122,8 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
 fn check_the_opt_out_is_recorded(without: &Context) {
     // The opt-out leaves the switches out and is recorded, so `status` can say "explicit opt-out".
     let config = without.config.as_ref().unwrap();
-    assert!(
-        !config.expert_tier
-            && !config
-                .engine_env
-                .contains_key(crate::expert_profile::PROFILE_ENV)
-    );
-    assert_eq!(
-        without.needs.expert_profile,
-        Some(ExpertProfileState::OptedOut)
-    );
+    assert!(!config.expert_tier && !config.engine_env.contains_key(crate::expert_profile::PROFILE_ENV));
+    assert_eq!(without.needs.expert_profile, Some(ExpertProfileState::OptedOut));
 }
 
 #[test]
@@ -181,15 +131,9 @@ fn expert_profile_needs_the_pinned_digest() {
     let dir = std::env::temp_dir().join(format!("leleka-expert-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("data")).unwrap();
     let profile = Profile::builtin("rtx3080-16g").unwrap();
-    assert_eq!(
-        expert_profile_state(&profile, &dir),
-        Some(ExpertProfileState::Absent)
-    );
+    assert_eq!(expert_profile_state(&profile, &dir), Some(ExpertProfileState::Absent));
     std::fs::write(dir.join("data/expert-profile.bin"), b"not the profile").unwrap();
-    assert_eq!(
-        expert_profile_state(&profile, &dir),
-        Some(ExpertProfileState::WrongDigest)
-    );
+    assert_eq!(expert_profile_state(&profile, &dir), Some(ExpertProfileState::WrongDigest));
     // the server profile names the same shipped routing profile (default digest)
     assert_eq!(
         expert_profile_state(&Profile::builtin("rtx5090-32g").unwrap(), &dir),

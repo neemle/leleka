@@ -27,10 +27,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits {
-            fail: Duration::from_secs(120),
-            max_request: Duration::from_secs(3900),
-        }
+        Limits { fail: Duration::from_secs(120), max_request: Duration::from_secs(3900) }
     }
 }
 
@@ -54,18 +51,9 @@ pub fn parse_metrics(body: &str) -> Sample {
     let Some(worker) = value.get("worker").and_then(Value::as_str) else {
         return Sample::Unreachable("the metrics body has no worker state".into());
     };
-    let active = value
-        .get("active")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let elapsed = value
-        .get("active_elapsed_ms")
-        .and_then(Value::as_f64)
-        .map(|ms| ms / 1000.0);
-    Sample::Metrics {
-        worker_ready: worker == "ready",
-        active_s: if active { elapsed } else { None },
-    }
+    let active = value.get("active").and_then(Value::as_bool).unwrap_or(false);
+    let elapsed = value.get("active_elapsed_ms").and_then(Value::as_f64).map(|ms| ms / 1000.0);
+    Sample::Metrics { worker_ready: worker == "ready", active_s: if active { elapsed } else { None } }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,11 +76,7 @@ pub struct Watchdog {
 
 impl Watchdog {
     pub fn new(limits: Limits) -> Self {
-        Watchdog {
-            limits,
-            unreachable_since: None,
-            not_ready_since: None,
-        }
+        Watchdog { limits, unreachable_since: None, not_ready_since: None }
     }
 
     /// Forget everything (something was just restarted, or a reconfigure is in progress).
@@ -104,10 +88,7 @@ impl Watchdog {
     pub fn observe(&mut self, now: Instant, sample: &Sample) -> Verdict {
         match sample {
             Sample::Unreachable(why) => self.observe_unreachable(now, why),
-            Sample::Metrics {
-                worker_ready,
-                active_s,
-            } => self.observe_metrics(now, *worker_ready, *active_s),
+            Sample::Metrics { worker_ready, active_s } => self.observe_metrics(now, *worker_ready, *active_s),
         }
     }
 
@@ -123,12 +104,7 @@ impl Watchdog {
         }
     }
 
-    fn observe_metrics(
-        &mut self,
-        now: Instant,
-        worker_ready: bool,
-        active_s: Option<f64>,
-    ) -> Verdict {
+    fn observe_metrics(&mut self, now: Instant, worker_ready: bool, active_s: Option<f64>) -> Verdict {
         self.unreachable_since = None;
         if !worker_ready {
             let since = *self.not_ready_since.get_or_insert(now);
@@ -170,10 +146,7 @@ mod tests {
     }
 
     fn metrics(ready: bool, active: Option<f64>) -> Sample {
-        Sample::Metrics {
-            worker_ready: ready,
-            active_s: active,
-        }
+        Sample::Metrics { worker_ready: ready, active_s: active }
     }
 
     #[test]
@@ -191,79 +164,39 @@ mod tests {
     #[test]
     fn a_long_request_is_fine_until_the_limit_and_an_idle_engine_is_always_fine() {
         let (base, mut dog) = (Instant::now(), Watchdog::new(Limits::default()));
-        assert_eq!(
-            dog.observe(at(base, 0), &metrics(true, Some(250.0))),
-            Verdict::Healthy
-        );
-        assert_eq!(
-            dog.observe(at(base, 10), &metrics(true, Some(3899.0))),
-            Verdict::Healthy
-        );
-        let Verdict::RestartEngine(why) = dog.observe(at(base, 20), &metrics(true, Some(3901.0)))
-        else {
-            panic!()
-        };
+        assert_eq!(dog.observe(at(base, 0), &metrics(true, Some(250.0))), Verdict::Healthy);
+        assert_eq!(dog.observe(at(base, 10), &metrics(true, Some(3899.0))), Verdict::Healthy);
+        let Verdict::RestartEngine(why) = dog.observe(at(base, 20), &metrics(true, Some(3901.0))) else { panic!() };
         assert!(why.contains("3901") && why.contains("3900"), "{why}");
         for s in 0..100u64 {
-            assert_eq!(
-                dog.observe(at(base, 100 + s * 100), &metrics(true, None)),
-                Verdict::Healthy
-            );
+            assert_eq!(dog.observe(at(base, 100 + s * 100), &metrics(true, None)), Verdict::Healthy);
         }
     }
 
     #[test]
     fn a_lost_engine_is_tolerated_briefly_and_recovery_resets_the_clock() {
         let (base, mut dog) = (Instant::now(), Watchdog::new(Limits::default()));
-        assert!(matches!(
-            dog.observe(at(base, 0), &metrics(false, None)),
-            Verdict::Suspect(_)
-        ));
-        assert!(matches!(
-            dog.observe(at(base, 100), &metrics(false, None)),
-            Verdict::Suspect(_)
-        ));
-        assert_eq!(
-            dog.observe(at(base, 110), &metrics(true, None)),
-            Verdict::Healthy
-        );
+        assert!(matches!(dog.observe(at(base, 0), &metrics(false, None)), Verdict::Suspect(_)));
+        assert!(matches!(dog.observe(at(base, 100), &metrics(false, None)), Verdict::Suspect(_)));
+        assert_eq!(dog.observe(at(base, 110), &metrics(true, None)), Verdict::Healthy);
         check_the_clock_restarts_after_recovery(base, &mut dog);
     }
 
     fn check_the_clock_restarts_after_recovery(base: Instant, dog: &mut Watchdog) {
         // After recovery the 120 s count starts again.
-        assert!(matches!(
-            dog.observe(at(base, 120), &metrics(false, None)),
-            Verdict::Suspect(_)
-        ));
-        assert!(matches!(
-            dog.observe(at(base, 230), &metrics(false, None)),
-            Verdict::Suspect(_)
-        ));
-        let Verdict::RestartEngine(why) = dog.observe(at(base, 241), &metrics(false, None)) else {
-            panic!()
-        };
-        assert!(
-            why.contains("lost the engine") && why.contains("121"),
-            "{why}"
-        );
+        assert!(matches!(dog.observe(at(base, 120), &metrics(false, None)), Verdict::Suspect(_)));
+        assert!(matches!(dog.observe(at(base, 230), &metrics(false, None)), Verdict::Suspect(_)));
+        let Verdict::RestartEngine(why) = dog.observe(at(base, 241), &metrics(false, None)) else { panic!() };
+        assert!(why.contains("lost the engine") && why.contains("121"), "{why}");
         dog.reset();
-        assert!(matches!(
-            dog.observe(at(base, 242), &metrics(false, None)),
-            Verdict::Suspect(_)
-        ));
+        assert!(matches!(dog.observe(at(base, 242), &metrics(false, None)), Verdict::Suspect(_)));
     }
 
     #[test]
     fn an_unanswering_api_is_an_api_restart_not_an_engine_restart() {
         let (base, mut dog) = (Instant::now(), Watchdog::new(Limits::default()));
-        assert!(matches!(
-            dog.observe(at(base, 0), &Sample::Unreachable("timeout".into())),
-            Verdict::Suspect(_)
-        ));
-        let Verdict::RestartApi(why) =
-            dog.observe(at(base, 125), &Sample::Unreachable("timeout".into()))
-        else {
+        assert!(matches!(dog.observe(at(base, 0), &Sample::Unreachable("timeout".into())), Verdict::Suspect(_)));
+        let Verdict::RestartApi(why) = dog.observe(at(base, 125), &Sample::Unreachable("timeout".into())) else {
             panic!()
         };
         assert!(why.contains("timeout"), "{why}");
@@ -271,10 +204,7 @@ mod tests {
         let mut dog = Watchdog::new(Limits::default());
         for step in 0..20u64 {
             dog.observe(at(base, step * 100), &Sample::Unreachable("x".into()));
-            assert_eq!(
-                dog.observe(at(base, step * 100 + 50), &metrics(true, None)),
-                Verdict::Healthy
-            );
+            assert_eq!(dog.observe(at(base, step * 100 + 50), &metrics(true, None)), Verdict::Healthy);
         }
     }
 }

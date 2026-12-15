@@ -14,13 +14,7 @@ pub fn seal_file_with_identity(
     _path: &std::path::Path,
     _expect_bytes: Option<u64>,
     _progress: &mut impl FnMut(u64, u64),
-) -> Result<
-    (
-        std::fs::File,
-        Option<leleka_model_format::verify_stamp::FileIdentity>,
-    ),
-    String,
-> {
+) -> Result<(std::fs::File, Option<leleka_model_format::verify_stamp::FileIdentity>), String> {
     Err("sealed memfd archives require Linux".into())
 }
 
@@ -30,11 +24,7 @@ pub fn seal_file_report(
     _expect_bytes: Option<u64>,
     _progress: &mut impl FnMut(u64, u64),
 ) -> Result<
-    (
-        std::fs::File,
-        Option<leleka_model_format::verify_stamp::FileIdentity>,
-        leleka_model_format::bulk_read::Report,
-    ),
+    (std::fs::File, Option<leleka_model_format::verify_stamp::FileIdentity>, leleka_model_format::bulk_read::Report),
     String,
 > {
     Err("sealed memfd archives require Linux".into())
@@ -47,11 +37,7 @@ pub fn seal_extents_report(
     _extents: &[leleka_model_format::kar::Extent],
     _progress: &mut impl FnMut(u64, u64),
 ) -> Result<
-    (
-        std::fs::File,
-        Option<leleka_model_format::verify_stamp::FileIdentity>,
-        leleka_model_format::bulk_read::Report,
-    ),
+    (std::fs::File, Option<leleka_model_format::verify_stamp::FileIdentity>, leleka_model_format::bulk_read::Report),
     String,
 > {
     Err("sealed memfd archives require Linux".into())

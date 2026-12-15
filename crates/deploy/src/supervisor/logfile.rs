@@ -4,9 +4,7 @@ use super::{File, LOG_ROTATE_BYTES, Log, Path, PathBuf, SystemTime, UNIX_EPOCH, 
 
 /// Seconds since the epoch.
 pub(super) fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` without a date library (days-from-civil, Howard Hinnant).
@@ -23,12 +21,7 @@ pub fn format_utc(unix: u64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if month <= 2 { year + 1 } else { year };
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        secs / 3600,
-        secs % 3600 / 60,
-        secs % 60
-    )
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
 /// Move a log that grew past the limit to `NAME.1` (one generation is kept).
@@ -82,9 +75,7 @@ pub fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
 impl Log {
     /// The log of a supervisor that writes to `file`.
     pub(super) fn new(file: File) -> Self {
-        Log {
-            file: std::sync::Mutex::new(file),
-        }
+        Log { file: std::sync::Mutex::new(file) }
     }
 
     /// A free-text note of the supervisor (the text is the message of a `msg` event).
@@ -94,12 +85,7 @@ impl Log {
 
     /// One structured event: JSON in `leleka.log`, and on standard error (the journal, or the terminal as key=value
     /// text). Lifecycle events are rare by nature, so they are not sampled.
-    pub(super) fn event(
-        &self,
-        level: leleka_obs::Level,
-        ev: &str,
-        fields: &[leleka_obs::Field<'_>],
-    ) {
+    pub(super) fn event(&self, level: leleka_obs::Level, ev: &str, fields: &[leleka_obs::Field<'_>]) {
         let now = leleka_obs::now_ms();
         let head = leleka_obs::EventHead { ts_ms: now, level, comp: "supervisor", ev };
         let file_line = leleka_obs::format_line(&file_settings(), head, fields, 0) + "\n";

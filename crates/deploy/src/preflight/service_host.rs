@@ -7,11 +7,7 @@ pub(super) fn check_systemd(facts: &Facts, needs: &Needs, checks: &mut Vec<Check
         return;
     }
     if facts.systemd_system && facts.tool("systemctl") {
-        checks.push(pass(
-            "systemd",
-            "systemd",
-            "systemd is PID 1 and systemctl is available".into(),
-        ));
+        checks.push(pass("systemd", "systemd", "systemd is PID 1 and systemctl is available".into()));
         return;
     }
     let fix = if facts.wsl {
@@ -76,28 +72,16 @@ pub(super) fn check_binaries(facts: &Facts, needs: &Needs, checks: &mut Vec<Chec
     if !needs.require_binaries {
         return;
     }
-    let missing: Vec<&str> = facts
-        .binaries
-        .iter()
-        .filter(|(_, ok)| !**ok)
-        .map(|(name, _)| name.as_str())
-        .collect();
+    let missing: Vec<&str> = facts.binaries.iter().filter(|(_, ok)| !**ok).map(|(name, _)| name.as_str()).collect();
     if missing.is_empty() {
-        checks.push(pass(
-            "binaries",
-            "binaries",
-            "all six runtime binaries are present".into(),
-        ));
+        checks.push(pass("binaries", "binaries", "all six runtime binaries are present".into()));
     } else {
         checks.push(check(
             "binaries",
             Level::Fail,
             "binaries",
             format!("missing or not executable: {}", missing.join(", ")),
-            Some(
-                "run `leleka up` from the unpacked release tarball (bin/), or pass --bin-src DIR"
-                    .into(),
-            ),
+            Some("run `leleka up` from the unpacked release tarball (bin/), or pass --bin-src DIR".into()),
         ));
     }
 }
