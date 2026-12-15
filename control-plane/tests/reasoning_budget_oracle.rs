@@ -131,7 +131,7 @@ fn replay_case(codec: &Codec, stops: &HashSet<u32>, case: &RunCase, index: usize
     let request =
         RunRequest { prompt: &case.prompt, thinking: case.thinking, budget, max_new: case.max_new, stop_ids: stops };
     let cancel = case.cancel;
-    let got = run(&mut engine, codec, &request, &move || cancel).unwrap();
+    let got = run(&mut engine, codec, &request, move || cancel).unwrap();
     let finish = finish_name(&got.finish);
     assert_eq!(engine.calls, case.expect.calls, "case {index}: engine calls");
     assert_eq!(finish, case.expect.finish, "case {index}: finish");

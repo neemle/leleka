@@ -94,7 +94,7 @@ fn decode(kind: u32, raw: &[u8]) -> Result<Vec<f32>> {
 }
 
 fn cut(values: &[f32], width: usize, slice: &Slice) -> Result<Vec<f32>> {
-    if width == 0 || values.len() % width != 0 {
+    if width == 0 || !values.len().is_multiple_of(width) {
         return Err(format!("{}: not a whole number of rows", slice.tensor).into());
     }
     let (first_row, rows) = slice.rows.unwrap_or((0, values.len() / width));
