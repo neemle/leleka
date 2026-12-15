@@ -75,6 +75,7 @@ pub(crate) fn shared_attributes(_knobs: &MoeKnobs) -> Vec<(&'static AssetSpec, &
     Vec::new()
 }
 impl MoeKnobs {
+    #[cfg(any(test, feature = "expert-tier-probe"))]
     pub(crate) fn mode17() -> Self {
         Self {
             native_router: true,
