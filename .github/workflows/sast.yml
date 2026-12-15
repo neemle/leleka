@@ -2,7 +2,7 @@ name: SAST
 
 on:
   push:
-    branches: [main, ci/STRA-443-sast]
+    branches: [main]
   pull_request:
   schedule:
     - cron: '17 3 * * 1'
