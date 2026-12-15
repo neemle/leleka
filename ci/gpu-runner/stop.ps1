@@ -14,9 +14,11 @@ Set-Content -Path (Join-Path $WorkDir 'stop-requested') -Value (Get-Date -Format
 
 if (docker ps --quiet --filter "name=^$Container$") { docker stop $Container }
 
-$ids = gh api "repos/$Repository/actions/runners" --jq ".runners[] | select(.name == `"$RunnerName`") | .id"
-foreach ($id in $ids) {
-    gh api -X DELETE "repos/$Repository/actions/runners/$id"
-    Write-Host "deregistered runner $RunnerName (id $id)"
+# A container that was just stopped may have left the runner registered. Filtered here, not with --jq: Windows
+# PowerShell 5.1 drops the quotes of a jq string passed to gh.
+$registered = (gh api "repos/$Repository/actions/runners" | ConvertFrom-Json).runners
+foreach ($runner in $registered | Where-Object { $_.name -eq $RunnerName }) {
+    gh api -X DELETE "repos/$Repository/actions/runners/$($runner.id)"
+    Write-Host "deregistered runner $RunnerName (id $($runner.id))"
 }
-gh api "repos/$Repository/actions/runners" --jq '"runners registered: " + (.total_count | tostring)'
+Write-Host "runners registered: $((gh api "repos/$Repository/actions/runners" | ConvertFrom-Json).total_count)"
