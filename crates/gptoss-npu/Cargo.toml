@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gptoss-npu"
+publish = false
 version = "0.1.0"
 description = "NPU-assisted prefill for the Leleka gpt-oss decoder: the matrix products run in the NPU service process, everything else on the CPU, and the KV cache goes to the CPU decoder (experimental)"
 edition.workspace = true

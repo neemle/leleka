@@ -1,5 +1,6 @@
 [package]
 name = "leleka-model-format"
+publish = false
 version = "0.1.0"
 description = "Bounded native GGUF metadata and tensor indexing for Leleka"
 edition.workspace = true
@@ -12,7 +13,7 @@ sha2 = "0.11"
 leleka-model-profile = { path = "../model-profile" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.5", features = ["mm", "param", "fs"] }
+rustix = { version = "=1.1.6", features = ["mm", "param", "fs"] }
 # huge_pages.rs: MADV_COLLAPSE, MAP_HUGETLB/MAP_HUGE_2MB, MADV_POPULATE_WRITE (not in rustix's Advice/MapFlags).
 libc = "=0.2.190"
 

@@ -1,0 +1,11 @@
+# cargo-audit policy (STRA-444). The Supply chain workflow runs `cargo audit --deny warnings --file <lock>` on every lockfile
+# of the repository, so a warning (unmaintained, unsound, yanked) fails the run like a vulnerability does.
+#
+# One entry per advisory that no update can fix, with its reason and the item that removes it. The same entry stands in
+# deny.toml. The advisory text itself is not copied into this public file.
+[advisories]
+ignore = [
+    # paste is unmaintained and has no fixed release. It is reached only through metal -> wgpu-hal 26 on macOS targets
+    # (crates/igpu, experiments/igpu-spike). wgpu-hal 31 drops it; the upgrade is STRA-481. Remove this entry with that item.
+    "RUSTSEC-2024-0436",
+]

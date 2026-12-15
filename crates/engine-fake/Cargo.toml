@@ -1,5 +1,6 @@
 [package]
 name = "leleka-engine-fake"
+publish = false
 version = "0.1.0"
 description = "A scripted engine family for GPU-free tests of everything above the engine. Never a dependency of a production crate."
 edition.workspace = true

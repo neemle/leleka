@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gateway-domain"
+publish = false
 version = "0.1.0"
 description = "Pure domain of the HTTP/Responses gateway: request sampling, reasoning budget, model-family codec, JSON ordering. No async runtime, no HTTP, no OS."
 edition.workspace = true

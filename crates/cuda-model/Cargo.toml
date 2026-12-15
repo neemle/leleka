@@ -1,5 +1,6 @@
 [package]
 name = "leleka-cuda-model"
+publish = false
 version = "0.1.0"
 description = "Pure host-side models of the CUDA driver crate: errors, projection shapes, serving context, schedules and kernel specifications"
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "leleka-sampler-ref"
+publish = false
 version = "0.1.0"
 description = "Pure Rust CPU reference of the Original Strata sampler chain, Philox draw and coupled-draft counter math"
 edition.workspace = true

@@ -1,0 +1,73 @@
+# cargo-deny policy (STRA-444): advisories, licences, bans and sources of the whole dependency graph.
+# Run: cargo deny check          (the Supply chain workflow runs it with --locked on every push and pull request)
+#      cargo deny list           (licence inventory of the resolved tree)
+#
+# The project is MIT (LICENSE; the upstream engine it descends from is MIT too), so every licence below is permissive and
+# compatible with distributing the combined work under MIT. Anything copyleft, source-available or non-commercial is absent on
+# purpose: a crate that needs one fails the build and a person decides (the dependency-intake rule), nothing is added here to
+# make a red run green.
+
+[graph]
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+
+[advisories]
+version = 2
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+unmaintained = "all"
+# An advisory that cannot be fixed by an update gets ONE entry here, shaped
+#   { id = "RUSTSEC-YYYY-NNNN", reason = "why it does not apply or what removes it (STRA-nnn)" }
+# with a LeaseVibe item that owns the removal; the same id stands in .cargo/audit.toml. The advisory text itself is not
+# copied into this public file.
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste (unmaintained, no fixed release) is reached only through metal -> wgpu-hal 26 on macOS targets; wgpu 31 drops it; removed with STRA-481" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "MIT",                      # the project's own licence and the bulk of the tree
+    "MIT-0",                    # MIT without the attribution clause
+    "Apache-2.0",               # the other half of the Rust ecosystem's dual licence; compatible with MIT distribution
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",                      # permissive, MIT-equivalent (aws-lc, rustls family)
+    "Zlib",                     # permissive
+    "Unicode-3.0",              # unicode data tables (icu, unicode-ident): permissive, attribution in the licence text
+    "Unlicense",                # public-domain dedication, offered next to MIT in its crates
+    "CC0-1.0",                  # public-domain dedication
+    "BSL-1.0",                  # Boost, permissive
+    "CDLA-Permissive-2.0",      # webpki-root-certs data (Mozilla CA list): permissive data licence
+]
+
+[licenses.private]
+# The workspace crates are MIT (workspace.package.license); none is published.
+ignore = true
+
+[bans]
+# Two versions of one crate are reported, not failed: they come from the pinned wgpu 26 and sysinfo trees (STRA-481).
+multiple-versions = "warn"
+# A registry dependency must carry a version requirement; the workspace's own path dependencies have none by design.
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# OpenSSL is not used: TLS is rustls with aws-lc-rs. A native-tls / openssl-sys edge would add a system library and a licence.
+deny = [
+    { name = "openssl" },
+    { name = "openssl-sys" },
+    { name = "native-tls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

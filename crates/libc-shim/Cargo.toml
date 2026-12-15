@@ -1,5 +1,6 @@
 [package]
 name = "leleka-libc-shim"
+publish = false
 version = "0.1.0"
 description = "Windows stand-in for the handful of libc symbols the CUDA-facing crates use (dlopen family, mlock, page size, rlimit). Consumers rename it to `libc` on Windows only."
 edition.workspace = true

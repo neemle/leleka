@@ -1,5 +1,6 @@
 [package]
 name = "leleka-kar-codec"
+publish = false
 version = "0.1.0"
 description = "KAR scalar calibration, bit-plane encoding and CPU decoding (koference KAR-2 nested codebooks); depends only on leleka-quant-core for the binary16 conversion"
 edition.workspace = true

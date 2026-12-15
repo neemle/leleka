@@ -1,5 +1,6 @@
 [package]
 name = "leleka-context"
+publish = false
 version = "0.1.0"
 description = "Pure serving-context policy: RoPE scaling tables, memory admission arithmetic, cell geometry"
 edition.workspace = true

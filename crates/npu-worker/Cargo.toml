@@ -1,5 +1,6 @@
 [package]
 name = "leleka-npu-worker"
+publish = false
 version = "0.1.0"
 description = "Leleka inference worker with NPU-assisted prefill: the CPU worker's decoder, with long prompts' matrix products run by the NPU service process (experimental)"
 edition.workspace = true

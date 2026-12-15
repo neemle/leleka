@@ -1,5 +1,6 @@
 [package]
 name = "leleka-igpu-worker"
+publish = false
 version = "0.1.0"
 description = "Leleka inference worker with integrated-GPU prefill: the CPU worker's decoder, with long prompts processed on the iGPU (experimental)"
 edition.workspace = true

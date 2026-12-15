@@ -1,5 +1,6 @@
 [package]
 name = "leleka-tokenizer"
+publish = false
 version = "0.1.0"
 description = "Native Qwen35 tokenizer implementation for Leleka"
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "leleka-engine-host"
+publish = false
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
@@ -41,7 +42,7 @@ hex = "0.4"
 jsonschema = { version = "=0.58.5", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.5", features = ["fs"] }
+rustix = { version = "=1.1.6", features = ["fs"] }
 
 [dev-dependencies]
 leleka-engine-fake = { path = "../crates/engine-fake" }

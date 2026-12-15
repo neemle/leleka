@@ -1,0 +1,148 @@
+# Dependabot version updates (STRA-444). Dependabot only opens pull requests; it never merges, tags or publishes anything.
+#
+# Rules this file encodes:
+#   - weekly, bounded: at most 5 open pull requests per ecosystem directory;
+#   - minor and patch updates are grouped, but the crates that can change numeric output, hashing, serialization, the wire
+#     or the random stream are NOT mixed with the rest: each of those families is its own group, so a pull request names the
+#     family it moves and is reviewed against the engine equality gates (identity and A/B) before it is accepted;
+#   - major versions are never opened automatically: a major bump needs a reviewed change of its own;
+#   - the exact pins in the manifests (=x.y.z: jsonschema, regex, regex-syntax, minijinja, libc, rustix) are deliberate and stay
+#     out of automatic updates;
+#   - the Rust toolchain is pinned in rust-toolchain.toml, the workflows and the Dockerfiles together, so the `rust` base image
+#     is not bumped alone;
+#   - no pip entry: the Python scripts use the standard library only, and there is no requirements file to update;
+#   - no vendored C/C++ code (third_party/, control-plane/third_party, crates/cuda-driver/src/third_party) is updated here.
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '04:00'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    labels: [dependencies, rust]
+    commit-message:
+      prefix: 'deps(cargo)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+      # deliberate exact pins (=x.y.z in the manifests); moving one is its own reviewed change
+      - dependency-name: jsonschema
+      - dependency-name: regex
+      - dependency-name: regex-syntax
+      - dependency-name: minijinja
+      - dependency-name: minijinja-contrib
+      - dependency-name: libc
+      - dependency-name: rustix
+    groups:
+      numeric-hash-and-serialization:
+        patterns: [sha2, digest, serde, serde_*, rand, rand_*, getrandom, bytemuck, half, memmap2, ordered-float, uuid]
+        update-types: [minor, patch]
+      async-runtime-and-wire:
+        patterns: [tokio, tokio-*, mio, socket2, bytes, hyper, hyper-*, h2, http, http-*, tonic, tonic-*, prost, prost-*, axum, axum-*, tower, tower-*, reqwest]
+        update-types: [minor, patch]
+      tls:
+        patterns: [rustls, rustls-*, aws-lc-*, webpki-*, ring, subtle]
+        update-types: [minor, patch]
+      build-tools:
+        patterns: [cc, cmake, protoc-bin-vendored, prettyplease, syn, quote, proc-macro2]
+        update-types: [minor, patch]
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /experiments/igpu-spike
+    schedule:
+      interval: weekly
+      day: monday
+      time: '04:30'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 2
+    labels: [dependencies, rust]
+    commit-message:
+      prefix: 'deps(cargo)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /experiments/npu-spike
+    schedule:
+      interval: weekly
+      day: monday
+      time: '04:30'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 2
+    labels: [dependencies, rust]
+    commit-message:
+      prefix: 'deps(cargo)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    labels: [dependencies, github-actions]
+    commit-message:
+      prefix: 'deps(actions)'
+    # Dependabot keeps the full commit SHA pin and rewrites the version comment next to it.
+    groups:
+      actions:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    directory: /desktop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:30'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    labels: [dependencies, dotnet]
+    commit-message:
+      prefix: 'deps(nuget)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/deploy, /scripts/linux-tests]
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    labels: [dependencies, docker]
+    commit-message:
+      prefix: 'deps(docker)'
+    ignore:
+      # the rust image tracks rust-toolchain.toml (see the header); it moves with the toolchain pin, not alone
+      - dependency-name: rust
+    groups:
+      base-images:
+        patterns: ['*']
+        update-types: [minor, patch]

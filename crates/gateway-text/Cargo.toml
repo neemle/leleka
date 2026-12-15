@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gateway-text"
+publish = false
 version = "0.1.0"
 description = "Pure text logic shared by the gateway and the desktop daemon: chat template, tool catalog, tool-call parser."
 edition.workspace = true
