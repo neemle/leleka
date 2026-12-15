@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install build tools
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake python3
       - name: Install pinned Rust
@@ -39,6 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install build tools
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake python3
       - name: Install pinned Rust
@@ -57,6 +61,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install build tools
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake git python3
       - name: Install pinned Rust
@@ -71,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Linux test harness
         # Docker is part of the hosted runner image. Copy mode streams the source into the test container, so nothing is
         # bind-mounted and the container leaves no root-owned files in the checkout.
