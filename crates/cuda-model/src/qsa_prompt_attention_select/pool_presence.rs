@@ -238,7 +238,7 @@ pub fn slice_offsets(q0: usize, n_head: usize, cap: usize) -> (usize, usize, usi
 
 /// Byte offset of cell `cell`'s row in a pool: `((page_table[cell / page_size] * n_kv_heads + kvh) * page_size
 /// + cell % page_size)` rows of `HD` elements (the kernels' `r`). `None` when the page is not resident (< 0): the
-/// v1/f16 kernels do not test this, the wmma kernel does; the host model reports it.
+///   v1/f16 kernels do not test this, the wmma kernel does; the host model reports it.
 pub fn pool_row(page_table: &[i32], cell: usize, page_size: usize, n_kv_heads: usize, kvh: usize) -> Option<i64> {
     let page = i64::from(*page_table.get(cell / page_size)?);
     if page < 0 {

@@ -202,10 +202,6 @@ fn assign_kinds(
     (kinds, plan, pcie_experts)
 }
 
-/// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages
-/// `pin_resident` locked may
-/// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
-
 /// generate.cpp `adapt`'s ranking over `usage[l * experts + e]` (`shape` the model's): per layer the non-resident
 /// experts routed at least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer

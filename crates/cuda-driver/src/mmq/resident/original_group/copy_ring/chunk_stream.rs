@@ -10,6 +10,7 @@
 //!     spins until the helper has recorded the entry's `copied` event) before ordering its stream after it.
 //!   * `inline`: the calling thread queues entries at every scoped drain (`prefetch_point`, `LELEKA_PREFILL_TOPUP`
 //!     entries each) and at the layer ends.
+//!
 //! While the stream is active the compute path's drains are stream-scoped (`compute_drain`: they wait for the
 //! legacy default stream and the compute streams, never for the copy stream). The consumer (the per-layer copy
 //! ring) waits for entry k's `copied` event on the compute stream before gathering it and records `used` after;

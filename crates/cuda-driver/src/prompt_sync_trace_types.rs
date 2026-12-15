@@ -33,11 +33,10 @@ pub struct Device<'driver> {
     pub(super) ordinal: i32,
 }
 
-/// A private context with a budget for actual live allocations.
-
 /// Bring-up diagnostic: a `Cell<bool>` that prints the stack of the first `set(true)` when LELEKA_TRACE_POISON is set.
 pub(crate) struct PoisonCell(pub(super) Cell<bool>);
 
+/// A private context with a budget for actual live allocations.
 pub struct Context<'driver> {
     pub(super) driver: &'driver Driver,
     pub(super) handle: Option<ffi::ContextHandle>,

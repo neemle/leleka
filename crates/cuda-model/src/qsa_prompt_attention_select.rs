@@ -14,8 +14,8 @@
 //!   * INT8 K (needs `v_q`, `k_scale`, `v_scale`) -> `STRATA_PROMPT_ATTN_V1` set or `cc < 80` (Turing has no
 //!     cp.async) -> v1 INT8 kernel (mode 1), otherwise the v2 cp.async kernel;
 //!   * otherwise FP16 pools (needs `k_pool`, `v_pool`) -> mode 0.
-//! A launch also needs the dynamic shared memory opt-in (`cudaFuncSetAttribute`) to succeed; a failure returns
-//! `false` (the decode kernel runs). Here that is `smem_bytes(kernel) <= DeviceCaps::max_shared_optin`.
+//!     A launch also needs the dynamic shared memory opt-in (`cudaFuncSetAttribute`) to succeed; a failure returns
+//!     `false` (the decode kernel runs). Here that is `smem_bytes(kernel) <= DeviceCaps::max_shared_optin`.
 //!
 //! `prompt_attn_wmma_kernel` (RDNA4 `v_wmma_f32_16x16x16_f16`) is compiled only under `__HIPCC__`; it has no CUDA
 //! counterpart and is deliberately not ported (`hip_wmma_usable` is the Original's AMD-only gate).
