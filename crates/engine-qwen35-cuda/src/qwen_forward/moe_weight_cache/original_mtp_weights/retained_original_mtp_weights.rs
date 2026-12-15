@@ -113,8 +113,8 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             // re-prove that every retained allocation still belongs to this context.
             WeightSource::RtDirectory => {
                 if self.experts.len() != binding.serving().draft_shape().expert_bank_bytes()
-                    || self.dense.iter().any(|entry| entry.buffer.len() == 0)
-                    || self.extras.iter().any(|buffer| buffer.len() == 0)
+                    || self.dense.iter().any(|entry| entry.buffer.is_empty())
+                    || self.extras.iter().any(|buffer| buffer.is_empty())
                 {
                     return Err(Error::InvalidDimension);
                 }
