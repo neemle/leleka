@@ -135,7 +135,7 @@ fn check_shape(g: &Greedy, shape: Shape) {
     e.bad_draft = bad;
     e.probs = pr.to_vec();
     let mut c = OriginalSpecController::new(
-        SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap(),
+        SpecConfig::new_trained(SpecWindow { max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap(),
     )
     .unwrap();
     c.begin_request(&g.p, max_new, min_p, &eos).unwrap();

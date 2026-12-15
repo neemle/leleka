@@ -263,7 +263,7 @@ fn run_request(skew: i32, max_t: usize, max_new: usize) -> (Vec<i32>, Vec<String
     w.borrow_mut().skew = skew;
     let mut e = OriginalServeEngine::new(f, VOCAB, max_t, max_t - 1).unwrap();
     let mut c = OriginalSpecController::new(
-        SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap(),
+        SpecConfig::new_trained(SpecWindow { max_t, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap(),
     )
     .unwrap();
     c.begin_request(&p, max_new, 0.0, &[]).unwrap();

@@ -190,7 +190,7 @@ impl Fake {
 }
 
 fn config(max_t: usize, mtp: usize, suffix: usize) -> SpecConfig {
-    SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap()
+    SpecConfig::new_trained(SpecWindow { max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap()
 }
 fn prompt(n: usize) -> Vec<i32> {
     let mut v = vec![11];
@@ -247,8 +247,7 @@ fn run_to_the_end(
     let EndRunSetup { max_t, mtp, suffix, adaptive } = setup;
     let p = prompt(prompt_len);
     let mut e = Fake::new(&p[..prompt_len - 1]);
-    let mut cfg =
-        SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 64, VOCAB, suffix, false).unwrap();
+    let mut cfg = SpecConfig::new_trained(SpecWindow { max_t, mtp_max_t: mtp }, 64, VOCAB, suffix, false).unwrap();
     cfg.max_context = max_context;
     if adaptive {
         cfg = cfg.with_adaptive(Some(AdaptiveConfig::new(max_t, max_t - 1)));
