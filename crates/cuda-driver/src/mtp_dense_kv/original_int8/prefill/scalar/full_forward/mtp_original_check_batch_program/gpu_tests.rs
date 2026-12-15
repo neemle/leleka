@@ -65,7 +65,7 @@ fn address(buffer: &DeviceBuffer<'_>) -> u64 {
 
 fn read_status(status: &DeviceBuffer<'_>) -> Vec<u32> {
     let bytes = status.copy_to_owned(WORDS * 4).expect("read");
-    bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect()
+    bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect()
 }
 
 /// The device buffers, the checks over them and the two ways to launch them.

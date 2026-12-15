@@ -18,7 +18,7 @@ fn synthetic_image(rng: &mut Rng) -> [Vec<u8>; 4] {
         image[run].iter_mut().for_each(|b| *b = (rng.below(255) as i32 - 127) as i8 as u8);
     }
     for run in 2..4 {
-        for s in image[run].chunks_exact_mut(2) {
+        for s in image[run].as_chunks_mut::<2>().0.iter_mut() {
             s.copy_from_slice(&f16_from_f32(0.002 + 0.03 * rng.unit()).to_le_bytes());
         }
     }
@@ -259,7 +259,7 @@ impl<'c> Stream<'c> {
     fn check_resident(&mut self, call: usize, named: &BTreeSet<usize>) {
         let bytes = self.pools.table.context.serving_geometry().page_table_bytes();
         let map = self.pools.table.copy_to_owned(bytes).unwrap();
-        let map: Vec<i32> = map.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
+        let map: Vec<i32> = map.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect();
         let slots = self.slots;
         let pools: Vec<Vec<u8>> =
             self.pools.resident.iter().zip(PAGE).map(|(b, len)| b.copy_to_owned(len * slots).unwrap()).collect();

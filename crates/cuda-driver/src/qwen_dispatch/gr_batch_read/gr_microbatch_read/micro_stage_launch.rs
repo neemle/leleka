@@ -202,13 +202,13 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
     /// Reports the first non-zero finite status among the scans that were actually enqueued.
     fn micro_check_flags(&mut self, readback: &[u8], completed_scans: usize) -> Result<()> {
         let mut scan_index = 0usize;
-        for row in readback.chunks_exact(32) {
-            for (stage, bytes) in row.chunks_exact(4).take(7).enumerate() {
+        for row in readback.as_chunks::<32>().0.iter() {
+            for (stage, bytes) in row.as_chunks::<4>().0.iter().take(7).enumerate() {
                 if scan_index >= completed_scans {
                     break;
                 }
                 scan_index += 1;
-                let flag = u32::from_le_bytes(bytes.try_into().map_err(|_| Error::InvalidQwenShape)?);
+                let flag = u32::from_le_bytes(*bytes);
                 if flag & !1 != 0 {
                     self.failed = true;
                     return Err(Error::InvalidDriverValue("GR micro finite status"));

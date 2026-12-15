@@ -322,8 +322,8 @@ impl QsaNativeDecodeCompletion<'_, '_> {
         crate::qsa_prompt_kv::read_range(self.owner.output.as_ref().ok_or(Error::ContextPoisoned)?, 0, &mut all)?;
         let mut values = Vec::new();
         values.try_reserve_exact(self.t * 6144).map_err(|_| Error::HostAllocation)?;
-        for b in all[..self.t * 6144 * 4].chunks_exact(4) {
-            values.push(f32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?));
+        for b in all[..self.t * 6144 * 4].as_chunks::<4>().0.iter() {
+            values.push(f32::from_le_bytes(*b));
         }
         Ok(values.into_boxed_slice())
     }

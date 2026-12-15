@@ -39,7 +39,8 @@ fn compare_outputs(outputs: &[DeviceBuffer<'_>; 6], expected: &[Vec<u8>], tally:
     for (buffer, expected) in outputs.iter().zip(expected) {
         let mut bytes = vec![0; buffer.len()];
         buffer.copy_to(&mut bytes).map_err(driver_error)?;
-        tally.differences += bytes.chunks_exact(4).zip(expected.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        tally.differences +=
+            bytes.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
         tally.words += bytes.len() / 4;
     }
     Ok(())

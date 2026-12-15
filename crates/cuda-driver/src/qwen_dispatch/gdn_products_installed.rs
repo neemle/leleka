@@ -17,7 +17,9 @@ fn count_difference(expected: &[Vec<u8>; 2], actual: &[Vec<u8>; 2]) -> u64 {
     expected
         .iter()
         .zip(actual)
-        .map(|(x, y)| x.chunks_exact(4).zip(y.chunks_exact(4)).filter(|(a, b)| a != b).count() as u64)
+        .map(|(x, y)| {
+            x.as_chunks::<4>().0.iter().zip(y.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count() as u64
+        })
         .sum()
 }
 /// Allocate one buffer per size, in order; a failure drops the ones allocated so far.
@@ -68,8 +70,7 @@ impl Host {
     }
 }
 fn has_nonfinite(pair: &[Vec<u8>; 2]) -> bool {
-    pair.iter()
-        .any(|bytes| bytes.chunks_exact(4).any(|b| !f32::from_le_bytes(b.try_into().expect("four bytes")).is_finite()))
+    pair.iter().any(|bytes| bytes.as_chunks::<4>().0.iter().any(|b| !f32::from_le_bytes(*b).is_finite()))
 }
 /// The operands of the boundary and the tally of its checks.
 struct Rig<'a> {
@@ -143,10 +144,10 @@ impl<'a> Rig<'a> {
     /// expected output proves exact fixed subrange association.
     fn poisoned_tails(&mut self, context: &Context<'_>, last: ([Vec<u8>; 2], Vec<u8>, Vec<u8>)) -> Result<()> {
         let (expected, mut qk, mut h) = last;
-        for bytes in qk[16384..].chunks_exact_mut(4) {
+        for bytes in qk[16384..].as_chunks_mut::<4>().0.iter_mut() {
             bytes.copy_from_slice(&f32::NAN.to_le_bytes());
         }
-        for bytes in h[..16384].chunks_exact_mut(4) {
+        for bytes in h[..16384].as_chunks_mut::<4>().0.iter_mut() {
             bytes.copy_from_slice(&f32::INFINITY.to_le_bytes());
         }
         self.inputs[1].copy_from(&qk)?;

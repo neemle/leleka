@@ -39,7 +39,7 @@ impl DirectTier {
         for layer in 0..48u32 {
             let weights = binding.moe_route_weights(layer).map_err(binding_error)?;
             let block = binding.moe_route_matrix_block(&weights, 0, EXPERTS as usize).map_err(binding_error)?;
-            routers.push(block.bytes().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect());
+            routers.push(block.bytes().as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect());
             layouts.push(self.layer_layout(binding, layer)?);
         }
         RouterLookahead::start(routers, layouts).ok_or(Error::InputAllocation)

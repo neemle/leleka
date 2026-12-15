@@ -70,10 +70,17 @@ fn ffn_differences(scratch: &GrScratch<'_>, ffn: ReadCandidate, reference_ffn: &
     for (buffer, expected) in outputs.iter().zip(reference_ffn) {
         let mut bytes = vec![0; buffer.len()];
         buffer.copy_to(&mut bytes).map_err(driver_error)?;
-        differences += bytes.chunks_exact(4).zip(expected.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        differences +=
+            bytes.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
     }
     let injected: Vec<u8> = ffn.inject.ok_or(Error::InvalidDimension)?.into_iter().flat_map(f32::to_le_bytes).collect();
-    differences += injected.chunks_exact(4).zip(reference_ffn[6].chunks_exact(4)).filter(|(a, b)| a != b).count();
+    differences += injected
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference_ffn[6].as_chunks::<4>().0.iter())
+        .filter(|(a, b)| a != b)
+        .count();
     if ffn.mixed.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>() != reference_ffn[5] {
         differences += 1;
     }

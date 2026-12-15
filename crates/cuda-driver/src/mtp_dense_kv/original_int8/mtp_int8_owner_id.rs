@@ -139,8 +139,8 @@ impl CompletedMtpAttention<'_, '_, '_> {
         let bytes = self.owner.buffer(11)?.copy_to_owned(width * 4)?;
         let mut out = Vec::new();
         out.try_reserve_exact(width).map_err(|_| Error::HostAllocation)?;
-        for x in bytes.chunks_exact(4) {
-            out.push(f32::from_le_bytes(x.try_into().map_err(|_| Error::InvalidSize)?));
+        for x in bytes.as_chunks::<4>().0.iter() {
+            out.push(f32::from_le_bytes(*x));
         }
         Ok(out.into_boxed_slice())
     }

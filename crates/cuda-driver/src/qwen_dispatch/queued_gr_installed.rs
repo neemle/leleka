@@ -58,7 +58,9 @@ fn word_mismatches(expected: &[Vec<u8>], actual: &[Vec<u8>]) -> u64 {
     expected
         .iter()
         .zip(actual)
-        .map(|(x, y)| x.chunks_exact(4).zip(y.chunks_exact(4)).filter(|(a, b)| a != b).count() as u64)
+        .map(|(x, y)| {
+            x.as_chunks::<4>().0.iter().zip(y.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count() as u64
+        })
         .sum()
 }
 /// The norm weights and the two BF16 projection weights.

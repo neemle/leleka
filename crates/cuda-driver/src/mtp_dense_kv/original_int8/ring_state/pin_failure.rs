@@ -61,7 +61,7 @@ impl<'ctx> PreparedState<'ctx> {
     fn write_identity_table(&mut self, resident: bool) -> Result<()> {
         let bank = self.state.as_mut().ok_or(Error::ContextPoisoned)?;
         let mut tab = zero_bytes(65536 * 4)?;
-        for (p, b) in tab.chunks_exact_mut(4).enumerate() {
+        for (p, b) in tab.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let v = if resident { p } else { p % self.layout.slots };
             b.copy_from_slice(&(v as i32).to_le_bytes());
         }

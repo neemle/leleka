@@ -241,7 +241,8 @@ impl<'c> Harness<'c> {
             let mut bytes = vec![0u8; floats * 4];
             let start = if index == GU { layer.bounds[layer.next] as usize * 1280 * 4 } else { 0 };
             layer.bank()?.buffers[index].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(start, &mut bytes)?;
-            collected[which].extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+            collected[which]
+                .extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
         }
         Ok(())
     }

@@ -245,7 +245,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             return wait;
         }
         let flags = producer.transport.statuses(stream)?;
-        for group in flags.chunks_exact(16) {
+        for group in flags.as_chunks::<16>().0.iter() {
             Self::arbitrate_group_status(group.as_chunks::<4>().0)?;
         }
         Ok(())

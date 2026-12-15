@@ -59,7 +59,7 @@ pub(crate) fn expert_scales_finite(offset: u64, chunk: &[u8], blob: u64) -> bool
         let stop = (at - within + blob).min(end);
         let from = (at - offset) as usize;
         let to = (stop - offset) as usize;
-        if chunk[from..to].chunks_exact(2).any(|h| u16::from_le_bytes([h[0], h[1]]) & 0x7c00 == 0x7c00) {
+        if chunk[from..to].as_chunks::<2>().0.iter().any(|h| u16::from_le_bytes([h[0], h[1]]) & 0x7c00 == 0x7c00) {
             return false;
         }
         at = stop;

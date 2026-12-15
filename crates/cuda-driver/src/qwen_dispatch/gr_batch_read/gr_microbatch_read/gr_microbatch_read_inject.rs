@@ -178,7 +178,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
     }
 
     fn inject_check_flags(&mut self, readback: &[u8], completed_scans: usize) -> Result<()> {
-        for row in readback.chunks_exact(32).take(completed_scans) {
+        for row in readback.as_chunks::<32>().0.iter().take(completed_scans) {
             let flag = u32::from_le_bytes(row[28..32].try_into().map_err(|_| Error::InvalidQwenShape)?);
             if flag & !1 != 0 {
                 self.failed = true;

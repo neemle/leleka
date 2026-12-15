@@ -103,7 +103,13 @@ impl<'c> Stage<'c> {
         }
         let injected: Vec<u8> =
             actual.inject.ok_or(Error::InvalidDimension)?.into_iter().flat_map(f32::to_le_bytes).collect();
-        tally.differences += injected.chunks_exact(4).zip(expected[6].chunks_exact(4)).filter(|(a, b)| a != b).count();
+        tally.differences += injected
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected[6].as_chunks::<4>().0.iter())
+            .filter(|(a, b)| a != b)
+            .count();
         tally.words += 4;
         let injected = inject_cached_cuda(self.context, lease, block, &actual.inject.ok_or(Error::InvalidDimension)?)?;
         tally.differences +=
@@ -184,7 +190,13 @@ impl<'c> Stage<'c> {
         compare_outputs(&outputs, expected, tally)?;
         let injection: Vec<u8> =
             recovered.inject.ok_or(Error::InvalidDimension)?.into_iter().flat_map(f32::to_le_bytes).collect();
-        tally.differences += injection.chunks_exact(4).zip(expected[6].chunks_exact(4)).filter(|(a, b)| a != b).count();
+        tally.differences += injection
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected[6].as_chunks::<4>().0.iter())
+            .filter(|(a, b)| a != b)
+            .count();
         tally.words += 4;
         drop(outputs);
         let actual_injected =

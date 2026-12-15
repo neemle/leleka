@@ -48,7 +48,7 @@ pub(super) fn download(b: &DeviceBuffer<'_>, len: usize) -> Vec<u8> {
     all
 }
 pub(super) fn f32s(bytes: &[u8]) -> Vec<f32> {
-    bytes.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
+    bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect()
 }
 pub(super) fn open<'c>(ctx: &'c Context<'c>, program: Program) -> ClosedKernels<'c> {
     ClosedKernels::open(ctx, program)

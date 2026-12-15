@@ -172,9 +172,9 @@ pub(crate) mod fixtures {
             }
             // Keep every scale/exponent field finite: clear the top byte bits.
             match *kind {
-                "f32" => blob[at..].chunks_exact_mut(4).for_each(|w| w[3] = 0x3f),
-                "bf16" => blob[at..].chunks_exact_mut(2).for_each(|w| w[1] = 0x3f),
-                _ => blob[at..].chunks_exact_mut(34).for_each(|w| w[1] = 0x3c),
+                "f32" => blob[at..].as_chunks_mut::<4>().0.iter_mut().for_each(|w| w[3] = 0x3f),
+                "bf16" => blob[at..].as_chunks_mut::<2>().0.iter_mut().for_each(|w| w[1] = 0x3f),
+                _ => blob[at..].as_chunks_mut::<34>().0.iter_mut().for_each(|w| w[1] = 0x3c),
             }
         }
         (text, blob)
@@ -185,7 +185,7 @@ pub(crate) mod fixtures {
         let mut bytes = vec![0x11u8; experts * blob];
         for e in 0..experts {
             let scales = &mut bytes[e * blob + EXPERT_SCALE_OFFSET as usize..(e + 1) * blob];
-            scales.chunks_exact_mut(2).for_each(|h| {
+            scales.as_chunks_mut::<2>().0.iter_mut().for_each(|h| {
                 h[0] = 0x00;
                 h[1] = 0x3c;
             });

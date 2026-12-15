@@ -9,7 +9,7 @@ use super::{
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     /// Maps the finite/Q8 witness words of every group to the first refusal.
     pub(super) fn check_ring_statuses(flags: &[u8]) -> Result<()> {
-        for group in flags.chunks_exact(16) {
+        for group in flags.as_chunks::<16>().0.iter() {
             let words = group.as_chunks::<4>().0;
             Self::check_group_status([0, 1, 2, 3].map(|i| u32::from_le_bytes(words[i])))?;
         }

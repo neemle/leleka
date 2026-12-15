@@ -56,8 +56,8 @@ fn dump_decoded_rows_for_original_comparison() {
     let mut cache = KarPleCache::new(&context, &binding).expect("cache");
     let mut dump = std::env::var("LELEKA_PLE_PROBE_DUMP").ok().map(|p| std::fs::File::create(p).expect("dump file"));
     let mut done = 0;
-    for chunk in rows.chunks_exact(16) {
-        let batch: [u64; 16] = chunk.try_into().unwrap();
+    for chunk in rows.as_chunks::<16>().0.iter() {
+        let batch: [u64; 16] = *chunk;
         let values = cache.gather(&binding, &batch).expect("gather");
         for (i, row) in batch.iter().enumerate() {
             if done + i < wanted {
@@ -100,7 +100,7 @@ fn batch_read_equals_the_sixteen_row_reads() {
     let rows = spread_rows();
     let batch = binding.read_rows_batch(&rows).expect("batch read");
     assert_eq!(batch.len(), rows.len());
-    for (i, chunk) in rows.chunks_exact(16).enumerate() {
+    for (i, chunk) in rows.as_chunks::<16>().0.iter().enumerate() {
         let sixteen = binding.read_rows(chunk.try_into().unwrap()).expect("16-row read");
         for (j, packet) in sixteen.iter().enumerate() {
             assert_eq!(packet.payload(), batch[i * 16 + j].payload(), "row {}", chunk[j]);

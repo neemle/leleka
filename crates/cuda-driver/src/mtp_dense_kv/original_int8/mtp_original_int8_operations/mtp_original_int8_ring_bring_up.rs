@@ -126,7 +126,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             self.copy_from_physical(i, &zero_bytes(self.sizes[i])?)?;
         }
         let mut table = zero_bytes(65536 * 4)?;
-        for (p, b) in table.chunks_exact_mut(4).enumerate() {
+        for (p, b) in table.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             b.copy_from_slice(&((p % self.slots) as i32).to_le_bytes());
         }
         self.copy_from_physical(4, &table)

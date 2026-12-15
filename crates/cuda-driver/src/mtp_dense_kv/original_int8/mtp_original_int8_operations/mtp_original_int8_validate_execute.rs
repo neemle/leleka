@@ -219,8 +219,8 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
     pub(in super::super) fn flags(&mut self) -> Result<[u32; STATUS_WORDS]> {
         let b = self.buffer(10)?.copy_to_owned(STATUS_WORDS * 4)?;
         let mut s = [0; STATUS_WORDS];
-        for (i, v) in b.chunks_exact(4).enumerate() {
-            s[i] = u32::from_le_bytes(v.try_into().map_err(|_| Error::InvalidSize)?);
+        for (i, v) in b.as_chunks::<4>().0.iter().enumerate() {
+            s[i] = u32::from_le_bytes(*v);
             if s[i] > 1 {
                 self.poison();
                 return Err(Error::InvalidDriverValue("MTP finite flags"));
