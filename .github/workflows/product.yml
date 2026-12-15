@@ -11,7 +11,7 @@ name: Product
 #     leleka-cli, leleka-seal-exec
 #   - cargo check of the CUDA-feature crates (leleka-cuda-driver --features cuda-driver, leleka-runtime)
 #   - cargo test of the product crates; the deploy end-to-end tests run against scripts/ci/nvidia-smi, a hermetic stand-in
-#   - rustfmt and Clippy -D warnings on the shipped crates; the known debt is reported (STRICT_DEBT=1 makes it fatal)
+#   - rustfmt and Clippy -D warnings on the shipped crates and the CUDA crates; every one of these steps blocks
 # No GPU, model weights or token is used. A green run proves the product compiles, links and passes its CPU-side tests; it does not
 # prove any GPU kernel, model quality or speed.
 
@@ -41,7 +41,6 @@ jobs:
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Build, test and lint the shipped product
-        # STRICT_DEBT=1 would turn the reported rustfmt/Clippy debt (leleka-cuda-driver, leleka-runtime, ...) into failures.
         # The CPU expert pool refuses a soft stack limit above 8 MiB; the hosted runner starts with a larger one.
         run: |
           ulimit -s 8192
