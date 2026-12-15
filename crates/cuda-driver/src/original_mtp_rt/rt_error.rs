@@ -94,7 +94,7 @@ impl OriginalMtpTensorKind {
         match self {
             Self::F32 => columns.checked_mul(4),
             Self::Bf16 => columns.checked_mul(2),
-            Self::Q8_0 if columns % 32 == 0 => (columns / 32).checked_mul(34),
+            Self::Q8_0 if columns.is_multiple_of(32) => (columns / 32).checked_mul(34),
             Self::Q8_0 => None,
         }
     }

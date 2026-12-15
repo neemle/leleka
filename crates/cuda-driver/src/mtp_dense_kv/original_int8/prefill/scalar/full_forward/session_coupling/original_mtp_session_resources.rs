@@ -213,7 +213,10 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         Ok((dh, ph))
     }
     fn reject_rope_alias(&self, dh: BufferHandle, ph: BufferHandle, heads: usize) -> Result<()> {
-        if dh.qwen_address() % 16 != 0 || ph.qwen_address() % 4 != 0 || dh.overlaps(heads * 256 * 4, ph, heads * 4) {
+        if !dh.qwen_address().is_multiple_of(16)
+            || !ph.qwen_address().is_multiple_of(4)
+            || dh.overlaps(heads * 256 * 4, ph, heads * 4)
+        {
             return Err(Error::OutputAliasesInput);
         }
         for source in std::iter::once(&self.inner.tables).chain(self.inner.mrope.iter()) {

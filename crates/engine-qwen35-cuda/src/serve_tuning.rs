@@ -224,7 +224,7 @@ fn prefix_tail(tail: &str) -> Result<PrefixTail, String> {
 
 /// The prefix block size named by the document: a multiple of 256, at most 8192.
 fn prefix_block(block: usize) -> Result<usize, String> {
-    if block % 256 != 0 || block > 8192 {
+    if !block.is_multiple_of(256) || block > 8192 {
         return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
     }
     Ok(block)

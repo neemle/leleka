@@ -31,7 +31,7 @@ impl PrefixConfig {
     }
     pub(crate) fn validate(&self, capacity: usize) -> Result<(), Error> {
         let block = self.resolved_block(capacity);
-        if block % 256 != 0 || block == 0 || block > capacity || self.max_nodes == 0 {
+        if !block.is_multiple_of(256) || block == 0 || block > capacity || self.max_nodes == 0 {
             return Err(Error::InvalidDimension);
         }
         Ok(())

@@ -81,7 +81,7 @@ mod enabled {
                 let _ = owner.close();
                 return Err(primary);
             }
-            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0) {
+            if owner.alias == 0 || !owner.alias.is_multiple_of(256) || owner.host.is_none_or(|p| p % 256 != 0) {
                 let _ = owner.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }

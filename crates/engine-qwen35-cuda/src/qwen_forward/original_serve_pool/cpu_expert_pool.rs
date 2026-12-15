@@ -60,7 +60,7 @@ impl CpuExpertPool<'_> {
         let shape = self.shape;
         let entries = rows.ids.len();
         if entries == 0
-            || entries % shape.selected != 0
+            || entries.rem_euclid(shape.selected) != 0
             || rows.layer >= shape.layers
             || rows.activation.len() != entries / shape.selected * shape.n
             || rows.route_weights.len() != entries
@@ -209,7 +209,7 @@ impl CpuExpertPool<'_> {
             eprintln!("CROSSCHECK cpu pool: {differing} floats differ in a group of {} experts", plan.len());
             return Err(Error::IdentityMismatch);
         }
-        if self.crosscheck.groups % 48 == 0 {
+        if self.crosscheck.groups.is_multiple_of(48) {
             eprintln!(
                 "CROSSCHECK cpu pool: {} groups, {} expert rows bit-identical (direct vs legacy)",
                 self.crosscheck.groups, self.crosscheck.rows

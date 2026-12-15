@@ -198,7 +198,7 @@ impl Module {
     }
     fn launch_cluster(&self, f: usize, stream: usize, c: &mut Command) -> Result<()> {
         let launch_ex = self.launch_ex.ok_or(Error::MissingSymbol("cuLaunchKernelEx"))?;
-        if c.grid[0] % c.cluster != 0 {
+        if !c.grid[0].is_multiple_of(c.cluster) {
             return Err(Error::InvalidQwenShape);
         }
         let mut attribute = crate::launch_ex::LaunchAttribute::cluster_x(c.cluster);

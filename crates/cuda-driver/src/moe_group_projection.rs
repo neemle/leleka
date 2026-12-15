@@ -247,7 +247,7 @@ mod installed_tests {
     fn input_bytes(column: usize) -> Vec<u8> {
         (0..2560)
             .flat_map(|i| {
-                let value = if column % 11 == 0 {
+                let value = if column.is_multiple_of(11) {
                     if i % 2 == 0 { -0.0f32 } else { 0.0 }
                 } else {
                     ((i % 31) as f32 - 15.0) / 8.0 + (column as f32) / 64.0

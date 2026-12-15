@@ -93,7 +93,7 @@ pub(crate) fn plan_combine_vec4(
 ) -> Result<Option<Vec<Launch>>> {
     let rows = site.rows;
     check_rows(g, site)?;
-    if !site.native_combine || g.k != routed_experts() || g.n % 4 != 0 {
+    if !site.native_combine || g.k != routed_experts() || !g.n.is_multiple_of(4) {
         return Ok(None);
     }
     let groups: Vec<(usize, usize)> =

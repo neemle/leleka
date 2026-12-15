@@ -46,7 +46,7 @@ impl QsaPending {
     }
     /// The KV page the step writes: a fresh one at a page boundary, else a copy of the last with the step's cell set.
     fn next_page(prior: &QsaPrior, pos: usize, k: &[u8], v: &[u8]) -> Result<KvPage> {
-        let mut page = if pos % 4 == 0 {
+        let mut page = if pos.is_multiple_of(4) {
             KvPage { k: Box::new([0; PAGE]), v: Box::new([0; PAGE]) }
         } else {
             let old = prior

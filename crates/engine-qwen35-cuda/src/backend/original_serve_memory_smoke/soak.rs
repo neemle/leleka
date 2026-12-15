@@ -21,7 +21,7 @@ impl Soak {
         }
     }
     fn kind(&self, i: usize) -> &'static str {
-        if i > 0 && i % self.big_every == 0 {
+        if i > 0 && i.rem_euclid(self.big_every) == 0 {
             "big"
         } else if i % 11 == 7 {
             "overlong"

@@ -44,7 +44,7 @@ impl<'a> QsaWindow<'a> {
     }
     pub(in super::super) fn rope_with(&self, abi: RopeAbi, target: RopeRows, positions: u64) -> Result<Launch> {
         let RopeRows { data, rows, width } = target;
-        if positions % 4 != 0 || rows == 0 || rows > 65535 || (width != 128 && width != 256) {
+        if !positions.is_multiple_of(4) || rows == 0 || rows > 65535 || (width != 128 && width != 256) {
             return Err(Error::InvalidQwenShape);
         }
         let args = self.rope_args(abi, target, positions)?;

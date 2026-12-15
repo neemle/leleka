@@ -70,9 +70,11 @@ impl Api {
     /// refusal) the host callback raising the mapped host word.
     pub(crate) fn raise_flag_after(&self, s: usize, host_word: usize, device_address: u64, value: u32) -> Result<()> {
         use std::sync::atomic::Ordering::Relaxed;
-        if let (Some(f), false, true) =
-            (self.write_value, self.write_refused.load(Relaxed), device_address != 0 && device_address % 4 == 0)
-        {
+        if let (Some(f), false, true) = (
+            self.write_value,
+            self.write_refused.load(Relaxed),
+            device_address != 0 && device_address.is_multiple_of(4),
+        ) {
             // SAFETY: as `write_u32_after`; the alias is non-null and 4-byte aligned (checked in the condition).
             if unsafe { f(s as Handle, device_address, value, 0) } == 0 {
                 return Ok(());
@@ -84,7 +86,7 @@ impl Api {
     /// `cudaLaunchHostFunc(raise_flag)` of `fetch_dma`: `word` rises to at least `value` once every earlier
     /// operation of the stream completed. `word` must be a live 4-byte-aligned mapped host word.
     pub(crate) fn raise_u32_after(&self, s: usize, word: usize, value: u32) -> Result<()> {
-        if word == 0 || word % 4 != 0 {
+        if word == 0 || !word.is_multiple_of(4) {
             return Err(Error::InvalidSize);
         }
         let data = Box::into_raw(Box::new(Raise { word, value }));

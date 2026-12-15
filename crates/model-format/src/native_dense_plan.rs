@@ -356,7 +356,8 @@ fn check_payload_spans(shard: &ShardInfo) -> Result<(), String> {
 /// The bytes of a directory tensor by its block geometry, refusing a bad geometry, extent or byte count.
 fn tensor_payload_bytes(tensor: &TensorRow) -> Result<u64, String> {
     let geometry = block_geometry(tensor.kind);
-    let ok_geometry = geometry.is_some_and(|(elems, _)| !tensor.shape.is_empty() && tensor.shape[0] % elems == 0);
+    let ok_geometry =
+        geometry.is_some_and(|(elems, _)| !tensor.shape.is_empty() && tensor.shape[0].is_multiple_of(elems));
     let (block_elements, block_bytes) = match geometry {
         Some(g) if ok_geometry => g,
         _ => return fail(format!("native dense: invalid block geometry {}", tensor.name)),

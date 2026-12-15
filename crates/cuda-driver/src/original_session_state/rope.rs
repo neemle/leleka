@@ -171,7 +171,7 @@ pub(crate) struct OriginalRopeTable {
 
 impl OriginalRopeTable {
     pub(crate) fn build(n_rot: usize, max_positions: usize, scaling: OriginalRopeScaling) -> Result<Self> {
-        if n_rot == 0 || n_rot % 2 != 0 || max_positions == 0 {
+        if n_rot == 0 || !n_rot.is_multiple_of(2) || max_positions == 0 {
             return Err(Error::InvalidQwenShape);
         }
         scaling.validate()?;

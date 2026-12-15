@@ -66,7 +66,7 @@ impl OriginalMtpLoadPlan {
         // trained cells (a smaller launch context shrinks it). A session inside the window keeps its K/V resident and
         // one past the trained cells is scaled; neither has a retained owner.
         let window = CLOSED_WINDOW as u64;
-        if capture.max_cells <= window || capture.max_cells > CLOSED_MAX_CELLS || capture.max_cells % 4 != 0 {
+        if capture.max_cells <= window || capture.max_cells > CLOSED_MAX_CELLS || !capture.max_cells.is_multiple_of(4) {
             return Err(LoaderError::ClosedProfile("session cell capacity"));
         }
         if capture.window != CLOSED_WINDOW {

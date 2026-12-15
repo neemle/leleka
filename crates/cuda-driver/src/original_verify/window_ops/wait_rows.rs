@@ -61,7 +61,7 @@ pub(super) struct WaitCopySite {
 
 /// The ONE launch that replaces `verify_wait_flag_ge_kernel` + `chain_copy_rows_from_mapped_kernel`.
 pub(super) fn wait_copy_rows_launch(site: WaitCopySite) -> Result<Launch> {
-    if site.row_quads == 0 || site.parts % ROW_ALIGN != 0 || site.mapped % ROW_ALIGN != 0 {
+    if site.row_quads == 0 || !site.parts.is_multiple_of(ROW_ALIGN) || !site.mapped.is_multiple_of(ROW_ALIGN) {
         return Err(Error::InvalidQwenShape);
     }
     let args = vec![

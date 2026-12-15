@@ -152,12 +152,12 @@ impl OriginalVerifyGeometry {
     fn bad_cells(&self) -> bool {
         self.max_cells < self.max_t
             || self.max_cells > crate::MAX_CONTEXT_CELLS
-            || self.max_cells % 4 != 0
+            || !self.max_cells.is_multiple_of(4)
             || self.vocabulary == 0
             || self.vocabulary > i32::MAX as usize
     }
     fn bad_expert_blob(&self) -> bool {
-        self.max_expert_blob == 0 || self.max_expert_blob > 8 * 1024 * 1024 || self.max_expert_blob % 16 != 0
+        self.max_expert_blob == 0 || self.max_expert_blob > 8 * 1024 * 1024 || !self.max_expert_blob.is_multiple_of(16)
     }
 }
 impl OriginalVerifyLayout {

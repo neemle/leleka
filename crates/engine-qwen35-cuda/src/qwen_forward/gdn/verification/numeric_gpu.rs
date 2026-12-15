@@ -171,7 +171,7 @@ fn exact(actual: &[f32], expected: &[f32], words: &mut usize) -> Result<()> {
 }
 fn row_value(signed_zero: bool, row: usize, role: usize, index: usize) -> f32 {
     if signed_zero && role < 2 {
-        if (index + row) % 2 == 0 { -0.0 } else { 0.0 }
+        if (index + row).is_multiple_of(2) { -0.0 } else { 0.0 }
     } else {
         match role {
             0 => ((index % 17) as f32 - 8.0) / 128.0 + (row as f32) / 256.0,

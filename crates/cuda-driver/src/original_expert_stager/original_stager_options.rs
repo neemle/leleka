@@ -174,7 +174,7 @@ impl Source {
             || m.bytes().is_empty()
             || m.experts() == 0
             || m.experts() > MAX_EXPERTS as usize
-            || m.bytes().len() % m.experts() != 0
+            || !m.bytes().len().is_multiple_of(m.experts())
         {
             return Err(Error::InvalidQwenShape);
         }

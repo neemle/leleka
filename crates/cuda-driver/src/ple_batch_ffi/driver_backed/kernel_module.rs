@@ -197,7 +197,7 @@ fn cluster_launch_admitted(grid: [u32; 2], block: u32, cluster_x: u32, stream: u
         || block == 0
         || block > 1024
         || cluster_x == 0
-        || grid[0] % cluster_x != 0
+        || !grid[0].is_multiple_of(cluster_x)
         || stream == 0)
 }
 

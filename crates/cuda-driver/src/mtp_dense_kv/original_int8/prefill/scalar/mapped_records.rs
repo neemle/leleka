@@ -94,7 +94,7 @@ mod mapped_enabled {
                 let _ = self.close();
                 return Err(primary);
             }
-            if self.alias == 0 || self.alias % 256 != 0 || self.host.is_none_or(|p| p % 256 != 0) {
+            if self.alias == 0 || !self.alias.is_multiple_of(256) || self.host.is_none_or(|p| p % 256 != 0) {
                 let _ = self.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }

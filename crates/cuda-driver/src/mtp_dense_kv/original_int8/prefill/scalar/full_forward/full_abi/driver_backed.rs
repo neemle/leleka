@@ -88,7 +88,7 @@ fn device_attribute(attr: Attr, device: i32, key: i32, name: &'static str) -> Re
 fn check_launch_geometry(grid: [u32; 3], block: [u32; 3], shared: u32, stream: usize) -> Result<()> {
     if grid.contains(&0)
         || !(matches!(block, [32, 4, 1] | [32, 8, 1])
-            || block[1..] == [1, 1] && (block[0] == 1 || block[0] <= 1024 && block[0] % 32 == 0))
+            || block[1..] == [1, 1] && (block[0] == 1 || block[0] <= 1024 && block[0].is_multiple_of(32)))
         || shared > 131072
         || stream == 0
     {

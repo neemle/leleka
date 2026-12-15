@@ -136,7 +136,12 @@ pub(super) fn expert_blob(gu_type: u32, d_type: u32, n_embd: usize, n_ff: usize)
     Ok(ExpertBlob { gu_type, d_type, n_embd, n_ff, gu_row, d_row, up_off, down_off, bytes })
 }
 fn expert_dims_supported((qg, qd): (usize, usize), n_embd: usize, n_ff: usize) -> bool {
-    qg != 0 && qd != 0 && n_embd % qg == 0 && n_ff % qd == 0 && n_embd % 256 == 0 && (n_ff * n_embd) % 256 == 0
+    qg != 0
+        && qd != 0
+        && n_embd.is_multiple_of(qg)
+        && n_ff.is_multiple_of(qd)
+        && n_embd.is_multiple_of(256)
+        && (n_ff * n_embd).is_multiple_of(256)
 }
 impl OriginalVerifyExpertFormats {
     /// Every pair must be one `native_expert_grouped` has kernels for at these dimensions; anything else

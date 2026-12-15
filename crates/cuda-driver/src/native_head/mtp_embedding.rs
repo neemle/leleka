@@ -48,7 +48,8 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
         output: crate::ffi::BufferHandle,
         t: usize,
     ) -> Result<()> {
-        if !(1..=8).contains(&t) || tokens.qwen_address() % 4 != 0 || output.qwen_address() % 4 != 0 {
+        if !(1..=8).contains(&t) || !tokens.qwen_address().is_multiple_of(4) || !output.qwen_address().is_multiple_of(4)
+        {
             return Err(Error::InvalidProjectionShape);
         }
         let row_bytes = self.owner.n * 4;

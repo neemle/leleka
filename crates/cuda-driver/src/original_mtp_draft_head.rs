@@ -215,9 +215,9 @@ impl<'ctx> Context<'ctx> {
 
 /// Kernel element width follows verify_kernels.cu: 16 / 4 / 1 byte copies.
 fn gather_kernel(row_bytes: usize) -> (&'static str, usize) {
-    if row_bytes % 16 == 0 {
+    if row_bytes.is_multiple_of(16) {
         ("verify_gather_rows_16", 16)
-    } else if row_bytes % 4 == 0 {
+    } else if row_bytes.is_multiple_of(4) {
         ("verify_gather_rows_4", 4)
     } else {
         ("verify_gather_rows_1", 1)

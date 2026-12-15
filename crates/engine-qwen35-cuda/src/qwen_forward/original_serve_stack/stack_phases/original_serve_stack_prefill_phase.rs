@@ -224,7 +224,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             // tokens (a request that resumes between two grid points, from a request-end checkpoint, reads its suffix
             // in as few chunks as the capacity allows: its states are not grid-canonical anyway)
             (Some(prefix), _) => {
-                let grid = if resume % prefix.block_tokens() == 0 { prefix.block_tokens() } else { 0 };
+                let grid = if resume.rem_euclid(prefix.block_tokens()) == 0 { prefix.block_tokens() } else { 0 };
                 (PromptOptions { grid, ..options }, None)
             }
             (None, Some(conversation)) => (conversation.config().plan_options(options), conversation.reread_to()),

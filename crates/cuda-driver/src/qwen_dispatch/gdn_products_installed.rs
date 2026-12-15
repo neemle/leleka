@@ -29,7 +29,7 @@ fn allocate_all<'a, const N: usize>(context: &'a Context<'_>, sizes: [usize; N])
     buffers.try_into().map_err(|_| Error::InvalidQwenShape)
 }
 fn signed_zero(i: usize) -> f32 {
-    if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
+    if i.is_multiple_of(2) { 0.0f32 } else { -0.0f32 }
 }
 /// The host inputs of one pattern: the state, the Q/K and H products, the gate and beta.
 struct Host {

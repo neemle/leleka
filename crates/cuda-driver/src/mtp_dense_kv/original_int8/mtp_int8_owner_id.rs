@@ -34,7 +34,7 @@ impl Pages {
         let mut chunks: Vec<Rc<Vec<Rc<Page>>>> = Vec::with_capacity(whole + 1 + tail.len() / PAGES_PER_CHUNK);
         chunks.extend(self.chunks[..whole].iter().cloned());
         let mut open: Vec<Rc<Page>> = Vec::with_capacity(PAGES_PER_CHUNK);
-        if keep % PAGES_PER_CHUNK != 0 {
+        if !keep.is_multiple_of(PAGES_PER_CHUNK) {
             open.extend(self.chunks[whole][..keep % PAGES_PER_CHUNK].iter().cloned());
         }
         let len = keep + tail.len();

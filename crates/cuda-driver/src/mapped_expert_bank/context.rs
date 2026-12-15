@@ -37,7 +37,7 @@ impl Context<'_> {
         members: &[ResidentExpertBankMember],
     ) -> Result<(usize, bool)> {
         if lease.bank_count() == 0
-            || lease.bank_count() % 3 != 0
+            || !lease.bank_count().is_multiple_of(3)
             || lease.bank_count() > BANKS
             || members.len() != lease.bank_count()
         {

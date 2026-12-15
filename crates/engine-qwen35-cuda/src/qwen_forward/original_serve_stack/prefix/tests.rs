@@ -149,7 +149,7 @@ fn begin_request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32]
 
 fn grid_options(s: &PrefixServe<State, Block>, resume: usize) -> PromptOptions {
     // like the stack: a request that resumed between two grid points reads the way a full read of its own would
-    let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
+    let grid = if resume.rem_euclid(s.block_tokens()) == 0 { s.block_tokens() } else { 0 };
     PromptOptions {
         grid,
         prompt_cache: false,

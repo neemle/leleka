@@ -105,7 +105,7 @@ fn check_tensor_geometry(
 /// (values per block, bytes per block, bytes of the whole tensor) of a tensor whose first dimension is `dim0`.
 fn geometry_bytes(kind: u32, dimensions: &[u64], dim0: u64) -> Result<(u64, u64, u64), BindingError> {
     let (block_elements, block_bytes) = gguf::block_geometry(kind).ok_or(BindingError::Geometry("kind"))?;
-    if dim0 == 0 || dim0 % block_elements != 0 {
+    if dim0 == 0 || !dim0.is_multiple_of(block_elements) {
         return Err(BindingError::Geometry("block_alignment"));
     }
     let elements = dimensions

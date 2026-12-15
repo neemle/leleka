@@ -52,7 +52,7 @@ pub struct GatherAddrs {
 /// 16-aligned selects the `uint4` copy, otherwise the byte copy; grid `blocks(2 * na + nc)`.
 pub fn gather_native_plan(addrs: GatherAddrs, gu_half_bytes: u64, d_bytes: u64) -> GatherNative {
     let GatherAddrs { gate, up, down, gu_dst, d_dst } = addrs;
-    let a16 = (gate | up | down | gu_dst | d_dst | gu_half_bytes | d_bytes) % 16 == 0;
+    let a16 = (gate | up | down | gu_dst | d_dst | gu_half_bytes | d_bytes).is_multiple_of(16);
     if a16 {
         let (na, nc) = ((gu_half_bytes / 16) as i64, (d_bytes / 16) as i64);
         GatherNative::Copy16 { na, nc, blocks: blocks(2 * na + nc) }

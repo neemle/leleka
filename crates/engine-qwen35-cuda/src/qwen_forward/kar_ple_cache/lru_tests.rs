@@ -15,7 +15,7 @@ impl Rng {
     }
     /// Half the draws from a hot set, the rest from the whole universe.
     fn row(&mut self, hot: u64, universe: u64) -> u64 {
-        if self.next() % 2 == 0 { self.next() % hot } else { self.next() % universe }
+        if self.next().is_multiple_of(2) { self.next() % hot } else { self.next() % universe }
     }
 }
 

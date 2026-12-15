@@ -37,7 +37,7 @@ fn probe_rows(rows_path: String) -> (Vec<u64>, usize) {
         .map(|t| t.parse().expect("row number"))
         .collect();
     let wanted = rows.len();
-    while rows.len() % 16 != 0 {
+    while !rows.len().is_multiple_of(16) {
         rows.push(*rows.last().unwrap());
     }
     (rows, wanted)
@@ -86,7 +86,7 @@ fn spread_rows() -> Vec<u64> {
         .collect();
     rows[0] = 0;
     rows[1] = PLE_ROWS - 1;
-    while rows.len() % 16 != 0 {
+    while !rows.len().is_multiple_of(16) {
         rows.push(7);
     }
     rows
