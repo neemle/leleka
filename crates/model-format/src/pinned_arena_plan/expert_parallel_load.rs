@@ -7,7 +7,7 @@ use super::{ExpertLayout, FNV_SEED, LoadStats, ReadPlan, fnv1a64};
 #[cfg(unix)]
 pub fn load_experts(path: &std::path::Path, dst: &mut [u8], layout: ExpertLayout, plan: ReadPlan) -> LoadStats {
     let ExpertLayout { blob_bytes, blobs_per_layer, layers } = layout;
-    let n = (blobs_per_layer * blob_bytes);
+    let n = blobs_per_layer * blob_bytes;
     let off: Vec<u64> = (0..layers).map(|l| l * blobs_per_layer * blob_bytes).collect();
     load_experts_ranges(path, dst, &off, &vec![n; layers as usize], plan)
 }
