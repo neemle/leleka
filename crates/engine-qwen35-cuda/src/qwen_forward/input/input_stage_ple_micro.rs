@@ -205,7 +205,7 @@ fn resolve_ple_weights<'c>(
     }
     Ok((resident, weights))
 }
-pub(super) fn ple_cuda_cached(
+fn ple_cuda_cached(
     context: &Context<'_>,
     bound: BoundPleWeights<'_>,
     resident: ResidentPle<'_, '_>,

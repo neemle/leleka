@@ -137,7 +137,7 @@ impl MtpInput {
         Ok(Self { frame, streams: result })
     } // Each role is acquired at the original stage. Scratch is exclusively
     // borrowed from a separate owner while actual dense weights stay immutable.
-    pub(super) fn compute_queued(
+    fn compute_queued(
         binding: &ModelBinding,
         session: &QwenSession<'_>,
         frame: MtpFrame,

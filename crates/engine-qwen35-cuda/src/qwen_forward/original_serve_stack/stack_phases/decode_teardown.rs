@@ -61,7 +61,7 @@ enum Kept<'ctx> {
     /// Parked, its owners lent home to the executor, held for the next request.
     Done,
     /// Not kept. `owners_home`: the owners were already handed back.
-    Retire { resources: DecodeResources<'ctx>, owners_home: bool },
+    Retire { resources: Box<DecodeResources<'ctx>>, owners_home: bool },
 }
 
 /// The owners go home to the executor; a failure marks the stack broken.
@@ -86,7 +86,7 @@ fn keep_assembly<'ctx>(
     broken: &mut Option<Error>,
 ) -> Kept<'ctx> {
     let Keep { reuse, key, moe, shared } = keep;
-    let not_kept = |resources| Kept::Retire { resources, owners_home: false };
+    let not_kept = |resources| Kept::Retire { resources: Box::new(resources), owners_home: false };
     if let Err(error) = home.executor.mtp_end_request_keep_bank(home.binding) {
         operator_line("end the MTP request", &failure(error));
         broken.get_or_insert(error);
@@ -99,7 +99,7 @@ fn keep_assembly<'ctx>(
         Ended::Kept => Kept::Done,
         Ended::Retire { assembly, owners_home } => {
             moe.unpin_window();
-            Kept::Retire { resources: assembly, owners_home }
+            Kept::Retire { resources: Box::new(assembly), owners_home }
         }
     }
 }
@@ -123,7 +123,7 @@ pub(super) fn teardown_decode<'ctx>(
             drop(p);
             match kept {
                 Kept::Done => return,
-                Kept::Retire { resources, owners_home } => (resources, owners_home),
+                Kept::Retire { resources, owners_home } => (*resources, owners_home),
             }
         }
         None => (resources, false),
@@ -142,7 +142,6 @@ fn close_assembly<'ctx>(
     context: &'ctx Context<'ctx>,
     broken: &mut Option<Error>,
 ) {
-    let home = home;
     release_mtp(&mut *home.executor, home.binding, broken);
     // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a
     // request

@@ -80,8 +80,8 @@ fn refill_owners<'r, 'ctx>(refill: &'r mut Refill<'_>, tier: &'r mut Tier<'_, '_
 /// How a request starts its decode: with the kept assembly (or the failure of re-arming it), or with the QSA owners to
 /// assemble a new one over.
 pub(super) enum Start<'ctx> {
-    Assembled(std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>),
-    Record(QsaOwners<'ctx>),
+    Assembled(Box<std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>>),
+    Record(Box<QsaOwners<'ctx>>),
 }
 
 impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
@@ -109,7 +109,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         owners: QsaOwners<'ctx>,
     ) -> std::result::Result<Start<'ctx>, SpecError> {
         if !self.held.enabled() {
-            return Ok(Start::Record(owners));
+            return Ok(Start::Record(Box::new(owners)));
         }
         let p = profile::span("decode.reuse");
         let key = self.graph_key()?;
@@ -124,7 +124,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
                 if !matches!(why, Why::NothingHeld) {
                     operator_text(&format!("decode graphs recorded again: {why:?}"));
                 }
-                Ok(Start::Record(owners))
+                Ok(Start::Record(Box::new(owners)))
             }
             Began::Lost => {
                 self.book.broken.get_or_insert(Error::IdentityMismatch);
@@ -139,12 +139,13 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         crate::bringup_trace!("DBG[{:.0}s] decode: graphs reused", dbg_el());
         let mut refill = refill_owners(&mut self.refill, &mut self.tier);
         let Err(error) = refill.queue(self.ids.binding, self.reads.moe) else {
-            return Start::Assembled(Ok(resources));
+            return Start::Assembled(Box::new(Ok(resources)));
         };
         let owners = resources.lend_owners();
         retire_kept(&mut *self.owners.executor, self.ids.binding, self.reads.moe, &mut *self.book.broken);
         drop(resources);
-        Start::Assembled(Err(AssembleFailure { failure: error.into(), owners, window_cap: None }))
+        let failure = AssembleFailure { failure: error.into(), owners: owners.map(Box::new), window_cap: None };
+        Start::Assembled(Box::new(Err(failure)))
     }
 
     /// Hand the twelve QSA owners to a fresh verifier (windows repeated narrower when a graph does not fit), or take
@@ -152,8 +153,8 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
     pub(super) fn assemble(&mut self, staged: &Staged<'ctx>) -> std::result::Result<Assembled<'ctx>, SpecError> {
         let owners = self.owners.executor.take_qsa_owners()?;
         let owners = match self.begin_kept(staged, owners)? {
-            Start::Assembled(assembled) => return Ok((*self.arms.verifier_max_t, assembled)),
-            Start::Record(owners) => owners,
+            Start::Assembled(assembled) => return Ok((*self.arms.verifier_max_t, *assembled)),
+            Start::Record(owners) => *owners,
         };
         self.assemble_over(staged, owners)
     }

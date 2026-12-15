@@ -129,7 +129,7 @@ impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     }
     /// ONE actual completed T3 transaction. Cancellation is at the private
     /// draft stage boundary after one real causal warm, before joint publish.
-    pub(super) fn cancelled_publish(
+    fn cancelled_publish(
         &mut self,
         source: &TargetStepProduct,
         window: CancelledWindow<'_>,

@@ -129,7 +129,7 @@ fn assemble_attempt<'a, 'ctx>(
     inputs.assemble(owners, max_t, queue_refill).map_err(|mut lost| {
         let cap = lost.window_cap.filter(|&cap| cap < max_t);
         if cap.is_some() {
-            *owners_slot = lost.owners.take();
+            *owners_slot = lost.owners.take().map(|owners| *owners);
         }
         (lost, cap)
     })
@@ -171,7 +171,7 @@ pub(super) fn resolve_assembled<'ctx>(
     };
     operator_line("assemble", &lost.failure);
     if let Some(owners) = lost.owners {
-        if let Err(error) = home.adopt(owners) {
+        if let Err(error) = home.adopt(*owners) {
             broken.get_or_insert(error);
         }
     } else {

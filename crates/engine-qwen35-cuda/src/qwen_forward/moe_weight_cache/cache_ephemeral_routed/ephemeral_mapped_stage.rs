@@ -165,7 +165,7 @@ impl<'ctx> MappedStage<'ctx> {
         source.finish().map_err(binding_error)?;
         let (whole, scratch) = Self::prepare_whole(self.context, &mut self.slots[slot], &keys)?;
         let copy = bank.copy_triplet(spans, whole, scratch).map_err(driver_error)?;
-        self.slots[slot] = MappedSlot::Pending { keys, copy };
+        self.slots[slot] = MappedSlot::Pending { keys, copy: Box::new(copy) };
         Ok(())
     }
     fn admitted_keys(

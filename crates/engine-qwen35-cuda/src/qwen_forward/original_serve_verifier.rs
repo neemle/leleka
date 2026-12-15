@@ -97,7 +97,7 @@ pub(in crate::qwen_forward) struct DecodeResources<'ctx> {
 pub(in crate::qwen_forward) struct AssembleFailure<'ctx> {
     pub(in crate::qwen_forward) failure: ServeFailure,
     /// The owners, when they could be recovered; `None` means the stack must be rebuilt.
-    pub(in crate::qwen_forward) owners: Option<QsaOwners<'ctx>>,
+    pub(in crate::qwen_forward) owners: Option<Box<QsaOwners<'ctx>>>,
     /// Set when a window or commit graph did not fit in device memory (the context is intact): the widest window T
     /// that is still
     /// worth recording (`window_cap_after`), so the assembly can be repeated with `max_t` = this. `None` for every
@@ -246,7 +246,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         max_t: usize,
         after_prepare: &mut impl FnMut() -> std::result::Result<(), Error>,
     ) -> std::result::Result<(Prepared<'ctx>, QsaOwners<'ctx>), AssembleFailure<'ctx>> {
-        let refused = |failure, owners| AssembleFailure { failure, owners: Some(owners), window_cap: None };
+        let refused = |failure, owners| AssembleFailure { failure, owners: Some(Box::new(owners)), window_cap: None };
         // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
         // first append, so a ONE-token prompt on a fresh stack reaches the capture with none: initialise it here
         // (never through `reset`, which would change the epoch and orphan every prefix the session holds).
@@ -295,7 +295,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
                 // every aggregate is gone: the journal can give the owners back; a retry needs them back
                 let owners = recover(qsa, &slots);
                 let window_cap = window_cap.filter(|_| owners.is_some());
-                Err(AssembleFailure { failure, owners, window_cap })
+                Err(AssembleFailure { failure, owners: owners.map(Box::new), window_cap })
             }
         }
     }
