@@ -13,6 +13,8 @@ pollster = "0.4"
 wgpu = "26"
 
 [dev-dependencies]
+# `counters` lets the unit tests read how much buffer memory the device holds.
+wgpu = { version = "26", features = ["counters"] }
 leleka-cpu-kernels = { path = "../cpu-kernels" }
 leleka-gguf = { path = "../gguf" }
 leleka-cpu-sys = { path = "../cpu-sys" }

@@ -1,8 +1,12 @@
 //! The device, its buffers and pipelines, and construction of both.
 
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
+
 use super::{Buf, DeviceExt, GpuError, WeightKind, shaders};
 
-/// A device and queue plus the compiled kernels.
+/// Handles to the process device and queue plus this value's compiled kernels.
 pub struct Gpu {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
@@ -24,6 +28,33 @@ pub struct Gpu {
     pub(super) tile: (u32, u32),
     /// Outputs per thread of the grouped expert products (their own tile: rows per expert are few).
     pub(super) moe_tile: (u32, u32),
+    /// Set when the process device is lost.
+    lost: Arc<AtomicBool>,
+}
+
+/// The process device outlives this value, so what it wrote and never submitted would stay allocated: dropping
+/// it submits that and waits, which frees the staging copies and the buffers already dropped. A lost device is
+/// left alone, and no device failure unwinds out of the drop.
+impl Drop for Gpu {
+    fn drop(&mut self) {
+        release_unless_lost(&self.lost, || {
+            self.queue.submit([]);
+            let _ = self.device.poll(wgpu::PollType::Wait);
+        });
+    }
+}
+
+/// Runs `flush_and_wait` unless the device is marked `lost`, and keeps a panic of it inside.
+pub(super) fn release_unless_lost(lost: &AtomicBool, flush_and_wait: impl FnOnce()) {
+    if !lost.load(Ordering::Acquire) {
+        contain(flush_and_wait);
+    }
+}
+
+/// Runs `call` and keeps a panic inside: wgpu reports a device failure met by `poll` by panicking, and neither
+/// a drop nor an open may pass that on. The panic hook has printed the message by then.
+fn contain(call: impl FnOnce()) {
+    let _ = panic::catch_unwind(AssertUnwindSafe(call));
 }
 
 /// Workgroup counts for `threads` threads in workgroups of `wg`, split over two dimensions when the count
@@ -59,28 +90,60 @@ fn no_bias_buffer(device: &wgpu::Device) -> wgpu::Buffer {
     })
 }
 
+/// Handles to the process device, its queue and adapter, and the mark wgpu sets when the device is lost.
+type Opened = (
+    wgpu::Device,
+    wgpu::Queue,
+    wgpu::AdapterInfo,
+    Arc<AtomicBool>,
+);
+
+/// The one device of the process, opened on first use and never destroyed: the NVIDIA driver crashes or
+/// deadlocks when several threads create and destroy instances or devices. A failed open stays failed, and a
+/// lost device stays lost, for the life of the process.
+static DEVICE: LazyLock<Result<Opened, String>> = LazyLock::new(request_device);
+
 /// The high-performance adapter (never a software one) and a device with its limits.
-fn open_device() -> Result<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo), GpuError> {
+fn request_device() -> Result<Opened, String> {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
     }))
-    .map_err(|e| GpuError::Unavailable(e.to_string()))?;
+    .map_err(|e| e.to_string())?;
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu {
-        return Err(GpuError::Unavailable(format!(
+        return Err(format!(
             "only a software adapter is present ({})",
             info.name
-        )));
+        ));
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("leleka-igpu"),
         required_limits: adapter.limits(),
         ..Default::default()
     }))
-    .map_err(|e| GpuError::Unavailable(e.to_string()))?;
-    Ok((device, queue, info))
+    .map_err(|e| e.to_string())?;
+    let lost = Arc::new(AtomicBool::new(false));
+    let mark = Arc::clone(&lost);
+    device.set_device_lost_callback(move |_, _| mark.store(true, Ordering::Release));
+    Ok((device, queue, info, lost))
+}
+
+/// The process device, as handles of its own for one [`Gpu`], unless it is lost. The poll lets wgpu notice a
+/// loss that no call has met yet.
+fn open_device() -> Result<Opened, GpuError> {
+    let opened = DEVICE
+        .as_ref()
+        .map_err(|e| GpuError::Unavailable(e.clone()))?;
+    let (device, _, _, lost) = opened;
+    contain(|| {
+        let _ = device.poll(wgpu::PollType::Poll);
+    });
+    if lost.load(Ordering::Acquire) {
+        return Err(GpuError::Unavailable("the device is lost".to_owned()));
+    }
+    Ok(opened.clone())
 }
 
 /// A compute pipeline for the WGSL `source`, entry point `main`.
@@ -112,7 +175,7 @@ impl Gpu {
         }
         let moe_tile = moe_tile_from_env(tm, tn);
         let moe_gemm = shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true);
-        let (device, queue, info) = open_device()?;
+        let (device, queue, info, lost) = open_device()?;
         let pipeline = |label: &str, source: String| compute_pipeline(&device, label, source);
         let no_bias = no_bias_buffer(&device);
         Ok(Self {
@@ -133,6 +196,7 @@ impl Gpu {
             info,
             tile: (tm, tn),
             moe_tile,
+            lost,
         })
     }
 
