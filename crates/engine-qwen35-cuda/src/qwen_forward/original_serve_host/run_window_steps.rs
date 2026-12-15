@@ -127,7 +127,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
         let mut run = WindowRun::empty();
         let Self { binding, session, history, pool, ledger, .. } = &mut *self;
         let cells = run.cells();
-        let window = SamplingWindow { binding, session: session, origin, tail: consumed, tokens: inputs };
+        let window = SamplingWindow { binding, session, origin, tail: consumed, tokens: inputs };
         #[rustfmt::skip]
         let result = history.with_sampling(window, HeadSamplerChoice { params, path, enabled },
             || if ledger.agrees_with(consumed) { Ok(()) } else { Err(Error::IdentityMismatch) },
