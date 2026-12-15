@@ -1,5 +1,6 @@
 [package]
 name = "leleka-kar-convert"
+publish = false
 version = "0.1.0"
 description = "Offline converter of routed expert weights into the KAR arm files, with a CUDA trellis encoder"
 edition.workspace = true
