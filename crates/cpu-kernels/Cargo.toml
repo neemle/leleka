@@ -1,5 +1,6 @@
 [package]
 name = "leleka-cpu-kernels"
+publish = false
 version = "0.1.0"
 description = "Safe run-time ISA dispatch over the Leleka CPU runtime's kernels"
 edition.workspace = true

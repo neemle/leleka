@@ -1,5 +1,6 @@
 [package]
 name = "leleka-deploy"
+publish = false
 version = "0.1.0"
 description = "One-command deployment of the Leleka runtime: preflight, model assets, install, supervision and readiness (no Python)"
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "leleka-native-parity-bench"
+publish = false
 version = "0.1.0"
 description = "Offline CPU-vs-CUDA expert parity bench (native_expert_parity); the only place CPU adapter and CUDA driver meet."
 edition.workspace = true

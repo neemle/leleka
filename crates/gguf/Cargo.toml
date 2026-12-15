@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gguf"
+publish = false
 version = "0.1.0"
 description = "Bounded GGUF reader and per-token byte inventory for the Leleka CPU runtime (no dependencies, no unsafe)"
 edition.workspace = true

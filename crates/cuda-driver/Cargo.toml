@@ -1,5 +1,6 @@
 [package]
 name = "leleka-cuda-driver"
+publish = false
 version = "0.1.0"
 description = "Opt-in bounded CUDA Driver context and byte-buffer foundation"
 edition.workspace = true

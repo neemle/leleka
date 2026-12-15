@@ -1,5 +1,6 @@
 [package]
 name = "leleka-model-format"
+publish = false
 version = "0.1.0"
 description = "Bounded native GGUF metadata and tensor indexing for Leleka"
 edition.workspace = true

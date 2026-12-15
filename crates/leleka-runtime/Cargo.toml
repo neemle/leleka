@@ -1,5 +1,6 @@
 [package]
 name = "leleka-runtime"
+publish = false
 version = "0.1.0"
 description = "Facade of the serving runtime: the public surface the binaries use, re-exported from the engine family crate"
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "leleka-engine-qwen35-cuda"
+publish = false
 version = "0.1.0"
 description = "The Qwen3.5 CUDA engine family: model binding, forward path, CUDA owner thread, serve loop (adapter of leleka-engine-core). Reached through the leleka-runtime facade."
 edition.workspace = true

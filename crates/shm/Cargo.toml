@@ -1,5 +1,6 @@
 [package]
 name = "leleka-shm"
+publish = false
 version = "0.1.0"
 description = "File mappings for the Leleka runtimes: a read-only view of a model file and a read-write region two processes share (the only unsafe code of this crate)"
 edition.workspace = true

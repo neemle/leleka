@@ -1,5 +1,6 @@
 [package]
 name = "leleka-backend-api"
+publish = false
 version = "0.1.0"
 description = "Versioned backend contract for the Leleka inference runtime"
 edition.workspace = true

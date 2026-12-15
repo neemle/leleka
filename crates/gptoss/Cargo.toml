@@ -1,5 +1,6 @@
 [package]
 name = "leleka-gptoss"
+publish = false
 version = "0.1.0"
 description = "gpt-oss decoder on the Leleka CPU kernels (correctness first, no unsafe)"
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "leleka-runtime-client"
+publish = false
 version = "0.1.0"
 description = "Client side of the leleka.runtime.v1 gRPC contract: wire messages, validated client, and a Backend that attaches to a running leleka-inference"
 edition.workspace = true

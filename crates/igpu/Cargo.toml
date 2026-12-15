@@ -1,5 +1,6 @@
 [package]
 name = "leleka-igpu"
+publish = false
 version = "0.1.0"
 description = "Integrated-GPU kernels (wgpu, WGSL) for the Leleka gpt-oss runtime: int8 matrix products over Q8_0 and MXFP4 weights"
 edition.workspace = true
