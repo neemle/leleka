@@ -157,7 +157,7 @@ mod tests {
                 assert!((0..layers).all(|l| is_qsa_layer(l) == g.is_full_attention(l as u32)), "{}", set.id);
                 assert_eq!((0..layers).filter_map(qsa_index).count(), d.qsa_layers(), "{}", set.id);
                 assert_eq!((0..layers).filter_map(gdn_index).count(), d.gdn_layers(), "{}", set.id);
-                assert_eq!((0..d.qsa_layers()).map(qsa_layer).last(), Some(layers - 1), "{}", set.id);
+                assert_eq!((0..d.qsa_layers()).map(qsa_layer).next_back(), Some(layers - 1), "{}", set.id);
                 (d.gdn_layers(), d.qsa_layers(), d.layers)
             })
             .collect();

@@ -161,9 +161,7 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
     fn drain_and_destroy(&mut self, a: &abi::Api, stream: Option<usize>) -> Result<()> {
         let drained =
             if self.launched { stream.map_or(Err(Error::ContextPoisoned), |s| a.stream_sync(s)) } else { Ok(()) };
-        if drained.is_err() {
-            return drained;
-        }
+        drained?;
         // Original reset order is executable -> graph -> completion event.
         let mut result = Ok(());
         if let Some(e) = self.exec.take() {

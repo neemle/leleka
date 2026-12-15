@@ -181,7 +181,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
             // the prompt path initialises the streamed-KV resolver lazily (append_resident_arena); a prompt of ONE
             // token never runs it, so the serve assembly calls `ensure_resolver` (epoch-preserving) before the capture.
             if std::env::var_os("PROBE_SKIP_RESOLVER_RESET").is_none() {
-                let _ = step!("mapped_journal.ensure_resolver(workspace)", journal.ensure_resolver(batch_ws))?;
+                step!("mapped_journal.ensure_resolver(workspace)", journal.ensure_resolver(batch_ws))?;
             }
             mapped.push(journal);
         }

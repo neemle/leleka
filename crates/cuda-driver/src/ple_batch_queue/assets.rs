@@ -88,7 +88,7 @@ impl PleBatchQueue<'_> {
             self.context.retain_driver();
             // Those genuine owners were retained, so no later statement may
             // borrow them even if a compiler cannot infer the failed drain.
-            return combine(combine(operation, sync), pop).and_then(|()| Err(Error::ContextPoisoned));
+            return combine(combine(operation, sync), pop).and(Err(Error::ContextPoisoned));
         }
         combine(combine(operation, sync), pop)?;
         Ok(bufs)

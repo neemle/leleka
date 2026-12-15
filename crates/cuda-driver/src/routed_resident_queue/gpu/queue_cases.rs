@@ -244,20 +244,17 @@ fn foreign_guard(
 ) -> Result<()> {
     let QueueProof { queue, report, .. } = proof;
     let foreign_weight = upload(foreign, &weights(gu))?;
-    let guard: Result<()> = (|| {
-        let [g, u, h, o] = &mut *buffers;
-        let weights = RoutedResidentWeights {
-            gate: &foreign_weight,
-            up: &matrices[1],
-            down: &matrices[2],
-            gu_formats: [gu; 2],
-            down_format: d,
-        };
-        let result = queue.compose(weights, columns, RoutedResidentOutputs { gate: g, up: u, hidden: h, down: o });
-        report.guards += 1;
-        report.errors += usize::from(!matches!(&result, Err(Error::ContextMismatch)));
-        drop(result);
-        Ok(())
-    })();
-    combine(guard, foreign_weight.release())
+    let [g, u, h, o] = &mut *buffers;
+    let weights = RoutedResidentWeights {
+        gate: &foreign_weight,
+        up: &matrices[1],
+        down: &matrices[2],
+        gu_formats: [gu; 2],
+        down_format: d,
+    };
+    let result = queue.compose(weights, columns, RoutedResidentOutputs { gate: g, up: u, hidden: h, down: o });
+    report.guards += 1;
+    report.errors += usize::from(!matches!(&result, Err(Error::ContextMismatch)));
+    drop(result);
+    foreign_weight.release()
 }

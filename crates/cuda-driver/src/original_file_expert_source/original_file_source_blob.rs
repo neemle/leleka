@@ -23,10 +23,11 @@ impl OriginalResidentOptions {
     /// Original opt-in environment controls; all other resident options come from
     /// the genuine operator policy/profile, not inferred from arbitrary bytes.
     pub fn from_environment() -> Self {
-        let mut s = Self::default();
-        s.partial_pin = crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
-        s.partial_pin_cap = abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
-        s
+        Self {
+            partial_pin: crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0),
+            partial_pin_cap: abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref()),
+            ..Self::default()
+        }
     }
 }
 pub(super) fn atoi(v: &str) -> i32 {
