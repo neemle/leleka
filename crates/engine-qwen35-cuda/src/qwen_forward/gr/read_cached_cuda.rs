@@ -127,7 +127,7 @@ fn cached_inject_values(
         context.gr_inject_projection_bf16_f32(matrix, xn, output).map_err(driver_error),
     )?;
     let values = diagnose(GrPhase::InjectProjection, download_f32(output, 4))?;
-    Ok(values.as_ref().try_into().map_err(|_| Error::InvalidDimension)?)
+    values.as_ref().try_into().map_err(|_| Error::InvalidDimension)
 }
 
 pub(super) fn inject_cached_cuda(
