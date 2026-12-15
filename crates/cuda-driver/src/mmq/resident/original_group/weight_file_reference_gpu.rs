@@ -74,7 +74,7 @@ impl Matrix {
         let levels = trellis_levels();
         let mut values = Vec::with_capacity(rows * columns);
         let mut scales = Vec::with_capacity(blocks * 2);
-        for codes in bytes.chunks_exact(TRELLIS_CODES) {
+        for codes in bytes.as_chunks::<TRELLIS_CODES>().0 {
             let (bits, scale) = rng.scale();
             let mut decoded = [0i8; TRELLIS_BLOCK];
             decode_trellis_block(codes, &levels, &mut decoded);
@@ -142,7 +142,7 @@ fn read(layer: &OriginalMmqLayer<'_, '_>, index: usize, (start, floats): (usize,
     let mut bytes = vec![0u8; floats * 4];
     let bank = layer.bank().expect("bank");
     bank.buffers[index].as_ref().expect("buffer").copy_to_range(start * 4, &mut bytes).expect("read back");
-    bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
 fn upload<'c>(context: &'c Context<'c>, experts: &[Expert]) -> Vec<[DeviceBuffer<'c>; 3]> {
@@ -191,7 +191,7 @@ fn worst_errors<'c>(
         for set in sets {
             layer.stage_expert(formats(form), [&set[0], &set[1], &set[2]]).expect("stage");
         }
-        drop(layer.run_group().expect("group"));
+        let _ = layer.run_group().expect("group");
         let (gate_up, down) = group_errors(&layer, group, activations);
         worst = (worst.0.max(gate_up), worst.1.max(down));
         layer.finish_group().expect("finish group");
