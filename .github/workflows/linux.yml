@@ -3,7 +3,6 @@ name: Linux
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -18,9 +17,6 @@ jobs:
       # Docker is part of the hosted runner image; installing the distribution's docker.io would conflict with it.
       - name: Install build tools
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy
-      # Also run by check-local.sh; first here so that a broken publishing grant fails before the long build.
-      - name: Release publisher contract
-        run: python3 scripts/test-github-release.py
       - name: Install pinned Rust
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Local checks
@@ -151,9 +147,9 @@ jobs:
             docker image rm "$image"
             rm "$receipt"
           fi
-      - name: Check the four release files without publishing
-        run: python3 scripts/publish-github-release.py --verify-only --profile cli --target "$GITHUB_SHA" --directory dist
-      - name: Hand the release files to the publishing job
+      - name: Check the build files against their checksums
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Keep the build files as a workflow artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
@@ -161,31 +157,6 @@ jobs:
           path: dist/
           if-no-files-found: error
           overwrite: true
-
-  # The only jobs with a write token are the two publishers; neither runs for a pull request.
-  publish-preview:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    permissions:
-      contents: write
-    needs: linux-static-cli
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: cli-preview
-          path: dist
-      - name: Publish exact four-file CLI preview
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          python3 scripts/publish-github-release.py \
-            --repository "$GITHUB_REPOSITORY" --profile cli \
-            --tag "cli-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" \
-            --title "CLI preview ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
-            --notes 'CLI/control-plane preview. CUDA engine and model files are not included.' --directory dist
 
   linux-cli-container:
     needs: verify
@@ -230,63 +201,3 @@ jobs:
           test "$(docker image inspect --format '{{ index .Config.Labels "io.leleka.ci.cli-check-owner" }}' "$image")" = "$CLI_CHECK_TAG"
           # No force or parent pruning: cleanup cannot remove other jobs' references or cache.
           docker image rm --no-prune "$image"
-
-  release-cli:
-    permissions:
-      contents: write
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-static-cli, linux-cli-container]
-    runs-on: ubuntu-latest
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.ref }}
-          persist-credentials: false
-      - name: Require the exact gated tag commit
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Install musl toolchain
-        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3
-      - name: Install pinned Rust and target
-        run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
-      - name: Rebuild static CLI at the exact gated tag
-        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin leleka-api
-      - name: Verify ELF and checksum
-        run: |
-          binary=control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
-          if readelf -l "$binary" | grep -q INTERP; then
-            echo 'ELF has a dynamic interpreter' >&2
-            exit 1
-          fi
-          if readelf -d "$binary" | grep -q NEEDED; then
-            echo 'ELF has a dynamic library dependency' >&2
-            exit 1
-          fi
-          "$binary" --version
-          mkdir -p dist
-          cp "$binary" dist/leleka-api-linux-x86_64-musl
-          {
-            echo "Commit: $GITHUB_SHA"
-            echo "Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            rustc --version
-            cargo --version
-            musl-gcc --version
-            readelf --version
-          } > dist/BUILD-PROVENANCE.txt
-          {
-            readelf -h "$binary"
-            readelf -l "$binary"
-            readelf -d "$binary"
-          } > dist/ELF-AUDIT.txt
-          cd dist
-          sha256sum leleka-api-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
-      - name: Publish verified tagged CLI preview
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          python3 scripts/publish-github-release.py \
-            --repository "$GITHUB_REPOSITORY" --profile cli --tag "$GITHUB_REF_NAME" --target "$GITHUB_SHA" \
-            --title "Strata Next ${GITHUB_REF_NAME}" \
-            --notes 'CLI/control-plane preview rebuilt at the exact tag after CLI and container gates passed. CUDA engine and model files are not included.' \
-            --directory dist
