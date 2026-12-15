@@ -158,7 +158,6 @@ pub(super) fn pair(
     witness_completion(&completion, expected, actual, report);
     // Original finite-prefix products are meaningful even on refusal; later
     // speculative products are neither expected nor published.
-    drop(completion);
     for (product, actual) in products.iter().zip(buffers.iter()) {
         compare(product, &read(actual)?, report);
     }

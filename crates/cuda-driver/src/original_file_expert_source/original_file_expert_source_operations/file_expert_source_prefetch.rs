@@ -144,10 +144,10 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
     pub(in super::super) fn retain(&mut self) {
         if let Some(a) = self.arena.take() {
-            std::mem::forget(a);
+            let _ = std::mem::ManuallyDrop::new(a);
         }
         if let Some(a) = self.exchange.take() {
-            std::mem::forget(a);
+            let _ = std::mem::ManuallyDrop::new(a);
         }
         if let Some(a) = self.api.take() {
             std::mem::forget(a);

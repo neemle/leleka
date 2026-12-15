@@ -227,7 +227,7 @@ impl<'c> Harness<'c> {
                 layer.stage_expert(self.formats, [&set[0], &set[1], &set[2]])?;
                 staged += 1;
             }
-            drop(layer.run_group()?);
+            let _ = layer.run_group()?;
             Self::collect_group(&layer, &mut collected)?;
             layer.finish_group()?;
         }

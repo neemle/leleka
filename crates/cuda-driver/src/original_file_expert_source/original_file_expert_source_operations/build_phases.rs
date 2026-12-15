@@ -63,7 +63,7 @@ pub(super) fn leak_arena(
     result: Result<()>,
 ) -> Result<()> {
     poison_parts(failed, context);
-    std::mem::forget(arena);
+    let _ = std::mem::ManuallyDrop::new(arena);
     result
 }
 
@@ -79,14 +79,14 @@ pub(super) fn discard_arena(
         Ok(g) => g,
         Err(e) => {
             poison_parts(failed, context);
-            std::mem::forget(arena);
+            let _ = std::mem::ManuallyDrop::new(arena);
             return combine::<()>(Err(primary), Err(e));
         }
     };
     let cleanup = combine(api.close(&mut arena), g.finish());
     if cleanup.is_err() {
         poison_parts(failed, context);
-        std::mem::forget(arena);
+        let _ = std::mem::ManuallyDrop::new(arena);
     }
     combine(Err(primary), cleanup)
 }
@@ -329,7 +329,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             if api.register_prefix(arena, cut)? {
                 break;
             }
-            want = if want > step { want - step } else { 0 };
+            want = want.saturating_sub(step);
         }
         Ok(())
     }
