@@ -39,8 +39,8 @@ ENCODINGS = ("include_bytes", "concat_include_str")
 # Rust consumer tables for plan entries that do not carry rust_fields_to_fill themselves.
 # (Window plan "new_sources" name the AssetSpec only in prose.)
 WINDOW_PIN_TARGETS = {
-    "original_verify_window_moe_experts": {"original_verify_window_moe.rs": ["EXPERTS.sha"]},
-    "original_verify_window_qsa_gate": {"original_verify_window_qsa.rs": ["GATE.sha"]},
+    "original_verify_window_moe_experts": {"crates/cuda-driver/src/original_verify/moe.rs": ["EXPERTS.sha"]},
+    "original_verify_window_qsa_gate": {"crates/cuda-driver/src/original_verify/qsa.rs": ["GATE.sha"]},
 }
 
 
@@ -572,9 +572,9 @@ def _symbols_text(root: Path) -> str:
 
 
 def symbols_entries(root: Path, ptx_name: str) -> List[str]:
-    """Entry names the Rust side loads from `ptx_name` (mtp_original_full_symbols.rs table)."""
+    """Entry names the Rust side loads from `ptx_name` (the ASSETS table of symbols.rs and its child modules)."""
     text = _symbols_text(root)
-    pattern = r'include_bytes!\("(?:\.\./)?' + re.escape(ptx_name) + r'"\)\s*,\s*&\[([^\]]*)\]'
+    pattern = r'(?:include_bytes!\("(?:\.\./)*|ptx!\(")' + re.escape(ptx_name) + r'"\)\s*,\s*&\[([^\]]*)\]'
     m = re.search(pattern, text)
     if not m:
         raise PlanError(f"{ptx_name}: no entry table in {SYMBOLS_FILE}")

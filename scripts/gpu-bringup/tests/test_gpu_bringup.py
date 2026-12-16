@@ -1066,6 +1066,37 @@ class RunSmokesApplicability(unittest.TestCase):
         self.assertIn("--test gpu_driver -- --ignored --test-threads=1 --nocapture smoke_of_the_other_tree", p.stdout)
         self.assertNotIn("installed_driver_fixed_kernels", p.stdout)
 
+# ---------------------------------------------------------------------------- where the checked-in plans point
+class PlanSourceLocations(unittest.TestCase):
+    """Every file a checked-in plan tells the sealer to patch or re-pin must still exist.
+
+    A Rust module that moves to the place its module name gives leaves a plan naming a file that is no
+    longer there, and the real-tree fake pipeline is what shows that; these three read the plans the way
+    compile_assets.py and seal_pins.py do."""
+
+    def test_every_pin_target_resolves_to_exactly_one_existing_file(self):
+        assets, _ = L.load_all_assets(REPO, "preserve")
+        named = [a for a in assets if a.pin_fields]
+        self.assertGreaterEqual(len(named), 20)
+        for a in named:
+            for consumer in sorted(a.pin_fields):
+                self.assertTrue(S.find_consumer(REPO, consumer).is_file(), (a.id, consumer))
+
+    def test_every_repin_expectation_names_an_existing_file(self):
+        assets, _ = L.load_all_assets(REPO, "preserve")
+        named = [a for a in assets if a.repin_expect]
+        self.assertGreaterEqual(len(named), 7)
+        for a in named:
+            for rel in sorted(a.repin_expect):
+                self.assertTrue((REPO / rel).is_file(), (a.id, rel))
+
+    def test_symbols_entry_table_is_readable_for_every_asset_that_defers_to_it(self):
+        assets, _ = L.load_all_assets(REPO, "preserve")
+        derived = [a for a in assets if a.entries_from_symbols]
+        self.assertGreaterEqual(len(derived), 1)
+        for a in derived:
+            self.assertTrue(L.symbols_entries(REPO, a.ptx_name), a.id)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

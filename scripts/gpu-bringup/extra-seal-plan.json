@@ -50,7 +50,7 @@
       "encoding": "include_bytes",
       "include_profile": "standard",
       "rust_fields_to_fill": {
-        "mmq_original_group.rs": [
+        "crates/cuda-driver/src/mmq/resident/original_group.rs": [
           "SEALED[0]"
         ]
       },
@@ -76,7 +76,7 @@
       "encoding": "include_bytes",
       "include_profile": "standard",
       "rust_fields_to_fill": {
-        "mmq_original_group.rs": [
+        "crates/cuda-driver/src/mmq/resident/original_group.rs": [
           "SEALED[1]"
         ]
       },
@@ -102,7 +102,7 @@
       "encoding": "include_bytes",
       "include_profile": "standard",
       "rust_fields_to_fill": {
-        "mmq_original_group.rs": [
+        "crates/cuda-driver/src/mmq/resident/original_group.rs": [
           "SEALED[2]"
         ]
       },
@@ -148,7 +148,7 @@
       "atomic_group": "reseal-fastmath",
       "mandatory": true,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify/proj.rs": 1
+        "crates/cuda-driver/src/original_verify/proj/head_iq_entries_types.rs": 1
       },
       "include_profile": "standard",
       "entries_from_symbols": true
@@ -652,7 +652,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "mtp_original_session.rs": [
+        "crates/cuda-driver/src/mtp_dense_kv/original_int8/prefill/scalar/full_forward/session_coupling.rs": [
           "SESSION_NATIVE_ASSET_PIN"
         ]
       },
@@ -676,7 +676,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "mtp_original_session.rs": [
+        "crates/cuda-driver/src/mtp_dense_kv/original_int8/prefill/scalar/full_forward/session_coupling.rs": [
           "SESSION_LEGACY_ASSET_PIN"
         ]
       },
@@ -753,7 +753,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_chain.rs": [
+        "crates/cuda-driver/src/original_verify/chain.rs": [
           "CHAIN.sha"
         ]
       },
@@ -840,7 +840,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_sm120.rs": [
+        "crates/cuda-driver/src/original_verify/sm120.rs": [
           "ATTN_DAILY.sha"
         ]
       },
@@ -871,7 +871,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_sm120.rs": [
+        "crates/cuda-driver/src/original_verify/sm120.rs": [
           "GU_SWIGLU.sha"
         ]
       },
@@ -923,7 +923,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_draft.rs": [
+        "crates/cuda-driver/src/original_verify/draft.rs": [
           "DRAFT_COMMIT.sha"
         ]
       },
@@ -948,7 +948,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_draft.rs": [
+        "crates/cuda-driver/src/original_verify/draft.rs": [
           "DRAFT_COMMIT_QSA.sha"
         ]
       },
@@ -1078,7 +1078,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_gdn_fused.rs": [
+        "crates/cuda-driver/src/original_verify/gdn_fused.rs": [
           "GDN_FUSED.sha"
         ]
       },
@@ -1103,7 +1103,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "original_verify_window_combine_head.rs": [
+        "crates/cuda-driver/src/original_verify/combine_head.rs": [
           "COMBINE_VEC4.sha"
         ]
       },
