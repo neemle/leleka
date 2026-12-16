@@ -24,8 +24,8 @@
       ],
       "desc": "sealed window PTX load on the card and export every named entry; MTP RT bank placement (needs sealing, step c/d)",
       "match": [
-        "original_verify_window_gpu\\.rs::",
-        "original_mtp_bank_gpu\\.rs::"
+        "original_verify(_window_gpu|/window_gpu)\\.rs::",
+        "original_mtp_bank(_gpu|/gpu_tests)\\.rs::"
       ]
     },
     {
@@ -49,10 +49,13 @@
       ],
       "desc": "owned copies, readback, fixed packing, matrix/upload transports, device slab views, mapped-table aliases (synthetic data)",
       "match": [
-        "async_owned_copy_gpu\\.rs::",
+        "async_owned_copy(_gpu|/gpu)\\.rs::",
         "owned_gate_up_upload_gpu\\.rs::",
         "full_matrix_transport_gpu\\.rs::",
-        "moe_down_pack_gpu\\.rs::",
+        "moe_down_pack_gpu(_tests)?\\.rs::",
+        "device_ref/tests\\.rs::",
+        "native_head/alias_tests\\.rs::",
+        "refill_batch_copy_gpu\\.rs::",
         "prepared_routed_gate_up_gpu\\.rs::",
         "ple_key_bulk_gpu\\.rs::",
         "crates/cuda-driver/src/lib\\.rs::",
@@ -64,6 +67,17 @@
       ]
     },
     {
+      "name": "weight-file",
+      "kind": "device",
+      "depends_on": [
+        "driver-basic"
+      ],
+      "desc": "q8 and trellis weight-file kernels (grouped multiply, window experts) against the CPU reference, and their timing by kind",
+      "match": [
+        "weight_file_[a-z_]*gpu\\.rs::"
+      ]
+    },
+    {
       "name": "gr",
       "kind": "device",
       "depends_on": [
@@ -72,7 +86,7 @@
       "desc": "gated-recurrence (GR) driver proofs: read guard, batch injection, micro-batch read",
       "match": [
         "gr_read_guard\\.rs::",
-        "gr_batch_inject_workspace_gpu\\.rs::",
+        "gr_batch_inject_workspace(_gpu|/gpu)\\.rs::",
         "gr_batch_read\\.rs::"
       ]
     },
@@ -84,9 +98,9 @@
       ],
       "desc": "GDN driver proofs: fused T1, prefill batch, closed row queue",
       "match": [
-        "gdn_fused_t1_gpu\\.rs::",
-        "gdn_native_batch_gpu\\.rs::",
-        "gdn_closed_queue_gpu\\.rs::"
+        "gdn_fused_t1(_gpu|/gpu)\\.rs::",
+        "gdn_native_batch(_gpu|/gpu)\\.rs::",
+        "gdn_closed_queue(_gpu|/gpu)\\.rs::"
       ]
     },
     {
@@ -97,15 +111,17 @@
       ],
       "desc": "MoE/MMQ driver proofs: grouped projections, routed queues/workspaces, prefill batch, greedy head, shared tail",
       "match": [
-        "moe_prefill_batch_gpu\\.rs::",
+        "moe_prefill_batch(_gpu|/gpu)\\.rs::",
         "moe_group_projection\\.rs::",
         "grouped_down_columns_gpu\\.rs::",
         "grouped_gu21_gu23_gpu\\.rs::",
         "grouped_gu21_gu23_nc4_gpu\\.rs::",
         "routed_[a-z_]*\\.rs::",
+        "routed_[a-z_]*/[a-z_]*gpu\\.rs::",
         "mmq_[a-z_]*gpu\\.rs::",
-        "head_greedy_gpu\\.rs::",
-        "qwen_shared_tail_gpu\\.rs::"
+        "original_group/stress_gpu\\.rs::",
+        "head_greedy(_gpu|/gpu)\\.rs::",
+        "qwen_shared_tail(_gpu|/shared_tail_gpu)\\.rs::"
       ]
     },
     {
@@ -116,9 +132,9 @@
       ],
       "desc": "QSA selected-KV proof; late-position selection/top-k, mapped journal; INT8 KV append bit-exactness and KV streaming (resolve, miss copy, staging) vs fully resident",
       "match": [
-        "qsa_selected_kv\\.rs::",
+        "qsa_selected_kv(\\.rs|/selected_kv_installed\\.rs)::",
         "kv_stream_gpu\\.rs::",
-        "qsa_late_gpu\\.rs::",
+        "qsa_late(_gpu|/gpu_tests)\\.rs::",
         "qsa_mapped_journal\\.rs::"
       ]
     },
@@ -130,8 +146,8 @@
       ],
       "desc": "PLE closed queue and whole-value proofs",
       "match": [
-        "ple_closed_queue_gpu\\.rs::",
-        "ple_value_full_gpu\\.rs::"
+        "ple_closed_queue(_gpu|/gpu)\\.rs::",
+        "ple_value_full_gpu(_tests)?\\.rs::"
       ]
     },
     {
@@ -143,8 +159,11 @@
       "desc": "MTP dense KV ring and input-prefix proofs",
       "match": [
         "mtp_dense_kv_ring_gpu\\.rs::",
-        "mtp_input_workspace_gpu\\.rs::",
-        "mtp_original_scalar_short_gpu\\.rs::"
+        "mtp_dense_kv/gpu_tests\\.rs::",
+        "mtp_input_workspace(_gpu|/gpu)\\.rs::",
+        "mtp_original_scalar_short_gpu\\.rs::",
+        "mtp_original_check_batch_program/gpu_tests\\.rs::",
+        "scalar/short_prompt_gpu\\.rs::"
       ]
     },
     {
@@ -246,7 +265,9 @@
       "desc": "prefill stage kernels (GDN, GR, staged input) bit-for-bit against the originals; deferred status (LELEKA_PREFILL_STAGE_GPU=yes)",
       "match": [
         "prefill_stage[a-z_]*_gpu\\.rs::",
-        "deferred_status_gpu\\.rs::"
+        "prompt_device/stage_gpu_tests/[a-z_]+\\.rs::",
+        "native_prompt_device/stage_impl/(gpu_tests|gr_gpu_tests/[a-z_]+)\\.rs::",
+        "deferred_status(_gpu|/gpu_tests)\\.rs::"
       ]
     },
     {
@@ -257,7 +278,8 @@
       ],
       "desc": "host-to-device copy paths (production, raw loop, raw batch; pageable, page-locked, mixed) and a bandwidth measurement; the page-locked/mixed raw-batch cases fail with error 700 on the RTX 3080 laptop under Windows",
       "match": [
-        "original_pcie_copy_gpu_smoke\\.rs::"
+        "original_pcie_copy_gpu_smoke\\.rs::",
+        "gpu_plan/pcie_copy_smoke\\.rs::"
       ]
     },
     {
@@ -268,7 +290,8 @@
       ],
       "desc": "GPU bring-up probes of the Original serve path without a model: arena, executor, preflight (sealed asset report, device limits, lazy constructors, prefill arena, synthetic MTP owner and verifier)",
       "match": [
-        "crates/cuda-driver/tests/original_(arena|executor|serve_preflight)_probe\\.rs::"
+        "crates/cuda-driver/tests/original_(arena|executor|serve_preflight)_probe\\.rs::",
+        "crates/cuda-driver/tests/original_serve_preflight_probe/"
       ]
     },
     {
@@ -279,7 +302,8 @@
       "match": [
         "crates/native-cpu-expert/",
         "crates/engine-core/",
-        "kar_ple_cache\\.rs::scan_against_queue",
+        "kar_ple_cache(\\.rs|/lru_tests\\.rs)::scan_against_queue",
+        "crates/deploy/",
         "original_serve_residency/tests\\.rs::"
       ]
     },

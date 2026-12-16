@@ -8,13 +8,17 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit of this repository to test (empty = the dispatched commit)
+        description: Commit of this repository to test (empty = the dispatched commit); the harness is always the dispatched one
         type: string
         default: ''
       groups:
         description: Smoke groups of scripts/gpu-bringup/run_gpu_smokes.sh
         type: string
-        default: driver-basic,seal-loads,new-pins,transport,gr,gdn,moe-mmq,qsa,mtp,dispatch,runtime-gr,runtime-gdn,runtime-moe,runtime-qsa,runtime-mtp
+        default: driver-basic,seal-loads,new-pins,transport,weight-file,gr,gdn,moe-mmq,qsa,mtp,dispatch,runtime-gr,runtime-gdn,runtime-moe,runtime-qsa,runtime-mtp
+      keep_going:
+        description: Run every selected test even after a failure (the job still fails)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,18 +44,30 @@ jobs:
       # Baked into the runner image (ci/gpu-runner/gpu-preflight.sh): cool, idle and uncapped, or the job fails here.
       - name: GPU pre-flight
         run: gpu-preflight
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Two checkouts, so that one harness can be applied to several commits and their results compared.
+      - name: Check out the harness (the dispatched commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
+          path: code
           persist-credentials: false
       - name: Build the test binaries
+        working-directory: code
         run: |
           cargo test --locked -p leleka-cuda-driver --features cuda-driver,sm86 --no-run
           cargo test --locked -p leleka-engine-qwen35-cuda --features sm86 --no-run
       - name: GPU smoke groups
         env:
           SMOKE_GROUPS: ${{ inputs.groups || 'driver-basic' }}
-        run: scripts/gpu-bringup/run_gpu_smokes.sh --run --groups "$SMOKE_GROUPS" --run-dir "$RUNNER_TEMP/smokes"
+          SMOKE_KEEP_GOING: ${{ inputs.keep_going && '1' || '0' }}
+        run: >-
+          harness/scripts/gpu-bringup/run_gpu_smokes.sh --run --root "$GITHUB_WORKSPACE/code"
+          --groups "$SMOKE_GROUPS" --run-dir "$RUNNER_TEMP/smokes"
       - name: GPU was not capped during the run
         if: always()
         run: gpu-preflight --after

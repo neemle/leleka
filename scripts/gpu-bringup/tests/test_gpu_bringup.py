@@ -974,5 +974,98 @@ class FakeToolkitThroughTheRealPath(unittest.TestCase):
             self.assertIn("13.2.86", err)
 
 
+PLATFORM_TREE = {
+    "lib.rs": """#[cfg(all(test, windows, feature = "f"))]
+mod only_windows;
+#[cfg(all(test, feature = "f"))]
+mod both;
+#[cfg(unix)]
+#[path = "elsewhere/unix_side.rs"]
+mod unix_side;
+""",
+    "only_windows.rs": "#[test]\n#[ignore = \"GPU; no model\"]\nfn windows_smoke() {}\n",
+    "both.rs": "#[test]\n#[ignore]\nfn portable_smoke() {}\n\n#[cfg(not(unix))]\n#[test]\n#[ignore]\nfn not_unix_smoke() {}\n",
+    "elsewhere/unix_side.rs": "mod nested;\n",
+    "elsewhere/nested.rs": "#[test]\n#[ignore]\nfn unix_smoke() {}\n",
+}
+
+
+class PlatformApplicability(unittest.TestCase):
+    def absent(self, host):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d).resolve() / "crates" / "cuda-driver" / "src"
+            for name, text in PLATFORM_TREE.items():
+                (src / name).parent.mkdir(parents=True, exist_ok=True)
+                (src / name).write_text(text)
+            return {s.name: s.absent for s in SI.scan(Path(d).resolve(), host)}
+
+    def test_linux_drops_what_only_windows_compiles_and_says_why(self):
+        got = self.absent("linux")
+        self.assertIn("windows", got["windows_smoke"])
+        self.assertIn("not(unix)", got["not_unix_smoke"])
+        self.assertEqual((got["portable_smoke"], got["unix_smoke"]), ("", ""))  # a feature alone removes nothing
+
+    def test_windows_drops_what_only_unix_compiles(self):
+        got = self.absent("windows")
+        self.assertIn("cfg(unix)", got["unix_smoke"])
+        self.assertEqual((got["windows_smoke"], got["not_unix_smoke"], got["portable_smoke"]), ("", "", ""))
+
+    def test_the_real_tree_names_the_windows_only_smoke(self):
+        absent = {s.name for s in SI.scan(REPO, "linux") if s.absent}
+        self.assertIn("mapped_file_dma_under_working_set_trimming_is_exact", absent)
+        self.assertFalse([s for s in SI.scan(REPO, "windows") if s.absent and s.name.startswith("mapped_file_dma")])
+
+    def test_split_integration_tests_run_in_their_owner_target_with_a_filter_of_their_own(self):
+        by = {s.name: s for s in SI.scan(REPO)}
+        report = by["preflight_00_sealed_asset_report"]
+        self.assertEqual(report.target, "test:original_serve_preflight_probe")
+        self.assertEqual(report.cargo_filter, "preflight_00_sealed_asset_report::preflight_00_sealed_asset_report")
+        self.assertEqual(report.expected, 1)
+        self.assertEqual(by["cpu_service_bench"].cargo_filter, "cpu_service_bench")  # a root file is not a module
+
+
+WINDOWS_ONLY = "mapped_file_dma_under_working_set_trimming_is_exact"
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the smoke the stub reports as absent is absent on Linux only")
+class RunSmokesApplicability(unittest.TestCase):
+    """The same stubs as RunSmokesScript (its methods are borrowed, not inherited, so its tests run once)."""
+    script = RunSmokesScript.script
+    setUp, tearDown = RunSmokesScript.setUp, RunSmokesScript.tearDown
+    run_script, results, status = RunSmokesScript.run_script, RunSmokesScript.results, RunSmokesScript.status
+
+    def test_an_absent_test_is_not_a_pass_and_does_not_block_dependents(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), "--groups", "gr", STUB_ZERO=WINDOWS_ONLY)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(self.results()[WINDOWS_ONLY].startswith("NOT-APPLICABLE(cfg("), self.results()[WINDOWS_ONLY])
+        self.assertEqual((self.status("transport"), self.status("gr")), ("PASS", "PASS"))
+        self.assertIn("1 not-applicable", p.stdout)
+
+    def test_a_zero_run_of_a_test_that_can_exist_here_stays_a_failure(self):
+        name = "checked_subspan_real_copy_preserves_untouched_bytes"
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), "--groups", "gr", STUB_ZERO=name)
+        self.assertEqual(p.returncode, 1)
+        self.assertTrue(self.results()[name].startswith("FAIL(ran 0"), self.results()[name])
+        self.assertTrue(self.status("gr").startswith("SKIPPED"))
+
+    def test_keep_going_runs_everything_and_still_fails(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), "--groups", "gr", "--keep-going",
+                            STUB_FAIL="installed_driver_fixed_kernels")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        results = self.results()
+        self.assertTrue(results["installed_driver_fixed_kernels"].startswith("FAIL"))
+        self.assertEqual([n for n, r in results.items() if r.startswith(("NOT-RUN", "SKIPPED"))], [])
+        self.assertEqual((self.status("driver-basic"), self.status("gr")), ("FAIL", "PASS"))
+
+    def test_root_takes_the_tests_of_another_checkout(self):
+        tree = Path(self.d.name) / "other" / "crates" / "cuda-driver" / "tests"
+        tree.mkdir(parents=True)
+        (tree / "gpu_driver.rs").write_text("#[test]\n#[ignore]\nfn smoke_of_the_other_tree() {}\n")
+        p = self.run_script("--plan", "--groups", "driver-basic", "--root", str(Path(self.d.name) / "other"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--test gpu_driver -- --ignored --test-threads=1 --nocapture smoke_of_the_other_tree", p.stdout)
+        self.assertNotIn("installed_driver_fixed_kernels", p.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

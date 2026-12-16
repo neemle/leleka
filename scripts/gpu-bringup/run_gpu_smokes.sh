@@ -9,13 +9,19 @@
 #   * groups run in dependency order (scripts/gpu-bringup/smoke-groups.json); selecting a group also selects the
 #     groups it depends on;
 #   * inside a group the first failure stops that group (later tests are NOT RUN); groups that depend on a failed
-#     group are SKIPPED, independent groups still run;
+#     group are SKIPPED, independent groups still run; with --keep-going (or SMOKE_KEEP_GOING=1) every selected
+#     test runs whatever failed before it, and the run still fails;
 #   * a test passes only if cargo exits 0 AND the number of passed tests equals the number the inventory expects
 #     (a cargo filter that matches nothing is a failure, not a pass);
+#   * a test whose cfg is false on this platform is NOT-APPLICABLE, with the cfg as the reason, but only if cargo
+#     indeed ran nothing for it; it is not a pass, and it does not block the groups that depend on its group.
+#     A group is then NOT-APPLICABLE when all of its tests are, NO-TESTS when it has none; neither blocks;
 #   * every test gets its own log under the run dir; nvidia-smi is recorded before and after the whole run and
 #     around every group;
 #   * nothing here starts a model run: the model-assets group (tests that read shard/pack/oracle paths) runs only
 #     with --allow-model-runs AND only when the caller already exported every variable it needs;
+#   * --root DIR tests the sources of another checkout with this harness (its inventory, groups and rules);
+#   * it stops the whole run if nvidia-smi stops answering after a failed test (driver reset or lost card);
 #   * it refuses to start if the driver is older than the highest PTX ISA in the tree (9.0 needs >= 580.65.06);
 #   * the script never kills a process and refuses to start while another process holds the GPU
 #     (--allow-busy-gpu overrides, e.g. for a deliberately shared card).
@@ -28,7 +34,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-inv=(python3 "$here/smoke_inventory.py" --root "$repo")
+keep_going="${SMOKE_KEEP_GOING:-0}"
 
 mode=""
 groups=""
@@ -51,7 +57,7 @@ features_for() { # pkg features -> features string, or "-" for none
   printf '%s' "$f"
 }
 
-usage() { sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '/^set -euo/q; 2,$p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -64,11 +70,14 @@ while [[ $# -gt 0 ]]; do
     --allow-model-runs) allow_assets=1; shift ;;
     --allow-busy-gpu) allow_busy=1; shift ;;
     --release) profile_flag="--release"; shift ;;
+    --root) repo="$(cd "$2" && pwd)"; shift 2 ;;
+    --keep-going) keep_going=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 [[ -n "$mode" ]] || { usage >&2; exit 2; }
+inv=(python3 "$here/smoke_inventory.py" --root "$repo")
 
 sel=()
 [[ -n "$groups" ]] && sel+=(--select "$groups")
@@ -105,8 +114,9 @@ if [[ "$mode" == "plan" ]]; then
   echo "# dependency order: $(echo "$order" | tr '\n' ' ')"
   for g in $order; do
     echo "## group $g  (depends on: $(group_deps "$g"); kind: $(group_kind "$g"))"
-    printf '%s\n' "$plan" | awk -F'\t' -v g="$g" '$1==g' | while IFS=$'\t' read -r grp idx pkg features target name expected env_kv klass needs src; do
+    printf '%s\n' "$plan" | awk -F'\t' -v g="$g" '$1==g' | while IFS=$'\t' read -r grp idx pkg features target name expected env_kv klass needs src absent; do
       [[ -n "$name_filter" && "$name" != *"$name_filter"* ]] && continue
+      [[ "$absent" != "-" ]] && echo "# not applicable here: $absent"
       echo "# $src  expects $expected passed; needs: $needs"
       command_for "$pkg" "$features" "$target" "$name" "$env_kv"
       echo
@@ -147,6 +157,7 @@ smi_mark() { { echo "# $1"; nvidia-smi --query-gpu="$smi_csv" --format=csv,nohea
 {
   echo "run_dir=$run_dir"; echo "start_utc=$(date -u +%FT%TZ)"; echo "host=$(hostname)"; echo "user=$(id -un)"
   echo "kernel=$(uname -sr)"; echo "git_head=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
+  echo "harness_head=$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)"; echo "keep_going=$keep_going"
   echo "rustc=$(rustc --version 2>/dev/null || true)"; echo "cargo=$(cargo --version 2>/dev/null || true)"
   echo "groups=$(echo "$order" | tr '\n' ' ')"; echo "profile_flag=$profile_flag"; echo "timeout=$test_timeout"
   echo "allow_model_runs=$allow_assets"; echo "sm86_feature=$sm86"
@@ -159,6 +170,13 @@ printf 'group\tidx\ttest\tresult\tseconds\tpassed\texpected\tlog\n' > "$run_dir/
 timeout_cmd=()
 if command -v timeout >/dev/null; then timeout_cmd=(timeout --signal=TERM --kill-after=30 "$test_timeout"); fi
 
+# the lines of a failed test that say why, for the job log (the full log stays in the run dir)
+first_errors() {
+  if grep -q -m1 'panicked at' "$1"; then grep -m1 -A8 'panicked at' "$1"
+  else grep -m8 -E '^(error|Error)|error(\[E[0-9]+\])?:|CUDA_ERROR|FAILED|no test target' "$1" || tail -n 8 "$1"
+  fi | cut -c1-600 | sed 's/^/      | /'
+}
+
 any_fail=0
 for g in $order; do
   kind="$(group_kind "$g")"
@@ -166,11 +184,16 @@ for g in $order; do
   blocked=""
   if [[ "$deps" != "-" ]]; then
     for d in ${deps//,/ }; do
-      if [[ "$(cat "$run_dir/status/$d" 2>/dev/null || echo NOT-RUN)" != PASS ]]; then blocked="$d"; fi
+      case "$(cat "$run_dir/status/$d" 2>/dev/null || echo NOT-RUN)" in
+        PASS|NOT-APPLICABLE|NO-TESTS) ;;
+        *) blocked="$d" ;;
+      esac
     done
   fi
   mkdir -p "$run_dir/$g"
-  if [[ -n "$blocked" ]]; then
+  if [[ -n "$blocked" && "$keep_going" == 1 ]]; then
+    echo "note      $g runs although dependency $blocked did not pass (--keep-going)"
+  elif [[ -n "$blocked" ]]; then
     echo "SKIPPED   $g (dependency $blocked did not pass)"
     echo "SKIPPED-DEP" > "$run_dir/status/$g"
     printf '%s\t-\t-\tSKIPPED-DEP(%s)\t0\t-\t-\t-\n' "$g" "$blocked" >> "$run_dir/results.tsv"
@@ -180,10 +203,14 @@ for g in $order; do
   smi_mark "group $g start"
   group_status=PASS
   stopped=0
-  while IFS=$'\t' read -r grp idx pkg features target name expected env_kv klass needs src; do
+  listed=0
+  passes=0
+  not_applicable=0
+  while IFS=$'\t' read -r grp idx pkg features target name expected env_kv klass needs src absent; do
     [[ -n "$grp" ]] || continue
     [[ -n "$name_filter" && "$name" != *"$name_filter"* ]] && continue
-    log="$run_dir/$g/$(printf '%03d' "$idx")-$name.log"
+    listed=$((listed + 1))
+    log="$run_dir/$g/$(printf '%03d' "$idx")-${name//::/.}.log"
     if [[ "$stopped" == 1 ]]; then
       printf '%s\t%s\t%s\tNOT-RUN(earlier failure in group)\t0\t-\t%s\t-\n' "$g" "$idx" "$name" "$expected" >> "$run_dir/results.tsv"
       echo "  not run   $name"
@@ -222,19 +249,35 @@ for g in $order; do
     secs=$((SECONDS - start))
     passed="$(grep -E '^test result: ' "$log" | sed -E 's/.* ([0-9]+) passed;.*/\1/' | awk '{s+=$1} END {print s+0}')"
     failed="$(grep -E '^test result: ' "$log" | sed -E 's/.*; ([0-9]+) failed;.*/\1/' | awk '{s+=$1} END {print s+0}')"
+    reports="$(grep -c -E '^test result: ' "$log" || true)"
     result=PASS
     if (( rc != 0 )); then result="FAIL(exit $rc)"
     elif (( failed != 0 )); then result="FAIL($failed failed)"
+    elif [[ "$absent" != "-" ]] && (( reports > 0 && passed == 0 )); then result="NOT-APPLICABLE($absent)"
     elif (( passed != expected )); then result="FAIL(ran $passed, expected $expected: filter matched nothing / cfg-gated?)"
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$g" "$idx" "$name" "$result" "$secs" "$passed" "$expected" "${log#"$run_dir"/}" >> "$run_dir/results.tsv"
     if [[ "$result" == PASS ]]; then
       echo "  ok        $name (${secs}s)"
+      passes=$((passes + 1))
+    elif [[ "$result" == NOT-APPLICABLE* ]]; then
+      echo "  n/a       $name: $absent"
+      not_applicable=$((not_applicable + 1))
     else
       echo "  FAIL      $name: $result  -> $log"
-      group_status=FAIL; any_fail=1; stopped=1
+      first_errors "$log"
+      group_status=FAIL; any_fail=1
+      [[ "$keep_going" == 1 ]] || stopped=1
+      if ! nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader >/dev/null 2>&1; then
+        echo "ABORT: nvidia-smi no longer answers (driver reset or lost card); nothing else is started" >&2
+        printf '%s\t-\t-\tABORTED(nvidia-smi failed)\t0\t-\t-\t-\n' "$g" >> "$run_dir/results.tsv"
+        exit 4
+      fi
     fi
   done < <(printf '%s\n' "$plan" | awk -F'\t' -v g="$g" '$1==g')
+  if (( listed == 0 )); then group_status=NO-TESTS
+  elif [[ "$group_status" == PASS ]] && (( passes == 0 && not_applicable > 0 )); then group_status=NOT-APPLICABLE
+  fi
   echo "$group_status" > "$run_dir/status/$g"
   smi_mark "group $g end ($group_status)"
 done
@@ -245,6 +288,12 @@ smi_mark "run end"
   echo "end_utc=$(date -u +%FT%TZ)"
   echo "any_fail=$any_fail"
 } >> "$run_dir/run-info.txt"
+echo
+echo "results (group, idx, test, result, seconds, passed, expected, log):"
+tail -n +2 "$run_dir/results.tsv"
+awk -F'\t' 'NR>1 { split($4, kind, "("); n[kind[1]]++ }
+  END { printf "totals: %d pass, %d fail, %d not-applicable, %d not-run, %d skipped, %d skipped-dep-groups\n",
+        n["PASS"], n["FAIL"], n["NOT-APPLICABLE"], n["NOT-RUN"], n["SKIPPED"], n["SKIPPED-DEP"] }' "$run_dir/results.tsv"
 echo
 echo "group status:"
 for g in $order; do printf '  %-14s %s\n' "$g" "$(cat "$run_dir/status/$g" 2>/dev/null || echo NOT-RUN)"; done

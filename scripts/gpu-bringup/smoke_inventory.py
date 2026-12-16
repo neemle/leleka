@@ -24,6 +24,8 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from smoke_platform import HOSTS, ModuleTree
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 GROUPS_FILE = HERE / "smoke-groups.json"
@@ -66,6 +68,14 @@ class Smoke:
     group: str = ""
     expected: int = 1  # tests of the same target whose name contains this one (filter matches)
     order: int = 0
+    absent: str = ""  # why the test is not compiled on this platform (empty = it is)
+
+    @property
+    def cargo_filter(self) -> str:
+        """The name alone; `module::name` where the module carries the test's name and would match its neighbours.
+        The root file of an integration test is not a module, so its name is not part of any test path."""
+        stem = Path(self.file).stem
+        return f"{stem}::{self.name}" if stem == self.name and self.target != f"test:{stem}" else self.name
 
     @property
     def package(self) -> str:
@@ -138,7 +148,8 @@ def _module_family(path: Path) -> List[Path]:
 
 
 def _calls(body: str, names: List[str]) -> bool:
-    return any(re.search(r"\b" + re.escape(n) + r"\s*\(", body) for n in names)
+    # one pass over the body: a search per name made every scan of the tree take over half a minute
+    return not set(re.findall(r"\b(\w+)\s*\(", body)).isdisjoint(names)
 
 
 def _file_readers(texts: List[str]) -> List[str]:
@@ -181,10 +192,21 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def _smokes_in(path: Path, root: Path) -> List[Smoke]:
+def _target_of(path: Path, root: Path) -> str:
+    """`lib`, or `test:<name>` of the integration test binary: tests/<name>.rs also owns what it keeps in tests/<name>/."""
+    parts = path.relative_to(root).parts
+    if len(parts) <= 3 or parts[2] != "tests":
+        return "lib"
+    owner = root.joinpath(*parts[:4])
+    if len(parts) > 4 and (owner.with_suffix(".rs").is_file() or (owner / "main.rs").is_file()):
+        return f"test:{parts[3]}"
+    return f"test:{path.stem}"
+
+
+def _smokes_in(path: Path, root: Path, tree: ModuleTree) -> List[Smoke]:
     text = _read(path)
     rel = path.relative_to(root)
-    target = f"test:{path.stem}" if len(rel.parts) > 3 and rel.parts[2] == "tests" else "lib"
+    target = _target_of(path, root)
     family = [_read(p) for p in _module_family(path)]
     consts = dict(_CONST_RE.findall("\n".join(family)))
     readers = _file_readers(family)
@@ -195,23 +217,34 @@ def _smokes_in(path: Path, root: Path) -> List[Smoke]:
             body = _body(text, fm.start())
             gates, needs = _enabling(body, text, consts)
             klass, needs = _classify(body, gates, needs, readers)
-            out.append(Smoke(crate=rel.parts[1], file=str(rel), line=text.count("\n", 0, m.start()) + 1,
+            out.append(Smoke(crate=rel.parts[1], file=rel.as_posix(), line=text.count("\n", 0, m.start()) + 1,
                              name=fm.group(1), reason=m.group(1) or "", target=target, gates=gates, needs=needs,
-                             klass=klass))
+                             klass=klass, absent=tree.why_absent(path, m.start(), fm.start())))
     return out
 
 
-def scan(root: Path) -> List[Smoke]:
+def _expected(smoke: Smoke, items: List[Smoke]) -> int:
+    """How many tests cargo runs for this smoke's filter; an absent neighbour cannot be one of them."""
+    if smoke.cargo_filter != smoke.name:
+        return 1
+    return sum(1 for t in items if smoke.name in t.name and (smoke.absent or not t.absent))
+
+
+def scan(root: Path, host: Optional[str] = None) -> List[Smoke]:
     out: List[Smoke] = []
+    trees: Dict[str, ModuleTree] = {}
     for path in sorted((root / "crates").rglob("*.rs")):
-        if "target" not in path.parts and "#[ignore" in _read(path):
-            out += _smokes_in(path, root)
+        if "target" not in path.relative_to(root).parts and "#[ignore" in _read(path):
+            crate = path.relative_to(root).parts[1]
+            if crate not in trees:
+                trees[crate] = ModuleTree(root / "crates" / crate, root, host)
+            out += _smokes_in(path, root, trees[crate])
     by_target: Dict[tuple, List[Smoke]] = {}
     for s in out:
         by_target.setdefault((s.crate, s.target), []).append(s)
     for items in by_target.values():
         for s in items:
-            s.expected = sum(1 for t in items if s.name in t.name)
+            s.expected = _expected(s, items)
     return out
 
 
@@ -288,8 +321,9 @@ def emit_table(smokes: List[Smoke], markdown: bool) -> str:
 def emit_plan(smokes: List[Smoke]) -> str:
     lines = []
     for idx, s in enumerate(smokes):
-        lines.append("\t".join([s.group, str(idx), s.package, s.features or "-", s.target, s.name, str(s.expected), env_string(s) or "-",
-                                s.klass, ",".join(s.needs) or "-", f"{s.file}:{s.line}"]))
+        lines.append("\t".join([s.group, str(idx), s.package, s.features or "-", s.target, s.cargo_filter,
+                                str(s.expected), env_string(s) or "-", s.klass, ",".join(s.needs) or "-",
+                                f"{s.file}:{s.line}", s.absent or "-"]))
     return "\n".join(lines)
 
 
@@ -348,8 +382,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--skip-groups", default="", help="comma list of groups to leave out")
     ap.add_argument("--with-assets", action="store_true", help="include the model-assets group")
     ap.add_argument("--update-doc", type=Path)
+    ap.add_argument("--platform", choices=HOSTS, help="platform whose cfg decides what is compiled (default: this host)")
     args = ap.parse_args(argv)
-    smokes = scan(args.root)
+    smokes = scan(args.root.resolve(), args.platform)
     data = load_groups(args.groups_file)
     assign(smokes, data)
     dups = unique_filters(smokes)
