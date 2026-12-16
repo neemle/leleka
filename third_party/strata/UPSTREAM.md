@@ -1,7 +1,8 @@
 # Strata upstream record
 
-Leleka is a Rust/CUDA port of the Original mode17 serve path of Strata. The Strata source tree that was vendored under
-`engine/strata/` is removed; this directory keeps the few files that Rust code and the shipped product still read, and this record.
+Leleka is its own product, inspired by Strata. This is the record of the Strata tree that was vendored under
+`engine/strata/`, of the pin it was held at, and of the few files of it that Rust code and the shipped product still read.
+The tree itself is removed from the repository.
 
 ## Pin
 

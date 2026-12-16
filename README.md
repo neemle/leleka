@@ -2,8 +2,7 @@
 
 Leleka is a Rust/CUDA inference runtime for coding agents. Release **0.1** serves one model, **Qwen3.8-Flash-Next IQ3_S** (KAR level-2 PLE, MTP speculative
 decode), on **one RTX 5090 (32 GB)** at **262,144 tokens of context**, to Codex CLI and other clients over the Responses, Chat Completions and Messages APIs.
-Provenance: Leleka is its own product. It began as a Rust/CUDA port of the mode17 serve path of the Original, a separate project, and has since diverged from it; only ideas are taken from upstream.
-MIT attribution and the upstream pin (`41cf05a0`) are recorded in [third_party/strata/UPSTREAM.md](third_party/strata/UPSTREAM.md) and [third_party/strata/LICENSE](third_party/strata/LICENSE).
+Leleka is its own product, inspired by Strata, a separate project: from Strata only ideas are taken. Some of the code and shipped data here are still Strata's own lines, so the MIT attribution and the pin (`41cf05a0`) of the tree they came from are recorded in [third_party/strata/UPSTREAM.md](third_party/strata/UPSTREAM.md) and [third_party/strata/LICENSE](third_party/strata/LICENSE).
 Serving needs no Python and no CUDA toolkit on the host.
 
 **Status of 0.1.** It runs real Codex sessions to completion and decodes about 155 tok/s on the 245k-token benchmark of the 5090 server (section "Numbers").
@@ -77,7 +76,7 @@ What the service is doing, and why a request was slow or failed, is in its logs;
 
 - `crates/` — the runtime: `engine-qwen35-cuda` (the engine; `leleka-runtime` is its facade), `engine-core` (pure engine domain), `cuda-driver` (CUDA Driver API, sealed PTX), `leleka-memory` (memory governor), `obs` (logging), `deploy` (the `leleka` binary), model-format, tokenizer, sampler and CPU kernels.
 - `control-plane/`, `desktop-core/` — the HTTP/Responses gateway (`leleka-api`) and the engine/daemon processes.
-- `third_party/strata/` — the MIT licence texts of the Original, the pinned chat template and golden, and `UPSTREAM.md` (pin `41cf05a0`, local patches, where the removed vendored tree is in history). The source tree of the Original itself is not in the repository.
+- `third_party/strata/` — the MIT licence texts of Strata, the pinned chat template and golden, and `UPSTREAM.md` (pin `41cf05a0`, local patches, where the removed vendored tree is in history). The Strata source tree itself is not in the repository.
 - `deploy/`, `scripts/` — profiles, service templates, release packager (`scripts/release/`), test and measurement tooling (Python is allowed there, never in serving).
 - `PROJECT_CHARTER.md`, the LeaseVibe spec (imported repository documentation) — requirements, provenance, decisions, gates and measurements. Architecture: spec node `architecture/hexagonal.md`.
 
@@ -93,4 +92,4 @@ scripts/release/package-5090.sh check        # the release gates; `package` buil
 
 ## Licence
 
-MIT (`LICENSE`). A commercial licence is available on request. Third-party notices: `spec node release/licence-and-secrets-audit-5090-v0.1.md`; the MIT licence of the Original is `third_party/strata/LICENSE` (printed by `leleka engine license`).
+MIT (`LICENSE`). A commercial licence is available on request. Third-party notices: `spec node release/licence-and-secrets-audit-5090-v0.1.md`; the MIT licence of Strata is `third_party/strata/LICENSE` (printed by `leleka engine license`).
