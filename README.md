@@ -2,8 +2,9 @@
 
 Leleka is a Rust/CUDA inference runtime for coding agents. Release **0.1** serves one model, **Qwen3.8-Flash-Next IQ3_S** (KAR level-2 PLE, MTP speculative
 decode), on **one RTX 5090 (32 GB)** at **262,144 tokens of context**, to Codex CLI and other clients over the Responses, Chat Completions and Messages APIs.
-It is a Rust/CUDA port of the Original mode17 serve path of [Strata](https://github.com/Niko1221/Strata) (pinned at upstream `41cf05a0`; the vendored copy was removed, see
-`third_party/strata/UPSTREAM.md`). Serving needs no Python and no CUDA toolkit on the host.
+Provenance: Leleka is its own product. It began as a Rust/CUDA port of the mode17 serve path of [Strata](https://github.com/Niko1221/Strata), called the Original below, and has since diverged from it; only ideas are taken from upstream.
+MIT attribution and the upstream pin (`41cf05a0`) are recorded in [third_party/strata/UPSTREAM.md](third_party/strata/UPSTREAM.md) and [third_party/strata/LICENSE](third_party/strata/LICENSE).
+Serving needs no Python and no CUDA toolkit on the host.
 
 **Status of 0.1.** It runs real Codex sessions to completion and decodes about 155 tok/s on the 245k-token benchmark of the 5090 server (section "Numbers").
 It is **not a formally quality-gated profile**, only the RTX 5090 is supported, and the limits below are real. Release notes: `spec node release/RELEASE-NOTES-5090-v0.1.md`;
@@ -20,7 +21,7 @@ every gate and its evidence: `spec node release/5090-v0.1-checklist.md`.
 
 ## Install and run
 
-From the unpacked release (`leleka-0.1.0-COMMIT12-5090-linux-x86_64.tar.xz`; check `SHA256SUMS`, `./bin/leleka version` shows the commit and the Strata pin):
+From the unpacked release (`leleka-0.1.0-COMMIT12-5090-linux-x86_64.tar.xz`; check `SHA256SUMS`, `./bin/leleka version` shows the commit and the upstream pin):
 
 ```sh
 ./bin/leleka up --dry-run --assets /data/leleka     # preflight + plan + the exact engine command; changes nothing
@@ -35,7 +36,7 @@ Upgrade: stop the service, keep a copy of `STATE/*.json`, unpack the new release
 
 ## Numbers (measured, paired, one workload)
 
-Decode tok/s on the frozen 245k-token corpus (5 turns x 300 output tokens, greedy, RTX 5090, Ryzen 9 9950X3D), ours against vanilla Strata 0.2.6 on fresh boots, vanilla in its good
+Decode tok/s on the frozen 245k-token corpus (5 turns x 300 output tokens, greedy, RTX 5090, Ryzen 9 9950X3D), ours against the Original 0.2.6 on fresh boots, vanilla in its good
 huge-page state (`spec node experiments/baseline-pair-5090.md`, section 10, 3 balanced blocks): **ours 155.4** (sd 2.4), vanilla v1 (its shipped lossy defaults) 137.0 (ahead of it in 3 of 3 blocks, +13.5 %),
 vanilla v2 (lossless-comparable) 144.7 (ahead in **2 of 3** blocks, +9.2 %; vanilla v2 is bimodal and ran 171.2 once, 10.8 % faster than ours). Later changes: the faster draft attention is bitwise identical and
 shortens a round by 2.7 % (tok/s +0.5 % +- 0.6 %, not significant); the window policy default +1.1 % +- 1.2 % (not resolved, no speedup claimed); the single-copy memory layout
@@ -65,7 +66,7 @@ What the service is doing, and why a request was slow or failed, is in its logs;
   (tokens per speculative round, expert-tier share served from VRAM / PCIe / CPU).
 * **Commands.** `leleka logs --tail 100 --since 1h --level warn`, `leleka logs --request ID` (API and engine lines of one request, joined),
   `leleka status` / `leleka verify --quick` (request statistics of the last quarter hour, failures), and `leleka report`: a sanitized support
-  bundle (versions, commit, Strata pin, profile, expert tier ON/OFF with digest, hardware, service health, request statistics, the last 50
+  bundle (versions, commit, upstream pin, profile, expert tier ON/OFF with digest, hardware, service health, request statistics, the last 50
   request records, recent warnings) in one JSON file. `report` shows what it would contain and writes only with `--yes`; you attach the file
   yourself. See `leleka --help`.
 * **Metrics.** `GET /metrics?format=prometheus`: request counters by endpoint and outcome, histograms (time to first token, duration, queue wait,
@@ -76,7 +77,7 @@ What the service is doing, and why a request was slow or failed, is in its logs;
 
 - `crates/` — the runtime: `engine-qwen35-cuda` (the engine; `leleka-runtime` is its facade), `engine-core` (pure engine domain), `cuda-driver` (CUDA Driver API, sealed PTX), `leleka-memory` (memory governor), `obs` (logging), `deploy` (the `leleka` binary), model-format, tokenizer, sampler and CPU kernels.
 - `control-plane/`, `desktop-core/` — the HTTP/Responses gateway (`leleka-api`) and the engine/daemon processes.
-- `third_party/strata/` — the Strata MIT licence texts, the pinned chat template and golden, and `UPSTREAM.md` (pin `41cf05a0`, local patches, where the removed vendored tree is in history). The Strata source tree itself is not in the repository.
+- `third_party/strata/` — the MIT licence texts of the Original, the pinned chat template and golden, and `UPSTREAM.md` (pin `41cf05a0`, local patches, where the removed vendored tree is in history). The source tree of the Original itself is not in the repository.
 - `deploy/`, `scripts/` — profiles, service templates, release packager (`scripts/release/`), test and measurement tooling (Python is allowed there, never in serving).
 - `PROJECT_CHARTER.md`, the LeaseVibe spec (imported repository documentation) — requirements, provenance, decisions, gates and measurements. Architecture: spec node `architecture/hexagonal.md`.
 
@@ -92,4 +93,4 @@ scripts/release/package-5090.sh check        # the release gates; `package` buil
 
 ## Licence
 
-MIT (`LICENSE`). A commercial licence is available on request. Third-party notices: `spec node release/licence-and-secrets-audit-5090-v0.1.md`; the Strata reference is MIT (`third_party/strata/LICENSE`, printed by `leleka engine license`).
+MIT (`LICENSE`). A commercial licence is available on request. Third-party notices: `spec node release/licence-and-secrets-audit-5090-v0.1.md`; the MIT licence of the Original is `third_party/strata/LICENSE` (printed by `leleka engine license`).
