@@ -4,7 +4,7 @@
 Q5_K, Q6_K and Q8_0
 CPU decoding and binary16-to-binary32
 conversion in an independent Rust crate. Production code uses only the standard
-library: no build script, C/FFI, GGML, Strata source/process, Python or CUDA dependency.
+library: no build script, C/FFI, GGML, Original source/process, Python or CUDA dependency.
 `sha2` and `hex` are test-only dependencies for the existing golden checks.
 The control plane reexports `iq3_s` and `kar_codec::f16_bits_to_f32`, preserving
 all existing preparation and KAR consumer paths. Its separate legacy GGML/build
@@ -20,7 +20,7 @@ must handle the error and must not consume a partial result as successful output
 Binary16 conversion preserves the existing signed-zero, subnormal, infinity and
 NaN payload bit behavior. Encoding and its rounding helpers remain in KAR.
 
-The grid was imported from `ggml-common.h` at upstream Strata commit
+The grid was imported from `ggml-common.h` at the upstream commit
 `d9ab8435f654c368c586340d490915f6addf56a3`. Its ggml MIT notice is copied unchanged
 in [LICENSE-GGML](LICENSE-GGML); the table's source provenance remains in its
 header. The Rust extraction retains the original decoder and helper arithmetic.

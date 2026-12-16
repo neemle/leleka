@@ -159,7 +159,7 @@ requires the same local namespace and does not replace authentication or an epoc
 with rollback when target startup fails. Both profiles must already be installed
 using this exact executable and `service-install`; the previous service must be
 running and ready, and the target inactive. Use distinct units and immutable,
-versioned config/model paths. This initial path supports native Strata service
+versioned config/model paths. This initial path supports native engine service
 profiles without environment-file overlays, sharing one literal loopback origin.
 It does not import the qwen-codex-ctl catalog or add other inference backends.
 
@@ -172,20 +172,20 @@ Save a private (mode 600), owned catalog, for example:
   "profiles": {
     "alpha": {
       "unit": "leleka-api-alpha.service",
-      "config": "/home/operator/strata/alpha/config.json",
-      "working_dir": "/home/operator/strata/alpha",
+      "config": "/home/operator/leleka/alpha/config.json",
+      "working_dir": "/home/operator/leleka/alpha",
       "url": "http://127.0.0.1:18082",
       "model": "alpha",
-      "key_file": "/home/operator/strata/api.key",
+      "key_file": "/home/operator/leleka/api.key",
       "timeout_s": 300
     },
     "beta": {
       "unit": "leleka-api-beta.service",
-      "config": "/home/operator/strata/beta/config.json",
-      "working_dir": "/home/operator/strata/beta",
+      "config": "/home/operator/leleka/beta/config.json",
+      "working_dir": "/home/operator/leleka/beta",
       "url": "http://127.0.0.1:18082",
       "model": "beta",
-      "key_file": "/home/operator/strata/api.key",
+      "key_file": "/home/operator/leleka/api.key",
       "timeout_s": 300
     }
   }
@@ -193,8 +193,8 @@ Save a private (mode 600), owned catalog, for example:
 ```
 
 ```sh
-leleka-api service-switch --catalog /home/operator/strata/catalog.json \
-  --from alpha --to beta --state-dir /home/operator/strata/switch-state
+leleka-api service-switch --catalog /home/operator/leleka/catalog.json \
+  --from alpha --to beta --state-dir /home/operator/leleka/switch-state
 ```
 
 The catalog is bounded to 64 KiB/16 profiles; readiness budgets are 1–3600 seconds
@@ -514,7 +514,7 @@ full payload and require memory and disk space proportional to its size.
 `leleka-api engine-info` reports payload identity without executing it.
 `leleka-api engine-help` materializes the embedded worker and runs its `--help`
 with no GPU visible; this checks loading and help output, not model readiness.
-`leleka-api --engine-license` prints the imported Strata MIT license. The
+`leleka-api --engine-license` prints the imported MIT license of the Original. The
 upstream record in `third_party/strata/UPSTREAM.md` remains authoritative and unchanged.
 Select the embedded worker explicitly in the usual configuration:
 
@@ -606,7 +606,7 @@ libraries. HIP and non-Linux/GNU configurations reject this option.
 
 On a Linux builder with the toolkit and CMake already installed:
 
-> **Retired (STRA-406).** `scripts/build-static-cuda.sh` built the engine from the vendored Strata tree, which was removed from the repository
+> **Retired (STRA-406).** `scripts/build-static-cuda.sh` built the engine from the vendored upstream tree, which was removed from the repository
 > (`third_party/strata/UPSTREAM.md`). Build the engine from an upstream checkout at the pin and pass the binary to `scripts/build-linux-package.py`.
 
 ```sh
@@ -658,18 +658,18 @@ Declare an optional `assets` array alongside the existing engine configuration:
 {
   "assets": [
     {
-      "manifest": "/home/user/strata/pack-v1.manifest.json",
-      "directory": "/home/user/strata/assets/pack-v1"
+      "manifest": "/home/user/leleka/pack-v1.manifest.json",
+      "directory": "/home/user/leleka/assets/pack-v1"
     },
     {
-      "manifest": "/home/user/strata/tokenizer-v1.manifest.json",
-      "directory": "/home/user/strata/assets/tokenizer-v1"
+      "manifest": "/home/user/leleka/tokenizer-v1.manifest.json",
+      "directory": "/home/user/leleka/assets/tokenizer-v1"
     }
   ],
   "engine": {
     "executable": "@embedded",
-    "args": ["--pack", "/home/user/strata/assets/pack-v1"],
-    "tokenizer_dir": "/home/user/strata/assets/tokenizer-v1"
+    "args": ["--pack", "/home/user/leleka/assets/pack-v1"],
+    "tokenizer_dir": "/home/user/leleka/assets/tokenizer-v1"
   }
 }
 ```
@@ -678,7 +678,7 @@ Each local manifest uses the same schema as `model fetch`: `schema_version: 1`
 and a nonempty `files` array with `name`, HTTPS `url`, positive `size` and
 `sha256` for each file. Names are flat, unique filenames. Use manifests for
 artifacts already prepared for the chosen worker; fetching GGUF shards alone
-is not a Strata pack conversion. Models and private manifests stay outside Git.
+is not a native pack conversion. Models and private manifests stay outside Git.
 The example requires a Linux executable built with an embedded engine.
 
 To acquire/verify the assets separately without starting the service:
@@ -767,7 +767,7 @@ the receipt lists the optional files that are present.
 
 The pack bytes (dense bytes, index rows and the complete v3/v4 expert table) were compared against the unmodified pinned `tools/iq_pack.py` oracle
 on small single/split GGUF fixtures, including per-role shard offsets, with zero numerical and byte tolerance (`scripts/smoke-native-pack.py` and
-`scripts/offline/diff_native_pack.py`, retired with the vendored Strata tree in STRA-406; the Rust tests and the checked-in goldens remain; see
+`scripts/offline/diff_native_pack.py`, retired with the vendored upstream tree in STRA-406; the Rust tests and the checked-in goldens remain; see
 `spec node offline-port.md`). Python/numpy are test-only dependencies. This does
 not establish full-model GPU readiness: real-model pack parity and clean-node
 GPU startup still require their separate gates. Automatic fetch/prepare/start
@@ -785,9 +785,9 @@ preparation to `provision --config` and `serve --config`:
   "gpu_requirement": "cuda-13.0-linux",
   "engine_probe": true,
   "native_model": {
-    "manifest": "/srv/strata/manifests/source-v1.json",
-    "source_dir": "/srv/strata/models/source-v1",
-    "output": "/srv/strata/models/pack-v1"
+    "manifest": "/srv/leleka/manifests/source-v1.json",
+    "source_dir": "/srv/leleka/models/source-v1",
+    "output": "/srv/leleka/models/pack-v1"
   },
   "engine": {
     "executable": "@embedded",
@@ -896,7 +896,7 @@ readiness**. It neither converts a raw MTP GGUF nor quantizes new weights. The
 existing offline `mtp_rt.py` conversion remains separate; its dense Q8 conversion
 must not be described as lossless. MTP activation stays explicit and real-model
 qualification is still required. CPU verification:
-`scripts/smoke-mtp-pack.py` (synthetic sparse layout; retired with the vendored Strata tree in STRA-406, the Rust tests of `mtp_pack` remain).
+`scripts/smoke-mtp-pack.py` (synthetic sparse layout; retired with the vendored upstream tree in STRA-406, the Rust tests of `mtp_pack` remain).
 
 
 `scripts/smoke-native-bootstrap.py` verifies real HTTP acquisition, exact pack
@@ -974,7 +974,7 @@ timeout kills and reaps the direct child. Existing profiles default to no probe.
 The probe passes **only** `--help`, with `CUDA_VISIBLE_DEVICES` empty and stdin,
 stdout and stderr discarded. Configured model arguments are not passed. It
 executes an operator-trusted binary: only enable it for an engine whose help is
-side-effect-free. The pinned Strata entry point exits from help before model or
+side-effect-free. The pinned engine entry point exits from help before model or
 CUDA initialization. This is not a sandbox for arbitrary executables.
 
 `check-config` never executes help; it reports `engine_probe_configured` and
@@ -1095,8 +1095,8 @@ the switch rollback procedure.
 Omit `--from` to select the target from the same installed native catalog:
 
 ```sh
-leleka-api service-switch --catalog /home/operator/strata/catalog.json \
-  --to next --state-dir /home/operator/strata/switch-state
+leleka-api service-switch --catalog /home/operator/leleka/catalog.json \
+  --to next --state-dir /home/operator/leleka/switch-state
 ```
 
 Under the shared transaction lock, the command checks every catalog unit. With
@@ -1115,10 +1115,10 @@ import other inference backends.
 ### Install and wait for model readiness in one command
 
 ```sh
-leleka-api service-install --config /home/operator/strata/runtime.json \
-  --working-dir /home/operator/strata --unit leleka-api-main.service \
+leleka-api service-install --config /home/operator/leleka/runtime.json \
+  --working-dir /home/operator/leleka --unit leleka-api-main.service \
   --start-ready --ready-url http://127.0.0.1:8080 --ready-model MODEL_ID \
-  --ready-key-file /home/operator/strata/api.key --ready-timeout-s 600
+  --ready-key-file /home/operator/leleka/api.key --ready-timeout-s 600
 ```
 
 `--start-ready` verifies credentials before publishing the unit, installs or
@@ -1140,9 +1140,9 @@ exact private transaction record and verify the current state without replaying
 any lifecycle command:
 
 ```sh
-sha256sum /home/operator/strata/switch-state/transaction.json
-leleka-api service-switch reconcile --catalog /home/operator/strata/catalog.json \
-  --state-dir /home/operator/strata/switch-state --expected-journal-sha SHA256_FROM_ABOVE
+sha256sum /home/operator/leleka/switch-state/transaction.json
+leleka-api service-switch reconcile --catalog /home/operator/leleka/catalog.json \
+  --state-dir /home/operator/leleka/switch-state --expected-journal-sha SHA256_FROM_ABOVE
 ```
 
 Reconciliation requires the original catalog and recorded config digests, a

@@ -2,7 +2,7 @@
 
 `leleka-model-format` exposes the existing bounded GGUF v3 parser as an
 independent Rust crate. It depends directly on `sha2` and the standard library;
-it has no build script, C/FFI shim, GGML, Strata process/source link, CUDA or
+it has no build script, C/FFI shim, GGML, Original process/source link, CUDA or
 Python dependency. The existing control plane reexports its `gguf` module, so
 preparation, inspection, tokenizer extraction and tensor-export consumers keep
 their public paths.
