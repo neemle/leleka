@@ -28,7 +28,7 @@ const FF: usize = 640;
 /// The unchanged independent working reserve every batched producer leaves free.
 const RESERVE: usize = 128 * 1024 * 1024;
 
-/// BF16 router / shared-scalar GEMM profile. `HighOnly` is the original default (`LELEKA_PREFILL_BF16X2=0`);
+/// BF16 router / shared-scalar GEMM profile. `HighOnly` is the original default (`STRATA_PREFILL_BF16X2=0`);
 /// `HighPlusLow` adds each activation's BF16 remainder as a second accumulating GEMM and is separately
 /// profile-bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

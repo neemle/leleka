@@ -44,7 +44,7 @@ fn assert_architecture_arms() {
     assert_eq!(pick(PoolPresence::int8(), AMPERE, NONE), Some(Int8V2));
     // Turing has no cp.async: the v1 kernel
     assert_eq!(pick(PoolPresence::int8(), TURING, NONE), Some(Int8V1));
-    // LELEKA_PROMPT_ATTN_V1 (debug) on any card
+    // STRATA_PROMPT_ATTN_V1 (debug) on any card
     let v1 = SelectSwitches { prompt_attn_v1: true, ..NONE };
     assert_eq!(pick(PoolPresence::int8(), BLACKWELL, v1), Some(Int8V1));
     // LELEKA_QSA_WARP=1 forces cc 75 (the "RTX 20" arm)

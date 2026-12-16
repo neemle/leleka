@@ -215,7 +215,7 @@
         {
           "ptx": "original_verify_qsa.ptx",
           "entry": "verify_qsa_append_analytic (+ commit re-append)",
-          "original": "native_qsa_indexer.cu append<false> (the default; LELEKA_ROPE_TABLE=1 is opt-in)",
+          "original": "native_qsa_indexer.cu append<false> (the default; STRATA_ROPE_TABLE=1 is opt-in)",
           "operations": "powf(theta_scale, pair), cosf(theta), sinf(theta) (and logf for YaRN) are precise here and __powf/cos.approx/sin.approx in the Original; angles reach thousands of radians so the pooled index keys differ well beyond 1 ulp. Matters once the context exceeds the 2051-cell selection width."
         },
         {

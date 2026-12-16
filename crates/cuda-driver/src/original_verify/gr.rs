@@ -19,7 +19,7 @@
 //!   kernels `ple_block` runs in the decode path (see `plan_ple_row`).
 //! * the projections are the shared `proj` primitives (`bf16_gemv_fp32_mmvf`, q8_1 + MMVQ).
 //!
-//! The Original selects the hc read variant per card (`fused_gr_check`, `LELEKA_HC_SPLIT`) and
+//! The Original selects the hc read variant per card (`fused_gr_check`, `STRATA_HC_SPLIT`) and
 //! the down kernel's tile and token chunking from the device attributes (`down_chunk`);
 //! `GrConfig` carries exactly those decisions and `GrConfig::from_device` replicates `down_chunk`.
 use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};

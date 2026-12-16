@@ -11,7 +11,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         let QsaAttendedKv { stage, kv, snapshot } = attended;
         let t = inputs.rows();
         // Original qsa_prompt_attn_batch choice over the resident INT8 pools: v2 on every sm_80+ card unless the
-        // LELEKA_PROMPT_ATTN_V1 debug arm was requested through `set_switches`.
+        // STRATA_PROMPT_ATTN_V1 debug arm was requested through `set_switches`.
         let kernel = self.selected_kernel()?;
         let plan = self.ensure_plan(kernel)?;
         let [hq, hi, hs, out_h] = self.admit_device_arena(w, stage, t, inputs)?;

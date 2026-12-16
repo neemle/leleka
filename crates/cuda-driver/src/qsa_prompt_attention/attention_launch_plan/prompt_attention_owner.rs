@@ -145,7 +145,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         self.attend_kernel(PromptAttnKernel::Int8V2, w, kv, inputs)
     }
     /// The Original's `qsa_prompt_attn_batch` kernel choice over these INT8 pools (v2 cp.async by default; the v1
-    /// kernel on a pre-sm_80 card or with `LELEKA_PROMPT_ATTN_V1`), decided by [`select`] from the actual device.
+    /// kernel on a pre-sm_80 card or with `STRATA_PROMPT_ATTN_V1`), decided by [`select`] from the actual device.
     /// A `None` selection (an unsupported card) is a refusal here: the decode-kernel fallback is a different owner.
     pub fn attend_selected<'loan>(
         &'loan mut self,
@@ -160,7 +160,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             .ok_or(Error::UnsupportedQwenOperation)?;
         self.attend_kernel(kernel, w, kv, inputs)
     }
-    /// Explicit replacement of the Original's `LELEKA_QSA_WARP` / `LELEKA_PROMPT_ATTN_V1` environment reads; the
+    /// Explicit replacement of the Original's `STRATA_QSA_WARP` / `STRATA_PROMPT_ATTN_V1` environment reads; the
     /// library never reads the environment on its own. The default keeps the v2 kernel on every admitted card.
     pub fn set_switches(&mut self, switches: SelectSwitches) {
         self.switches = switches;

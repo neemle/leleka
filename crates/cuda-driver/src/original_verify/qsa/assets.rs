@@ -109,7 +109,7 @@ impl QsaRope {
             return Err(refuse!("an M-RoPE position table needs the mtab variant of native_rope (no sealed kernel)"));
         }
         if rope.angles.is_some() {
-            return Err(refuse!("LELEKA_ROPE_TABLE angles need native_rope apply<true> (no sealed kernel)"));
+            return Err(refuse!("STRATA_ROPE_TABLE angles need native_rope apply<true> (no sealed kernel)"));
         }
         let correction = RopeCorrectionRange { low: rope.corr_low, high: rope.corr_high };
         Self::new(rope.theta_scale, rope.freq_scale, correction, rope.ext_factor, rope.magnitude)

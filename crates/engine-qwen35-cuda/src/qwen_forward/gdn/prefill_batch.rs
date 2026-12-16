@@ -31,7 +31,7 @@ const fn alpha_beta(shape: GdnShape) -> usize {
 }
 
 /// BF16 alpha/beta GEMM profile. `HighOnly` is the original default
-/// (`LELEKA_PREFILL_BF16X2=0`); `HighPlusLow` adds each activation's BF16
+/// (`STRATA_PREFILL_BF16X2=0`); `HighPlusLow` adds each activation's BF16
 /// remainder as a second accumulating GEMM and is separately profile-bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::qwen_forward) enum Bf16Profile {

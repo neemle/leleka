@@ -65,7 +65,7 @@ for arm in $ARMS; do
       *) echo "unknown arm $arm" >&2; exit 2 ;;
     esac
     { echo "arm=$arm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; sha256sum "$UP" "$E2E_BIN/leleka-inference"; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
-      env | grep -E '^(LELEKA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
+      env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
     export E2E_RUN_CMD="python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"
     bash "$D/scripts/e2e/run-e2e.sh" 2>&1 | grep -a -E "^\{|expert cache|request outcome|ready after|rc=|refus|error|Error|long_session|client exit" | cut -c1-300
     echo "run-e2e done $tag $(date -u +%FT%TZ)" )

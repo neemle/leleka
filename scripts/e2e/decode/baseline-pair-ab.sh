@@ -8,7 +8,7 @@
 #   ours  dt/bin-footprint3b = code of main e381c3082 (git diff 9e13fc809 e381c3082 outside scripts/ is empty), shipped lossless defaults: seed off (the profile
 #         default), upstream ranked profile, auto expert slots (12,192), budget 31,300 MiB, spec-min-p 0, prefix cache auto. Nothing experimental.
 #   v1    vanilla Strata 0.2.6 shipped defaults: route tail skip ON (rank 7, lossy), prefill CPU share ON (below 1024-token chunks).
-#   v2    vanilla with LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0 (lossless-comparable).
+#   v2    vanilla with STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0 (lossless-comparable).
 # Order: a block runs the three arms once, in one of the 6 permutations (BLOCKS = permutation numbers). Permutations 1..6 are three reversed pairs, so over blocks 1-6 every arm
 # is first, second and last twice and every ordered neighbour pair occurs equally often (ABBA generalised to three arms). A block is the unit of pairing: ours - v1 and ours - v2 are
 # formed inside the block, never across blocks.
@@ -85,7 +85,7 @@ ours() {  # $1 tag, $2 run dir, $3 arm (ours | ours45)
     echo "pcie_frac_requested=${LELEKA_ORIGINAL_SERVE_PCIE_FRAC:-0.55 (run-e2e.sh default)}" >"$R/pcie-frac.txt"
     { echo "arm=$oarm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/leleka-api
       cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
-      env | grep -E '^(LELEKA_|E2E_)' | sort; } >"$R/env-arm.txt"
+      env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$R/env-arm.txt"
     export E2E_RUN_CMD="bash $BP/tools/ts-wrap.sh $R/client.ts.log python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"
     bash "$D/scripts/e2e/run-e2e.sh" 2>&1 | grep -a -E "^\{|expert cache|request outcome|ready after|rc=|refus|error|Error|long_session|client exit" | cut -c1-300
     echo "run-e2e done $tag $(date -u +%FT%TZ)" )
@@ -96,8 +96,8 @@ vanilla() {  # $1 tag, $2 run dir, $3 variant (v1|v2)
   ( export XDG_CONFIG_HOME=$R/xdg-config XDG_STATE_HOME=$R/xdg-state
     mkdir -p "$XDG_CONFIG_HOME/strata" "$XDG_STATE_HOME"
     cp ~/.config/strata/settings.json "$XDG_CONFIG_HOME/strata/"
-    if [ "$var" = v2 ]; then export LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0; fi
-    { echo "arm=$var tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt; env | grep -E '^(LELEKA_)' | sort; } > "$R/env.txt"
+    if [ "$var" = v2 ]; then export STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0; fi
+    { echo "arm=$var tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt; env | grep -E '^(LELEKA_|STRATA_)' | sort; } > "$R/env.txt"
     S=$HOME/work/vanilla-strata/control/bin/strata
     cd "$HOME/work/vanilla-strata/control"
     T0=$(date +%s)
@@ -148,7 +148,7 @@ if os.path.exists(f):
                 verdict = "INVALID: turn-5 window.ple mean %.2f ms >= 5 ms (PLE scan back?)" % ple
         else:
             log = open(os.path.join(d, "engine.log"), errors="replace").read() if os.path.exists(os.path.join(d, "engine.log")) else ""
-            skip_on = "LELEKA_ROUTE_TAIL_SKIP=7 is ON" in log
+            skip_on = "STRATA_ROUTE_TAIL_SKIP=7 is ON" in log
             share_on = "the CPU share is ON by default" in log
             if arm == "v1" and not (skip_on and share_on):
                 verdict = "INVALID: v1 but tail skip on=%s cpu share on=%s in the engine log" % (skip_on, share_on)

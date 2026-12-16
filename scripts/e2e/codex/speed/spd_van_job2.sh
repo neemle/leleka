@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Vanilla Strata 0.2.6 on the same recorded prompts as spd_replay_job.sh, with the verifier step profile on (LELEKA_VERIFY_PROFILE=1), for the step-by-step comparison with the release.
+# Vanilla Strata 0.2.6 on the same recorded prompts as spd_replay_job.sh, with the verifier step profile on (STRATA_VERIFY_PROFILE=1), for the step-by-step comparison with the release.
 # Holder-free window payload (started by spd_window.sh). Test tooling, never in serving.
 #   SPD_LOSSY=0 (default) lossy defaults off (VANL); 1 = shipped defaults (VAN)   SPD_MAX (requests per cell, default 30)   SPD_CELLS   SPD_RUN (result dir)
 set -uo pipefail
@@ -24,13 +24,13 @@ trap cleanup EXIT
 [ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ] || { echo "something uses the GPU"; exit 3; }
 export XDG_CONFIG_HOME=$RUN/xdg-config XDG_STATE_HOME=$RUN/xdg-state
 mkdir -p "$XDG_CONFIG_HOME/strata" "$XDG_STATE_HOME"; cp ~/.config/strata/settings.json "$XDG_CONFIG_HOME/strata/"
-if [ "$LOSSY" = 1 ]; then unset LELEKA_ROUTE_TAIL_SKIP LELEKA_PREFILL_CPU_SHARE; else export LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0; fi
+if [ "$LOSSY" = 1 ]; then unset STRATA_ROUTE_TAIL_SKIP STRATA_PREFILL_CPU_SHARE; else export STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0; fi
 if [ "${SPD_CUPTI:-0}" = 1 ]; then   # a kernel window over one request of the replay: no engine-side profile (it costs vanilla about 20 % decode)
   DRT=/data/leleka-e2e/draft-round; WIN_S=${SPD_WIN_S:-15}; TRIG_AT=${SPD_TRIG_AT:-28}
   export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$RUN/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:${LD_LIBRARY_PATH:-}
 else
-  export LELEKA_VERIFY_PROFILE=1
-  export LELEKA_DECODE_TIMING=1   # the serve path prints "strata decode GPU stages" only with it
+  export STRATA_VERIFY_PROFILE=1
+  export STRATA_DECODE_TIMING=1   # the serve path prints "strata decode GPU stages" only with it
 fi
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 cd "$HOME/work/vanilla-strata/control"

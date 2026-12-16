@@ -66,7 +66,7 @@ impl Shapes {
     pub const QWEN: Self = Self { n_head: 24, n_head_kv: 2, head_dim: 256 };
 }
 impl SelectSwitches {
-    /// Literal `getenv` reading: `LELEKA_QSA_WARP` equal to "1" or "attn"; `LELEKA_PROMPT_ATTN_V1` merely present.
+    /// Literal `getenv` reading: `STRATA_QSA_WARP` equal to "1" or "attn"; `STRATA_PROMPT_ATTN_V1` merely present.
     pub fn from_values(qsa_warp: Option<&str>, prompt_attn_v1: Option<&str>) -> Self {
         Self { qsa_warp_arm: matches!(qsa_warp, Some("1") | Some("attn")), prompt_attn_v1: prompt_attn_v1.is_some() }
     }

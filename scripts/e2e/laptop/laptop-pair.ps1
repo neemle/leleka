@@ -29,7 +29,7 @@
 #
 # Arms: ours = current main, shipped lossless defaults, `leleka up --native --foreground --preset workstation` (log-only trace
 #       LELEKA_BRINGUP_TRACE=1); v1 = vanilla Strata shipped defaults (route tail skip ON, prefill CPU share ON); v2 = vanilla with
-#       LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0. Vanilla: LELEKA_DECODE_TIMING=1 LELEKA_VERIFY_PROFILE=1 (log lines).
+#       STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0. Vanilla: STRATA_DECODE_TIMING=1 STRATA_VERIFY_PROFILE=1 (log lines).
 #       Both at a 256k context ceiling (ours: the workstation default 262144; vanilla --context 256k --kv int8).
 # Workload per arm (laptop-pair-client.py): request 1 = about N tokens of frozen source text (cold prefill, decode at depth N),
 #       request 2 = request 1 + a 2k-token delta (prefix reuse, decode at depth N+2k); temperature 0, 300 output tokens each.
@@ -403,14 +403,14 @@ function Invoke-Arm {
     $arm = [ordered]@{ kind = $ArmKind; size = $Size; r1_only = [bool]$R1Only; max_output = $MaxOutput; started_utc = [DateTime]::UtcNow.ToString('o')
         ready_s = $null; client_rc = $null; stop_s = $null; outcome = 'STARTED'; reason = ''; engine_log = $null; peak_engine_ws_gib = 0.0; peak_engine_private_gib = 0.0
         min_avail_gib = $null; ac_all_on = $true; env = @{} }
-    # environment: only this arm's switches (no inherited LELEKA_* experiment)
-    foreach ($k in @([Environment]::GetEnvironmentVariables().Keys)) { if ($k -like 'LELEKA_*' -or $k -like 'LELEKA_*') { [Environment]::SetEnvironmentVariable($k, $null) } }
+    # environment: only this arm's switches (no inherited LELEKA_* / STRATA_* experiment)
+    foreach ($k in @([Environment]::GetEnvironmentVariables().Keys)) { if ($k -like 'LELEKA_*' -or $k -like 'STRATA_*') { [Environment]::SetEnvironmentVariable($k, $null) } }
     if ($ArmKind -eq 'ours') { $env:LELEKA_BRINGUP_TRACE = '1' }
     else {
-        $env:LELEKA_DECODE_TIMING = '1'; $env:LELEKA_VERIFY_PROFILE = '1'
-        if ($ArmKind -eq 'v2') { $env:LELEKA_ROUTE_TAIL_SKIP = '0'; $env:LELEKA_PREFILL_CPU_SHARE = '0' }
+        $env:STRATA_DECODE_TIMING = '1'; $env:STRATA_VERIFY_PROFILE = '1'
+        if ($ArmKind -eq 'v2') { $env:STRATA_ROUTE_TAIL_SKIP = '0'; $env:STRATA_PREFILL_CPU_SHARE = '0' }
     }
-    foreach ($k in @([Environment]::GetEnvironmentVariables().Keys)) { if ($k -like 'LELEKA_*' -or $k -like 'LELEKA_*') { $arm.env[$k] = [Environment]::GetEnvironmentVariable($k) } }
+    foreach ($k in @([Environment]::GetEnvironmentVariables().Keys)) { if ($k -like 'LELEKA_*' -or $k -like 'STRATA_*') { $arm.env[$k] = [Environment]::GetEnvironmentVariable($k) } }
     Write-Text (Join-Path $ArmDir 'env.txt') ((($arm.env.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Value }) -join "`n") + "`n")
 
     $samplesPath = Join-Path $WdRoot 'samples.tsv'

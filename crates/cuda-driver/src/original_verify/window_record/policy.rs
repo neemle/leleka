@@ -32,7 +32,7 @@ pub struct WindowPolicy {
     pub native_mmvf: bool,
     /// `ple_set_native_bf16` + `ple_set_native_postops` (`--native`).
     pub native_ple: bool,
-    /// `fused_gr_variant()` the card's `fused_gr_check` settled on (`LELEKA_HC_SPLIT`: unset = staged).
+    /// `fused_gr_variant()` the card's `fused_gr_check` settled on (`STRATA_HC_SPLIT`: unset = staged).
     pub(crate) gr_variant: crate::original_verify::gr::GrVariant,
     /// Process-wide QSA branch configuration (native QSA / RoPE, INT8 streamed KV, multi-query scores).
     pub qsa: crate::original_verify::qsa::OriginalVerifyQsaPolicy,

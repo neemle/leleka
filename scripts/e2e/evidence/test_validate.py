@@ -102,7 +102,7 @@ class SamplesAndCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "row_b.json")
             with open(path, "w", encoding="utf-8") as handle:
-                json.dump(["LELEKA_PREFILL_CPU_SHARE=0", "LELEKA_ROUTE_TAIL_SKIP=0"], handle)
+                json.dump(["STRATA_PREFILL_CPU_SHARE=0", "STRATA_ROUTE_TAIL_SKIP=0"], handle)
             code, out, _ = run_cli(os.path.join(HERE, "sample_vanilla_noskip.json"), "--row-b-env", path)
             self.assertEqual((code, out.strip()), (0, "OK vanilla_noskip"))
 
@@ -266,9 +266,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(codes(self.ours), ["RULE_ATTESTATION"])
 
     def test_noskip_environment_comparison(self):
-        row_b = ["LELEKA_PREFILL_CPU_SHARE=0", "LELEKA_ROUTE_TAIL_SKIP=0"]
+        row_b = ["STRATA_PREFILL_CPU_SHARE=0", "STRATA_ROUTE_TAIL_SKIP=0"]
         self.assertEqual(codes(self.noskip, row_b), [])
-        self.noskip["vanilla_noskip_environment"].append("LELEKA_EXTRA=1")
+        self.noskip["vanilla_noskip_environment"].append("STRATA_EXTRA=1")
         self.assertEqual(codes(self.noskip, row_b), ["RULE_NOSKIP_ENV"])
         self.assertEqual(codes(self.noskip), [])
         self.van["vanilla_noskip_environment"] = ["A=1"]

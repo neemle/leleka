@@ -142,7 +142,7 @@ pub struct Sm120Switches {
     // ---- claude/verify-gdn-fused-kernels
     /// `LELEKA_SM120_FUSED_GDN`: a GDN layer's conv, a/b gates and step as one launch (`sm120_gdn_fused.cu`).
     pub fused_gdn: bool,
-    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `LELEKA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
+    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
     pub gdn_ab_unroll: bool,
     // ---- claude/s11-s9-combine-headmix
     /// `LELEKA_SM120_COMBINE_VEC4`: the routed-expert combine as upstream's float4 `combine_k10_vec4`.

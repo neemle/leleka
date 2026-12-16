@@ -833,7 +833,7 @@
         "--ftz=false"
       ],
       "include_profile": "standard",
-      "policy": "precise (--fmad=true --ftz=false: the recipe of mtp_original_full_attention.cu, whose chunk and merge kernels these replace bit for bit; upstream LELEKA_ATTN_DAILY)",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of mtp_original_full_attention.cu, whose chunk and merge kernels these replace bit for bit; upstream STRATA_ATTN_DAILY)",
       "entries": [
         "leleka_qsa_decode_chunk_daily",
         "leleka_qsa_decode_merge_v2"
@@ -860,7 +860,7 @@
         "-Istrata-41cf05a0/src/kernels/cuda"
       ],
       "include_profile": "standard",
-      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify_window_moe_experts.cu; upstream LELEKA_GU_SWIGLU, bitwise the three kernels it replaces)",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify_window_moe_experts.cu; upstream STRATA_GU_SWIGLU, bitwise the three kernels it replaces)",
       "entries": [
         "sm120_moe_gu_swiglu_16",
         "sm120_moe_gu_swiglu_17",

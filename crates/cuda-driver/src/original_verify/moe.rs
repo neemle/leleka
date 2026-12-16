@@ -171,7 +171,7 @@ pub(crate) static COMBINE: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: mtp_original_full_combine.ptx (native MoE combine)",
 };
 
-/// ggml types of `LELEKA_GU_FMTS` (gate/up) and `LELEKA_D_FMTS` (down) in iq_kernels.cu, with the kernel
+/// ggml types of `STRATA_GU_FMTS` (gate/up) and `STRATA_D_FMTS` (down) in iq_kernels.cu, with the kernel
 /// each launches from the new source (`window_moe_gu_<T>` / `window_moe_down_<T>`).
 const GU_ENTRIES: &[(u32, &str)] = &[
     (16, "window_moe_gu_16"),

@@ -21,8 +21,8 @@ Exit codes
 
 The vanilla engine log (the lines STRA-247 names; stderr of `strata --serve`, one set of lines
 per request, the warm-up request of the launcher first):
-  strata decode timing: N windows, avg T x, y tokens/window, z ms/window = verify v (GPU-reach wait ..) ...     LELEKA_DECODE_TIMING=1, per request
-  strata decode GPU stages (ms/window): GDN layers: ... | QSA layers: ... | total t ms/window over n windows   LELEKA_VERIFY_PROFILE=1, per request
+  strata decode timing: N windows, avg T x, y tokens/window, z ms/window = verify v (GPU-reach wait ..) ...     STRATA_DECODE_TIMING=1, per request
+  strata decode GPU stages (ms/window): GDN layers: ... | QSA layers: ... | total t ms/window over n windows   STRATA_VERIFY_PROFILE=1, per request
   strata serve: prompt P tokens = R reused + F read in M ms (S tok/s), G generated in D ms (T tok/s), drafts accepted a of b, c checkpoints
 The two timing lines come BEFORE the `strata serve: prompt` line of the request they belong to, which closes the request. The log is aligned with the
 replay output from the END: the last N requests are the N turns, anything before them is the warm-up; the prompt token counts must agree (+-1).
@@ -37,7 +37,7 @@ fit the S0.1 turn object (additionalProperties false): it is parsed and written 
     strata_upstream_commit (optional: third_party/strata/UPSTREAM.md)}, vanilla_noskip_environment [NAME=VALUE, ...] (vanilla_noskip only: the environment the engine
     was started with), vanilla_family {control_printed [lines], predicate {tool, output} | "unavailable: <blocker>", binary_identity {engine_version, sha256}}
     (the fallback of --family-dir).
---family-dir: control.log (the engine log of the start-up with LELEKA_FORCE_AVX2=1), predicate.json ({tool, output}; absent and not in --meta =
+--family-dir: control.log (the engine log of the start-up with STRATA_FORCE_AVX2=1), predicate.json ({tool, output}; absent and not in --meta =
   "unavailable: ..."), binary_identity.json ({engine_version, sha256}). A control or binary identity found nowhere is exit 2.
 --replay-output, --power-series: as capture.py (parsed by its functions; this file loads capture.py from its own directory by path).
 
@@ -56,10 +56,10 @@ EXIT_OK, EXIT_INCONSISTENT, EXIT_MISSING, EXIT_INPUT, EXIT_POWER_NA, EXIT_USAGE 
 ARMS = ("ours", "vanilla_default", "vanilla_noskip")
 VANILLA_ARMS = ("vanilla_default", "vanilla_noskip")
 ALIGN_TOLERANCE_TOKENS = 1
-CONTROL_ENV = "LELEKA_FORCE_AVX2=1"
+CONTROL_ENV = "STRATA_FORCE_AVX2=1"
 READING_RULE = ("determined by negative line + control + predicate, not 'printed': on a native pack the absence of the generate.cpp:3687 line means "
                 "cpu_avx512_ok() was true in that process and its presence means false (negative indicator only; the silent 512-bit IQ-row gating "
-                "LELEKA_NO_IQ512 / LELEKA_NO_IQ256 / LELEKA_NO_IQ_GATHER is not covered); the control must print the line, the predicate dump proves "
+                "STRATA_NO_IQ512 / STRATA_NO_IQ256 / STRATA_NO_IQ_GATHER is not covered); the control must print the line, the predicate dump proves "
                 "the pin's source, not the release binary")
 # (source line at the pin 41cf05a0, regex of the line as the engine prints it on stderr)
 FAMILY_PATTERNS = (
@@ -249,9 +249,9 @@ def build_family_block(cap, log_family_lines, log_engine_versions, family_dir, m
     if control_lines is None and isinstance(from_meta.get("control_printed"), list):
         control_lines = family_lines([str(x) for x in from_meta["control_printed"]])
     if control_lines is None:
-        raise missing("the LELEKA_FORCE_AVX2=1 positive-control output (--family-dir/control.log or meta.vanilla_family.control_printed)")
+        raise missing("the STRATA_FORCE_AVX2=1 positive-control output (--family-dir/control.log or meta.vanilla_family.control_printed)")
     if not any(LINE_3687.match(l) for l in control_lines):
-        raise damaged("the positive control (LELEKA_FORCE_AVX2=1) did not print the generate.cpp:3687 line: the detector is not proven alive in this binary, "
+        raise damaged("the positive control (STRATA_FORCE_AVX2=1) did not print the generate.cpp:3687 line: the detector is not proven alive in this binary, "
                       "so the absence of that line in the arm's log proves nothing")
 
     predicate = None

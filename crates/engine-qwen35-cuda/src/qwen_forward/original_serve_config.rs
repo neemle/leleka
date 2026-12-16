@@ -163,7 +163,7 @@ pub(in crate::qwen_forward) fn expert_formats(
 }
 
 /// The RoPE constants of the draft K/V append and the verifier's QSA indexer append: the analytic form
-/// the Original uses unless `LELEKA_ROPE_TABLE=1` registers a table (not supported here, so the table
+/// the Original uses unless `STRATA_ROPE_TABLE=1` registers a table (not supported here, so the table
 /// pointers stay absent). `theta_scale = powf(freq_base, -2 / n_rot)` in f32 as in `native_qsa_indexer.cu`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::qwen_forward) struct RopeConstants {

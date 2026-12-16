@@ -1,3 +1,3 @@
 # PLACEHOLDER for the literal row (b) environment list of S0.7 (STRA-247). Replace it with that list once S0.7 exists.
-LELEKA_ROUTE_TAIL_SKIP=0
-LELEKA_PREFILL_CPU_SHARE=0
+STRATA_ROUTE_TAIL_SKIP=0
+STRATA_PREFILL_CPU_SHARE=0

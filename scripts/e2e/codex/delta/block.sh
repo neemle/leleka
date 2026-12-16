@@ -4,8 +4,8 @@
 #
 #   block.sh VARIANT TAG "task:rep[:set] task:rep ..."
 #
-#   V1  vanilla Strata 0.2.6, shipped defaults (route tail skip 7 ON by default, LELEKA_PREFILL_CPU_SHARE=auto)
-#   V2  vanilla Strata 0.2.6, LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0   (both lossy defaults off)
+#   V1  vanilla Strata 0.2.6, shipped defaults (route tail skip 7 ON by default, STRATA_PREFILL_CPU_SHARE=auto)
+#   V2  vanilla Strata 0.2.6, STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0   (both lossy defaults off)
 #   V3  our port (binaries bin-main), shipped profile shape, LELEKA_ROUTE_TAIL_SKIP=7   (EXPERIMENTAL, output changes)
 #   V4  our port (binaries bin-main), shipped profile shape, route tail skip off (default)
 #
@@ -55,7 +55,7 @@ python3 - "$STACK/stack.json" "$V" "$KIND" <<'PY'
 import json, sys, subprocess, os
 d = {"variant": sys.argv[2], "kind": sys.argv[3], "host": os.uname().nodename, "kernel": os.uname().release, "env": {}}
 for k, v in sorted(os.environ.items()):
-    if k.startswith(("LELEKA_",)) and "TOKEN" not in k and "KEY" not in k:
+    if k.startswith(("STRATA_", "LELEKA_")) and "TOKEN" not in k and "KEY" not in k:
         d["env"][k] = v
 d["gpu"] = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total,clocks.max.sm", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip()
 d["codex_version"] = subprocess.run([os.environ.get("CLD_CODEX", "/home/para/work/codex-e2e/bin/codex"), "--version"], capture_output=True, text=True).stdout.strip()
@@ -77,7 +77,7 @@ if [ "$KIND" = ours ]; then
   { echo "variant=$V tag=$TAG"; date -u +%FT%TZ; free -g | sed -n 2p; uptime
     sha256sum "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/leleka-api "$A/data/expert-profile.bin"
     cat "$ROOT/bin-main/COMMIT.txt" 2>/dev/null
-    env | grep -E '^(LELEKA_|E2E_)' | grep -v -E 'TOKEN|KEY' | sort; } >"$STACK/env-arm.txt"
+    env | grep -E '^(LELEKA_|STRATA_|E2E_)' | grep -v -E 'TOKEN|KEY' | sort; } >"$STACK/env-arm.txt"
   export CLD_CODEX=$CODEX
   export E2E_RUN_CMD="python3 -I $DELTA/block.py $COMMON --upstream http://127.0.0.1:8081 --model qwen-iq3 --engine-log $STACK/inference.log --expect-skip $EXPECT"
   bash "$ROOT/run-e2e/run-e2e.sh" 2>&1 | grep -a -v '^$' | cut -c1-300 | tee -a "$STACK/block.sh.log"
@@ -88,13 +88,13 @@ else
   export XDG_CONFIG_HOME=$STACK/xdg-config XDG_STATE_HOME=$STACK/xdg-state
   mkdir -p "$XDG_CONFIG_HOME/strata" "$XDG_STATE_HOME"
   cp ~/.config/strata/settings.json "$XDG_CONFIG_HOME/strata/"
-  unset LELEKA_ROUTE_TAIL_SKIP LELEKA_PREFILL_CPU_SHARE LELEKA_DECODE_TIMING LELEKA_VERIFY_PROFILE
-  if [ "$V" = V2 ]; then export LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0; EXPECT=off; else EXPECT=on; fi
+  unset STRATA_ROUTE_TAIL_SKIP STRATA_PREFILL_CPU_SHARE STRATA_DECODE_TIMING STRATA_VERIFY_PROFILE
+  if [ "$V" = V2 ]; then export STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0; EXPECT=off; else EXPECT=on; fi
   write_stack_json
   S=$HOME/work/vanilla-strata/control/bin/strata
   { echo "variant=$V tag=$TAG"; date -u +%FT%TZ; free -g | sed -n 2p; uptime
     sha256sum "$HOME/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata"; cat "$HOME/work/vanilla-strata/control/VERSION" "$HOME/work/vanilla-strata/control/COMMIT" 2>/dev/null
-    env | grep -E '^(LELEKA_)' | sort; } >"$STACK/env-arm.txt"
+    env | grep -E '^(LELEKA_|STRATA_)' | sort; } >"$STACK/env-arm.txt"
   cd "$HOME/work/vanilla-strata/control"
   T0=$(date +%s)
   timeout 2400 "$S" launch --model iq3_s --family qwen --model-path "$A/model" --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-api-key --no-tui --yes >"$STACK/launch.out" 2>&1

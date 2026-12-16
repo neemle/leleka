@@ -47,8 +47,8 @@ fn parse_format_macro(iq: &str, macro_name: &str) -> Vec<u32> {
 fn assert_expert_entry_tables(iq: &str) {
     let gu: Vec<u32> = GU_ENTRIES.iter().map(|e| e.0).collect();
     let d: Vec<u32> = DOWN_ENTRIES.iter().map(|e| e.0).collect();
-    assert_eq!(gu, parse_format_macro(iq, "LELEKA_GU_FMTS"));
-    assert_eq!(d, parse_format_macro(iq, "LELEKA_D_FMTS"));
+    assert_eq!(gu, parse_format_macro(iq, "STRATA_GU_FMTS"));
+    assert_eq!(d, parse_format_macro(iq, "STRATA_D_FMTS"));
     for (t, name) in GU_ENTRIES {
         assert_eq!(*name, format!("window_moe_gu_{t}"));
         assert!(EXPERTS.has_entry(name) && gu_qk(*t) > 0);
@@ -76,7 +76,7 @@ fn assert_expert_format_qk(iq: &str) {
 fn expert_entries_match_the_cu_source_and_the_original_format_lists() {
     let cu = include_str!("../original_verify_window_moe_experts.cu");
     assert!(cu.contains("window_moe_gu_##T") && cu.contains("window_moe_down_##T"));
-    assert!(cu.contains("LELEKA_GU_FMTS(LELEKA_WINDOW_GU)") && cu.contains("LELEKA_D_FMTS(LELEKA_WINDOW_DOWN)"));
+    assert!(cu.contains("STRATA_GU_FMTS(STRATA_WINDOW_GU)") && cu.contains("STRATA_D_FMTS(STRATA_WINDOW_DOWN)"));
     let iq = include_str!("../mtp_original_full_head_iq.cu");
     assert_expert_entry_tables(iq);
     // the Original's per-type values-per-block (Fmt<T>::qk) used by native_expert_supported

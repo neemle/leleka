@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ledger row U5: kernel micro-benchmark of upstream Strata's hyper-connection down kernel
-# (gr_down_v3_kernel, LELEKA_GR_V3_PF masks 0 / 5 / 133) against our chain_gr_down_t2w8_nb4, window rows T = 1..8, on the 5090.
+# (gr_down_v3_kernel, STRATA_GR_V3_PF masks 0 / 5 / 133) against our chain_gr_down_t2w8_nb4, window rows T = 1..8, on the 5090.
 # Small GPU job (about 3 minutes, a few hundred MB of device memory, no model): takes /data/leleka-e2e/gpu.lock like the other short stubs
 # (poll up to 30 min) and does not take MODEL.lock. Copy to ~/work/gpu-runs/holder2/jobs/ (installed and queued by the orchestrator).
 # Method, inputs, how to read the result:

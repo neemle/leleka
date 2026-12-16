@@ -3,7 +3,7 @@
 Runs on the 5090 server inside a holder-free window; offline measurement tool, nothing here is part of serving.
 
 One engine process (`strata --serve`, the launch line of the vanilla launcher, both lossy defaults switched off) is fed request by request
-over its stdin protocol (`GEN n [key=value ...] <ids>`); the log-probability rows of the verify windows (LELEKA_LOGPOS, top-16) are cut per
+over its stdin protocol (`GEN n [key=value ...] <ids>`); the log-probability rows of the verify windows (STRATA_LOGPOS, top-16) are cut per
 request by file offset into <out>/plan.json.
 
   pass F (--free)         for every prompt k (descending depth): `GEN 300 <prompt k>`, the Original's own greedy reply -> <data>/r_orig<k>.ids
@@ -56,11 +56,11 @@ class Engine:
                    "--short-read", "1024"] + list(extra)
         self.cmd = cmd
         env = dict(os.environ)
-        env.update({"LELEKA_ROUTE_TAIL_SKIP": "0", "LELEKA_PREFILL_CPU_SHARE": "0", "LELEKA_LOGPOS": os.path.join(out, "logpos"),
-                    "LELEKA_LOGPOS_TOPK": "16"})
+        env.update({"STRATA_ROUTE_TAIL_SKIP": "0", "STRATA_PREFILL_CPU_SHARE": "0", "STRATA_LOGPOS": os.path.join(out, "logpos"),
+                    "STRATA_LOGPOS_TOPK": "16"})
         env.update(env_extra)
         self.env = env
-        open(os.path.join(out, "cmd.txt"), "w").write(" ".join(cmd) + "\n" + "\n".join(f"{k}={env[k]}" for k in sorted(env) if k.startswith("LELEKA_")) + "\n")
+        open(os.path.join(out, "cmd.txt"), "w").write(" ".join(cmd) + "\n" + "\n".join(f"{k}={env[k]}" for k in sorted(env) if k.startswith("STRATA_")) + "\n")
         self.err = open(os.path.join(out, "engine.err"), "wb")
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=env, bufsize=0)
         self.lines = []

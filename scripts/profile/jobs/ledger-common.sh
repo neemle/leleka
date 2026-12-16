@@ -75,7 +75,7 @@ port_corpus() {
   echo "rc=${PIPESTATUS[0]} port=$label"; date -u +%FT%TZ
 }
 
-# orig_serve LABEL LELEKA_FLAGS... -- REQUEST_FILE_LINES... : the unmodified Original in --serve mode; requests are fed through a FIFO
+# orig_serve LABEL STRATA_FLAGS... -- REQUEST_FILE_LINES... : the unmodified Original in --serve mode; requests are fed through a FIFO
 # one at a time; before request number TRIG_BEFORE a tracer window of WINDOW_S seconds is requested (TRIG_BEFORE=0: none).
 # usage: orig_serve LABEL TRIG_BEFORE WINDOW_S "flags" reqfile
 orig_serve() {
@@ -86,7 +86,7 @@ orig_serve() {
   rm -f $TRIG $TRIG.active $TRIG.done
   local d=$OUT/$label.orig; mkdir -p $d; rm -f $d/fifo; mkfifo $d/fifo
   local kar=${KAR_PATH:-/proc/self/fd/${LELEKA_STRA169_KAR_FD:-0}}
-  env "${inj[@]}" LELEKA_DECODE_TIMING=1 $ORIG --pack $A/data/iq3_s --native $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \
+  env "${inj[@]}" STRATA_DECODE_TIMING=1 $ORIG --pack $A/data/iq3_s --native $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \
     --ple-gguf $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf --ple-kar $kar --ple-kar-level 2 \
     --serve --mtp $A/data/mtp-rt --kv int8 $flags \
     < $d/fifo > $d/out.txt 2> $d/err.txt &
