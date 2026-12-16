@@ -73,7 +73,7 @@ pub(crate) fn decide(wanted: bool, cfg: &GrConfig, chain_pair: bool) -> FusedDow
         return FusedDownDecision::Off;
     }
     if cfg.variant != GrVariant::Staged {
-        return FusedDownDecision::Refused("the hc read is not the staged variant (STRATA_HC_SPLIT)");
+        return FusedDownDecision::Refused("the hc read is not the staged variant (LELEKA_HC_SPLIT)");
     }
     if !chain_pair {
         return FusedDownDecision::Refused("no chain split + tiled down pair (LELEKA_CHAIN gr, LELEKA_CHAIN_DOWN=w8)");

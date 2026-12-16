@@ -50,7 +50,7 @@ pub struct KvPlan {
     pub pooled_rows: i64,
 }
 
-/// `STRATA_KV_RING_OFF` / `STRATA_KV_MAIN_OFF`: A/B switches that keep a state fully resident.
+/// `LELEKA_KV_RING_OFF` / `LELEKA_KV_MAIN_OFF`: A/B switches that keep a state fully resident.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlanSwitches {
     pub ring_off: bool,

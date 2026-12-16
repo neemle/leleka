@@ -148,14 +148,14 @@ pub fn record_settings(config: &mut RunConfig, settings: &Map<String, Value>) ->
 
 // ---------------------------------------------------------------------------------------------------------- files
 
-/// Write `leleka.json` (and `strata.json`, which carries the context the API advertises) atomically with mode 0600.
+/// Write `leleka.json` (and `api.json`, which carries the context the API advertises) atomically with mode 0600.
 pub fn persist(paths: &Paths, config: &RunConfig) -> Result<(), String> {
     crate::supervisor::write_private(&paths.run_config(), &to_file_text(config))
         .map_err(|error| format!("cannot write {}: {error}", paths.run_config().display()))?;
-    let strata = to_file_text(&config.strata_json());
-    if std::fs::read_to_string(paths.strata_config()).ok().as_deref() != Some(strata.as_str()) {
-        crate::supervisor::write_private(&paths.strata_config(), &strata)
-            .map_err(|error| format!("cannot write {}: {error}", paths.strata_config().display()))?;
+    let api_text = to_file_text(&config.api_json());
+    if std::fs::read_to_string(paths.api_config()).ok().as_deref() != Some(api_text.as_str()) {
+        crate::supervisor::write_private(&paths.api_config(), &api_text)
+            .map_err(|error| format!("cannot write {}: {error}", paths.api_config().display()))?;
     }
     Ok(())
 }

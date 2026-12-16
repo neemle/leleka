@@ -149,7 +149,7 @@ async fn fail(engine: &SilentEngine) {
 
 async fn responses_stream(name: &str, extra: Value) -> (Silent, Arc<SilentEngine>) {
     let (state, engine) = silent_state(name).await;
-    let mut request = json!({"model":"strata-local","input":"Hello","reasoning":{"effort":"none"},"stream":true});
+    let mut request = json!({"model":"leleka-local","input":"Hello","reasoning":{"effort":"none"},"stream":true});
     request.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     let response = responses::create(State(state), Ok(Json(request))).await;
     (Silent::after_prelude(response).await, engine)
@@ -199,7 +199,7 @@ async fn completed_responses_stream_stays_numbered_after_heartbeats() {
 #[tokio::test]
 async fn silent_chat_stream_sends_empty_deltas() {
     let (state, engine) = silent_state("hb-chat").await;
-    let request = json!({"model":"strata-local","messages":[{"role":"user","content":"Hello"}],
+    let request = json!({"model":"leleka-local","messages":[{"role":"user","content":"Hello"}],
         "reasoning_effort":"none","stream":true});
     let mut silent = Silent::after_prelude(chat::create(State(state), Ok(Json(request))).await).await;
     assert_eq!(silent.said.len(), 1, "only the role chunk opens the stream: {:?}", silent.said);
@@ -222,7 +222,7 @@ async fn silent_chat_stream_sends_empty_deltas() {
 async fn silent_messages_stream_sends_pings() {
     let (state, engine) = silent_state("hb-messages").await;
     let request =
-        json!({"model":"strata-local","messages":[{"role":"user","content":"Hello"}],"max_tokens":64,"stream":true});
+        json!({"model":"leleka-local","messages":[{"role":"user","content":"Hello"}],"max_tokens":64,"stream":true});
     let mut silent = Silent::after_prelude(messages::create(State(state), Ok(Json(request))).await).await;
     assert_eq!(silent.said.len(), 1, "only message_start opens the stream: {:?}", silent.said);
     for beat in silent.heartbeats().await {

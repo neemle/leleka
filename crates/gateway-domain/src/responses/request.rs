@@ -32,7 +32,7 @@ pub struct CreateRequest {
     pub presence_penalty: Option<f64>,
     pub penalty_last_n: Option<i64>,
     pub seed: Option<u64>,
-    pub strata_tune: Option<crate::sampling::Tune>,
+    pub engine_tune: Option<crate::sampling::Tune>,
     pub experimental_speed_projection: Option<bool>,
     pub reasoning_budget_tokens: Option<Value>,
     pub truncation: Option<String>,

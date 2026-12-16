@@ -6,12 +6,12 @@
 //!
 //! What the Original selects (CUDA build; `qsa_prompt_attn_batch` in the order it tests):
 //!   * `n_q <= 0` -> success with nothing launched (not modelled: callers pass `t >= 1`);
-//!   * the device's compute capability is read with its minor (`10 * major + minor`; STRATA_QSA_WARP=1|attn forces
+//!   * the device's compute capability is read with its minor (`10 * major + minor`; LELEKA_QSA_WARP=1|attn forces
 //!     75); `cc < 75` -> `false`, the caller runs the decode kernel (`qsa_decode_attn_batch`);
 //!   * Q4_0 K pool, `head_dim != 256`, `n_head != 12 * n_head_kv`, `cap <= 0`, null ids / steps / page table
 //!     -> `false`;
 //!   * INT8 K with a q4_0 V pool (hybrid K8V4) -> mode 3 (needs `k_scale`);
-//!   * INT8 K (needs `v_q`, `k_scale`, `v_scale`) -> `STRATA_PROMPT_ATTN_V1` set or `cc < 80` (Turing has no
+//!   * INT8 K (needs `v_q`, `k_scale`, `v_scale`) -> `LELEKA_PROMPT_ATTN_V1` set or `cc < 80` (Turing has no
 //!     cp.async) -> v1 INT8 kernel (mode 1), otherwise the v2 cp.async kernel;
 //!   * otherwise FP16 pools (needs `k_pool`, `v_pool`) -> mode 0.
 //!     A launch also needs the dynamic shared memory opt-in (`cudaFuncSetAttribute`) to succeed; a failure returns
@@ -92,7 +92,7 @@ pub struct DeviceCaps {
 }
 
 /// The two environment switches `qsa_prompt_attn_batch` reads, as explicit values (the library never reads the
-/// environment itself): `STRATA_QSA_WARP=1|attn` and `STRATA_PROMPT_ATTN_V1` (any value).
+/// environment itself): `LELEKA_QSA_WARP=1|attn` and `LELEKA_PROMPT_ATTN_V1` (any value).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SelectSwitches {
     pub qsa_warp_arm: bool,

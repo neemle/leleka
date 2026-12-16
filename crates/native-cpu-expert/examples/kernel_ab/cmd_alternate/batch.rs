@@ -88,8 +88,7 @@ impl AltRun {
 
     fn cell_json(&self, p: &Proc) -> String {
         format!(
-            "{{\"process\": {}, \"impl\": {}, \"tree\": {}, \"env_set\": {}, \"env_scrubbed\": \"every STRATA_* and \
-            LELEKA_* variable of the parent\"}}",
+            "{{\"process\": {}, \"impl\": {}, \"tree\": {}, \"env_set\": {}, \"env_scrubbed\": \"every LELEKA_* variable of the parent\"}}",
             jstr(&p.name()),
             jstr(p.imp.name()),
             jstr(p.tree),

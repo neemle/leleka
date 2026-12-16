@@ -5,7 +5,7 @@
 #   QC_MODE=ours     HOLDER JOB (inherits the sealed KAR memfd): unpacks the release package, `leleka up --foreground --kar-fd` once per arm in QC_ARMS
 #                    ("reply off"; reply = the profile's shipped tail, off = `--prefix-cache-tail off`), cells in each, SIGTERM.
 #   QC_MODE=vanilla  holder-free window payload (started by q245_window.sh with Q_PAYLOAD=q245_codex_job.sh): vanilla launcher, both lossy defaults off
-#                    (STRATA_ROUTE_TAIL_SKIP=0, STRATA_PREFILL_CPU_SHARE=0), cells, `launch --stop`.
+#                    (LELEKA_ROUTE_TAIL_SKIP=0, LELEKA_PREFILL_CPU_SHARE=0), cells, `launch --stop`.
 #   QC_TASKS ("fixbug-ledger debuglog-sched")  QC_REPS ("1 2 3")  QC_PAD (default $Q/inputs/codex/pad.md)  QC_RUN (output dir)  QC_TAG (cell label suffix)
 #   QC_CAPTURE=1 (ours): LELEKA_CAPTURE_DIR=$RUN/capture-<arm> (prompt and generated token ids of every request, for the teacher-forced scoring)
 #   QC_TARBALL (ours, default the final release package)   QC_WALL (cell wall limit s, default 1800)   QC_ROUNDS (round cap, default 150)
@@ -165,10 +165,10 @@ else
   ARM=vanilla; ST_ARM=$RUN/$ARM; mkdir -p "$ST_ARM/stack"
   export XDG_CONFIG_HOME=$ST_ARM/stack/xdg-config XDG_STATE_HOME=$ST_ARM/stack/xdg-state
   mkdir -p "$XDG_CONFIG_HOME/strata" "$XDG_STATE_HOME"; cp ~/.config/strata/settings.json "$XDG_CONFIG_HOME/strata/"
-  export STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0
-  unset STRATA_DECODE_TIMING STRATA_VERIFY_PROFILE
+  export LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0
+  unset LELEKA_DECODE_TIMING LELEKA_VERIFY_PROFILE
   S=$HOME/work/vanilla-strata/control/bin/strata
-  { sha256sum "$HOME/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata"; cat "$HOME/work/vanilla-strata/control/VERSION" "$HOME/work/vanilla-strata/control/COMMIT" 2>/dev/null; env | grep -E '^STRATA_' | sort; } >"$ST_ARM/stack/env.txt"
+  { sha256sum "$HOME/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata"; cat "$HOME/work/vanilla-strata/control/VERSION" "$HOME/work/vanilla-strata/control/COMMIT" 2>/dev/null; env | grep -E '^LELEKA_' | sort; } >"$ST_ARM/stack/env.txt"
   cd "$HOME/work/vanilla-strata/control"
   t0=$(date +%s)
   timeout 2400 "$S" launch --model iq3_s --family qwen --model-path "$A/model" --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-api-key --no-tui --yes >"$ST_ARM/stack/launch.out" 2>&1

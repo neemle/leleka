@@ -2,7 +2,9 @@
 //!
 //! `tests/fixtures/tools_oracle.json` was recorded by running the
 //! unmodified `Strata 41cf05a0, tools/{embd_bf16_pack,ple_fp8_pack,draft_vocab,make_profile,mtp_rt}.py` on tiny
-//! synthetic inputs.
+//! synthetic inputs. In the recorded bytes the GGUF architecture names and the `*.embd.*` / `*.ple.*` KV keys are
+//! the ones Leleka writes (`leleka-embd`, `leleka-ple`, `leleka.*`): each replacement has the byte length of the
+//! name it replaces, so the length prefixes stay the Original's and every other byte is unchanged.
 use std::{
     fs,
     path::{Path, PathBuf},

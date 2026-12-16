@@ -99,7 +99,7 @@ fn gptoss_vocabulary() -> leleka_tokenizer::gguf_bpe::GgufBpe {
 
 impl Codecs {
     pub fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("strata-output-golden-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("leleka-output-golden-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         write_qwen_assets(&root);

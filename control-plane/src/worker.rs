@@ -55,7 +55,7 @@ pub struct WorkerStatus {
     /// it is refused by the worker, not truncated.
     pub output_cap: Option<u32>,
     /// The engine speaks the text-level contract (a runtime backend): per-request token-level features it cannot
-    /// carry (`reasoning_budget_tokens`, `strata_tune`, `experimental_speed_projection`) are refused with a 400 by
+    /// carry (`reasoning_budget_tokens`, `engine_tune`, `experimental_speed_projection`) are refused with a 400 by
     /// the HTTP layer.
     pub text_level_engine: bool,
 }

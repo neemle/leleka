@@ -6,8 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <UseSharedCompilation>false</UseSharedCompilation>
-    <CoreName Condition="'$(OS)' == 'Windows_NT'">strata-desktop.exe</CoreName>
-    <CoreName Condition="'$(OS)' != 'Windows_NT'">strata-desktop</CoreName>
+    <CoreName Condition="'$(OS)' == 'Windows_NT'">leleka-desktop.exe</CoreName>
+    <CoreName Condition="'$(OS)' != 'Windows_NT'">leleka-desktop</CoreName>
     <CorePath>../desktop-core/target/debug/$(CoreName)</CorePath>
   </PropertyGroup>
   <ItemGroup>

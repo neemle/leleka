@@ -20,7 +20,7 @@ def main():
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
     key = 'fixture-only-response-resource-key-0001'
-    with tempfile.TemporaryDirectory(prefix='strata-response-history-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-response-history-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         key_file = root / 'api.key'
@@ -41,14 +41,14 @@ done
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_MODEL_ID': 'fixture', 'STRATA_API_KEY_FILE': str(key_file),
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_MAX_WORKER_RESTARTS': '0'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_MODEL_ID': 'fixture', 'LELEKA_API_KEY_FILE': str(key_file),
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_MAX_WORKER_RESTARTS': '0'}
 
         history_dir = root / 'private-history'
         if durable:
-            env['STRATA_RESPONSE_HISTORY_DIR'] = str(history_dir)
+            env['LELEKA_RESPONSE_HISTORY_DIR'] = str(history_dir)
 
         def request(method, path, payload=None, auth=True):
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
@@ -80,7 +80,7 @@ done
             assert code == 200, result
             return result
 
-        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
+        env = fixture.runtime_stack(env, root)  # no-op unless LELEKA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             def start():
                 proc = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs)

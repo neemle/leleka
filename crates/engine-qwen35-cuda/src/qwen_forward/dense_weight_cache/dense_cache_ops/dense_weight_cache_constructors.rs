@@ -110,7 +110,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         // after completion; a row bank never carries it across attention.
         self.workspaces.native_batch_workspace =
             Some(RefCell::new(context.native_batch_workspace().map_err(driver_error)?));
-        // Original selected mode17 profile has STRATA_PREFILL_BF16X2 absent.
+        // Original selected mode17 profile has LELEKA_PREFILL_BF16X2 absent.
         // HighOnly is explicit. Hi+Lo is a separately qualified load profile.
         let queue = if capacity == 64 {
             context.ple_batch_queue(leleka_cuda_driver::PleBf16Mode::HighOnly)

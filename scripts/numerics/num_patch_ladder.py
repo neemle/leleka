@@ -3,9 +3,9 @@ p = os.path.expanduser("~/work/numerics-orig/source/src/core/verify.cpp")
 s = open(p).read()
 
 # 1. static pinned buffer + allocation at verifier init (outside any capture)
-old = '    if (const char* path = std::getenv("STRATA_STRA169_RESIDUAL_LADDER")) {\n        if (!*path) {'
+old = '    if (const char* path = std::getenv("LELEKA_STRA169_RESIDUAL_LADDER")) {\n        if (!*path) {'
 assert s.count(old) == 1
-alloc = r'''    if (std::getenv("STRATA_NUM_LADDER") != nullptr && g_num_ladder == nullptr) {
+alloc = r'''    if (std::getenv("LELEKA_NUM_LADDER") != nullptr && g_num_ladder == nullptr) {
         if (cudaHostAlloc((void**) &g_num_ladder, (size_t) 96 * 8 * (size_t) g.hc * (size_t) g.n_embd * sizeof(float), cudaHostAllocDefault) != cudaSuccess) {
             err = "verify: numerics ladder pinned allocation failed";
             return false;
@@ -15,7 +15,7 @@ alloc = r'''    if (std::getenv("STRATA_NUM_LADDER") != nullptr && g_num_ladder 
 s = s.replace(old, alloc + old)
 
 # file-scope static declared before the first use: put after the includes' first namespace line -> before "const bool g_dbg"
-old = 'const bool g_dbg = std::getenv("STRATA_VERIFY_DEBUG") != nullptr;'
+old = 'const bool g_dbg = std::getenv("LELEKA_VERIFY_DEBUG") != nullptr;'
 assert s.count(old) == 1
 s = s.replace(old, 'float* g_num_ladder = nullptr;   // numerics bring-up: [96 frames][8 rows][hc*n_embd] of R at every hc_read\n' + old)
 
@@ -31,10 +31,10 @@ assert s.count(old) == 1
 s = s.replace(old, old + hook(1))
 
 # 3. dump after the window
-old = '    if (const char* dir = std::getenv("STRATA_NUM_RESID_DIR")) {'
+old = '    if (const char* dir = std::getenv("LELEKA_NUM_RESID_DIR")) {'
 assert s.count(old) == 1
 dump = r'''    if (g_num_ladder != nullptr) {
-        if (const char* dir = std::getenv("STRATA_NUM_RESID_DIR")) {
+        if (const char* dir = std::getenv("LELEKA_NUM_RESID_DIR")) {
             static int lseq = 0;
             cudaStreamSynchronize(cs_);
             char path[512];

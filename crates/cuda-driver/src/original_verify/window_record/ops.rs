@@ -55,7 +55,7 @@ pub enum ExpertTier {
 pub trait WindowOps {
     /// Embedding gather of the staged tokens broadcast to the hc streams.
     fn embed(&mut self) -> Result<()>;
-    /// `gpu_stamp` (STRATA_VERIFY_PROFILE); the recorder calls it for group 0 only.
+    /// `gpu_stamp` (LELEKA_VERIFY_PROFILE); the recorder calls it for group 0 only.
     fn stamp(&mut self, layer: usize, stage: usize) -> Result<()>;
     /// Layer 1 PLE block per token: pending write, `ple_block`, history advance, snapshot.
     fn ple_layer1(&mut self, rows: Rows) -> Result<()>;

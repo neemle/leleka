@@ -161,7 +161,7 @@ smi_mark() { { echo "# $1"; nvidia-smi --query-gpu="$smi_csv" --format=csv,nohea
   echo "rustc=$(rustc --version 2>/dev/null || true)"; echo "cargo=$(cargo --version 2>/dev/null || true)"
   echo "groups=$(echo "$order" | tr '\n' ' ')"; echo "profile_flag=$profile_flag"; echo "timeout=$test_timeout"
   echo "allow_model_runs=$allow_assets"; echo "sm86_feature=$sm86"
-  env | grep -E '^(LELEKA_|CUDA_|STRATA_)' | sed -E 's/(TOKEN|KEY|SECRET)=.*/\1=<redacted>/' || true
+  env | grep -E '^(LELEKA_|CUDA_|LELEKA_)' | sed -E 's/(TOKEN|KEY|SECRET)=.*/\1=<redacted>/' || true
 } > "$run_dir/run-info.txt"
 nvidia-smi -q > "$run_dir/nvidia-smi.before.txt" 2>&1 || true
 smi_mark "run start"

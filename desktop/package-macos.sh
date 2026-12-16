@@ -9,9 +9,9 @@ case "$(uname -m)" in
 esac
 test "$(uname -s)" = Darwin
 cargo build --locked --manifest-path "$repo/desktop-core/Cargo.toml" -j 2
-bundle="$repo/artifacts/desktop/Strata Preview.app"
+bundle="$repo/artifacts/desktop/Leleka Preview.app"
 mkdir -p "$bundle/Contents/MacOS"
-dotnet publish "$repo/desktop/Strata.Desktop.csproj" -r "$rid" --self-contained true \
+dotnet publish "$repo/desktop/Leleka.Desktop.csproj" -r "$rid" --self-contained true \
   -p:UseSharedCompilation=false \
   -p:NuGetLockFilePath="$repo/artifacts/desktop/packages-$rid.lock.json" \
   -o "$bundle/Contents/MacOS" --nologo
@@ -19,10 +19,10 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>dev.strata.preview</string>
-  <key>CFBundleName</key><string>Strata Preview</string>
-  <key>CFBundleDisplayName</key><string>Strata Preview</string>
-  <key>CFBundleExecutable</key><string>Strata.Desktop</string>
+  <key>CFBundleIdentifier</key><string>dev.leleka.preview</string>
+  <key>CFBundleName</key><string>Leleka Preview</string>
+  <key>CFBundleDisplayName</key><string>Leleka Preview</string>
+  <key>CFBundleExecutable</key><string>Leleka.Desktop</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>

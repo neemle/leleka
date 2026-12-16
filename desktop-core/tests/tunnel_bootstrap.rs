@@ -11,7 +11,7 @@ const BOOTSTRAP: &[u8] = concat!(
 .as_bytes();
 
 fn spawn_stdio_tunnel() -> tokio::process::Child {
-    Command::new(env!("CARGO_BIN_EXE_strata-desktop"))
+    Command::new(env!("CARGO_BIN_EXE_leleka-desktop"))
         .args(["ssh-tunnel", "--stdio-lifetime"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -8,19 +8,19 @@
 //!
 //! The variables, and the function that reads each:
 //!
-//! * the `STRATA_*` of the run configuration (config path, bind address, limits, model id, key file, tokenizer,
+//! * the `LELEKA_*` of the run configuration (config path, bind address, limits, model id, key file, tokenizer,
 //!   engine arguments, ...): [`text`], [`os_string`], [`number`]; they override the file's value and the config
 //!   loader checks the range;
 //! * the name the configuration gives (`runtime.token_env`): [`variable`], the runtime credential;
 //! * `LELEKA_STATUS_FILE`: [`supervisor_status_file`], the supervisor's status document;
 //! * `LELEKA_PROFILE`: [`serving_profile`], the profile name shown in the request log;
 //! * `CUDA_VISIBLE_DEVICES`: [`cuda_visible_devices`]; `HF_TOKEN`: [`hub_token`] (the model downloader's credential);
-//! * `STRATA_MTP_REVISION`: [`mtp_revision`], the checkpoint revision of the MTP pack;
-//! * `STRATA_DEBUG`, `STRATA_DEBUG_FAILED_OUTPUT`: [`mcp_stderr_debug`], [`debug_failed_output`], debugging switches;
-//! * `STRATA_STAGE_TRACE`: [`stage_trace`], the per-stage timing of the host side of a request;
+//! * `LELEKA_MTP_REVISION`: [`mtp_revision`], the checkpoint revision of the MTP pack;
+//! * `LELEKA_DEBUG`, `LELEKA_DEBUG_FAILED_OUTPUT`: [`mcp_stderr_debug`], [`debug_failed_output`], debugging switches;
+//! * `LELEKA_STAGE_TRACE`: [`stage_trace`], the per-stage timing of the host side of a request;
 //! * `PATH`: [`search_path`], the executable lookup of the preflight;
 //! * `XDG_CONFIG_HOME`, `HOME`: [`config_home`], where the user systemd unit goes;
-//! * every `STRATA_*`: [`strata_variable_names`], scrubbed from the environment of a provisioning child.
+//! * every `LELEKA_*`: [`leleka_variable_names`], scrubbed from the environment of a provisioning child.
 
 use std::{env::VarError, ffi::OsString, path::PathBuf};
 
@@ -78,22 +78,22 @@ pub fn hub_token() -> Result<Option<String>, crate::BoxError> {
     }
 }
 
-/// The checkpoint revision of the MTP pack (`STRATA_MTP_REVISION`), `None` when unset or empty.
+/// The checkpoint revision of the MTP pack (`LELEKA_MTP_REVISION`), `None` when unset or empty.
 pub fn mtp_revision() -> Option<String> {
-    std::env::var("STRATA_MTP_REVISION").ok().filter(|revision| !revision.is_empty())
+    std::env::var("LELEKA_MTP_REVISION").ok().filter(|revision| !revision.is_empty())
 }
 
-/// Is `STRATA_DEBUG` set (to anything)? Then the stderr of an MCP server child is copied into the log.
+/// Is `LELEKA_DEBUG` set (to anything)? Then the stderr of an MCP server child is copied into the log.
 pub fn mcp_stderr_debug() -> bool {
-    std::env::var_os("STRATA_DEBUG").is_some()
+    std::env::var_os("LELEKA_DEBUG").is_some()
 }
 
-/// Is `STRATA_DEBUG_FAILED_OUTPUT` exactly `1`? Then the text of a failed streaming tool turn is logged (model output).
+/// Is `LELEKA_DEBUG_FAILED_OUTPUT` exactly `1`? Then the text of a failed streaming tool turn is logged (model output).
 pub fn debug_failed_output() -> bool {
-    std::env::var_os("STRATA_DEBUG_FAILED_OUTPUT").is_some_and(|value| value == "1")
+    std::env::var_os("LELEKA_DEBUG_FAILED_OUTPUT").is_some_and(|value| value == "1")
 }
 
-/// What `STRATA_STAGE_TRACE` asks of the stage timer.
+/// What `LELEKA_STAGE_TRACE` asks of the stage timer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StageTrace {
     /// Unset or any other value: no clock reads.
@@ -104,9 +104,9 @@ pub enum StageTrace {
     SpansAndLog,
 }
 
-/// The mode `STRATA_STAGE_TRACE` selects.
+/// The mode `LELEKA_STAGE_TRACE` selects.
 pub fn stage_trace() -> StageTrace {
-    match std::env::var("STRATA_STAGE_TRACE").as_deref() {
+    match std::env::var("LELEKA_STAGE_TRACE").as_deref() {
         Ok("1") => StageTrace::Spans,
         Ok("log") => StageTrace::SpansAndLog,
         _ => StageTrace::Off,
@@ -128,7 +128,7 @@ pub fn config_home() -> Result<PathBuf, String> {
     }
 }
 
-/// The names of the variables that start with `STRATA_` (a child that must not inherit the operator's overrides).
-pub fn strata_variable_names() -> Vec<OsString> {
-    std::env::vars_os().map(|(name, _)| name).filter(|name| name.to_string_lossy().starts_with("STRATA_")).collect()
+/// The names of the variables that start with `LELEKA_` (a child that must not inherit the operator's overrides).
+pub fn leleka_variable_names() -> Vec<OsString> {
+    std::env::vars_os().map(|(name, _)| name).filter(|name| name.to_string_lossy().starts_with("LELEKA_")).collect()
 }

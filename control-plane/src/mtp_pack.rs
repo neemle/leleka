@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn checks_sparse_files_without_loading_payloads() {
-        let dir = std::env::temp_dir().join(format!("strata-mtp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("leleka-mtp-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let (text, bytes) = fixture();
         fs::write(dir.join("dense.txt"), text).unwrap();

@@ -58,7 +58,7 @@ class SamplesAndCli(unittest.TestCase):
         vanilla = load("sample_component_startup_vanilla.json")
         self.assertNotIn("kernel_lines", vanilla)
         self.assertEqual(vanilla["vanilla_cpu_family"]["printed"], "none printed")
-        self.assertEqual(vanilla["vanilla_cpu_family"]["control"]["env"], "STRATA_FORCE_AVX2=1")
+        self.assertEqual(vanilla["vanilla_cpu_family"]["control"]["env"], "LELEKA_FORCE_AVX2=1")
 
     def test_startup_has_no_context_length_requirement(self):
         schema = C.load_schema()

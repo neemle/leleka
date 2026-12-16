@@ -3,7 +3,7 @@
 //! The Original's Python server takes every sampling field from the top level of the request body
 //! (`StrataEngine.sampling_keys`): `temperature`, `top_p`, `top_k`, `min_p`, `repetition_penalty`,
 //! `frequency_penalty`, `presence_penalty`, `penalty_last_n`, `seed`, plus the engine knobs
-//! `strata_tune` and `experimental_speed_projection`, and `reasoning_budget_tokens`. This module
+//! `engine_tune` and `experimental_speed_projection`, and `reasoning_budget_tokens`. This module
 //! validates them against the Original's defaults and ranges (`leleka-sampler-ref`) and turns them
 //! into the `GEN` request. Chat and Messages forward those keys verbatim into the native Responses
 //! request, so one type validates everything.
@@ -12,7 +12,7 @@ use leleka_sampler_ref::RequestSampling;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-/// Per-request engine tuning (`strata_tune` in the Python server): the PCIe share of
+/// Per-request engine tuning (`engine_tune` in the Python server): the PCIe share of
 /// missed experts and the draft-probability floor, both in `0..=1`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct EngineTune {
@@ -30,7 +30,7 @@ pub const EXTENSION_KEYS: [&str; 10] = [
     "presence_penalty",
     "penalty_last_n",
     "seed",
-    "strata_tune",
+    "engine_tune",
     "experimental_speed_projection",
     "reasoning_budget_tokens",
 ];
@@ -48,7 +48,7 @@ pub fn split_extensions(mut body: Value) -> (Value, Map<String, Value>) {
     (body, extensions)
 }
 
-/// `strata_tune`: engine settings for this request only (setup's calibration).
+/// `engine_tune`: engine settings for this request only (setup's calibration).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Tune {
@@ -72,11 +72,11 @@ pub fn validate_tune(tune: &Tune) -> Result<(), (&'static str, &'static str)> {
     ] {
         if value.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {
             return Err((
-                "strata_tune",
+                "engine_tune",
                 if name == "pcie_frac" {
-                    "strata_tune.pcie_frac must be between 0 and 1"
+                    "engine_tune.pcie_frac must be between 0 and 1"
                 } else {
-                    "strata_tune.spec_min_p must be between 0 and 1"
+                    "engine_tune.spec_min_p must be between 0 and 1"
                 },
             ));
         }
@@ -124,7 +124,7 @@ mod tests {
     fn extensions_are_split_out_of_adapter_bodies() {
         let (rest, extensions) = split_extensions(json!({
             "model": "m", "temperature": 0.5, "top_k": 40, "seed": 3, "min_p": null,
-            "strata_tune": {"pcie_frac": 0.1}
+            "engine_tune": {"pcie_frac": 0.1}
         }));
         assert_eq!(rest, json!({"model": "m", "temperature": 0.5}));
         assert_eq!(extensions.len(), 4);

@@ -1,4 +1,4 @@
-//! Stager configuration and its source: ring/thread sizing from STRATA_STAGER_* settings, the job type naming one
+//! Stager configuration and its source: ring/thread sizing from LELEKA_STAGER_* settings, the job type naming one
 //! layer and expert, and how a bank or file source validates itself and turns a job into a raw copy job.
 
 use super::{
@@ -21,8 +21,8 @@ impl OriginalStagerOptions {
             if negative { value.saturating_neg() } else { value }
         }
         Self {
-            ring_override: crate::settings::var("STRATA_STAGER_RING").ok().as_deref().map(atoi),
-            thread_override: crate::settings::var("STRATA_STAGER_THREADS").ok().as_deref().map(atoi),
+            ring_override: crate::settings::var("LELEKA_STAGER_RING").ok().as_deref().map(atoi),
+            thread_override: crate::settings::var("LELEKA_STAGER_THREADS").ok().as_deref().map(atoi),
         }
     }
     pub(super) fn dimensions(self) -> (usize, usize) {

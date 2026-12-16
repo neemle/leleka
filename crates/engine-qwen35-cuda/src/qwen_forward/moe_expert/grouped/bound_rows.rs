@@ -201,7 +201,7 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         projection: &mut GroupProjection<'_, '_, 'ctx>,
     ) -> Result<()> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if cache.uses_strata_adaptive_experts() {
+        if cache.uses_adaptive_experts() {
             let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
             let prepared = self.prepared;
             let ExpertGroupPlan { groups, origins } = projection.plan;

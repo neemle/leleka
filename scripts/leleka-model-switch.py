@@ -202,7 +202,7 @@ class Host:
             for item in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0'):
                 key, _, value = item.partition(b'=')
                 key = key.decode()
-                if key.startswith('STRATA_') or key in {'LD_LIBRARY_PATH', 'CUDA_VISIBLE_DEVICES'}:
+                if key.startswith('LELEKA_') or key in {'LD_LIBRARY_PATH', 'CUDA_VISIBLE_DEVICES'}:
                     env[key] = value.decode()
             recipe = {'cwd': str(Path(f'/proc/{pid}/cwd').resolve()), 'env': env,
                       'binary': str(self.binary), 'config': str(self.config)}
@@ -417,7 +417,7 @@ class Host:
             if backend == 'native':
                 with urllib.request.urlopen('http://127.0.0.1:18082/status', timeout=3) as response:
                     value = json.load(response)
-                return value.get('service') == 'leleka-control-plane' and value.get('model') == 'strata-native-iq3-s' and value.get('ready') is True
+                return value.get('service') == 'leleka-control-plane' and value.get('model') == 'leleka-native-iq3-s' and value.get('ready') is True
             models = (self.q if backend == 'llama' else self.s).api('/v1/models')['data']
             return len(models) == 1 and (backend != 'llama' or models[0]['id'] == target['id'] + '--' + target['layout'] + 'k')
         except (OSError, ValueError, KeyError, RuntimeError, http.client.HTTPException):

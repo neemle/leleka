@@ -1,4 +1,4 @@
-//! SIDE_MIXER, QSA part (upstream `STRATA_SIDE_MIXER=2`): the branches of a sparse-attention layer of the graph.
+//! SIDE_MIXER, QSA part (upstream `LELEKA_SIDE_MIXER=2`): the branches of a sparse-attention layer of the graph.
 //!
 //! In the literal order the layer is one chain on the capture stream. Its indexer chain (indexer key, tail snapshot,
 //! indexer append, indexer query path, block scores and top-k) reads only the layer's mixed activations and the

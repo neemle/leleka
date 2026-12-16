@@ -48,6 +48,6 @@ pub(super) fn response_headers(result: &mut Response, is_sse: bool, deployment: 
     result.headers_mut().insert("cache-control", "no-store".parse().unwrap());
     // IDs are validated as HTTP values instead of panicking on administrator input.
     if let Ok(id) = deployment.parse() {
-        result.headers_mut().insert("x-strata-deployment", id);
+        result.headers_mut().insert("x-leleka-deployment", id);
     }
 }

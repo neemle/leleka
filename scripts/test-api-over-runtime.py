@@ -6,7 +6,7 @@
     python3 scripts/test-api-over-runtime.py target/debug/leleka-api target/debug/examples/fake_runtime
 
 Each smoke keeps its own assertions; only the engine moves. Normally the smoke's scripted `engine.sh` is
-leleka-api's child process speaking token ids on stdio. With STRATA_TEST_FAKE_RUNTIME set (done here) the
+leleka-api's child process speaking token ids on stdio. With LELEKA_TEST_FAKE_RUNTIME set (done here) the
 smoke starts `fake_runtime` instead: a real `leleka.runtime.v1` gRPC server (`RuntimeServer`) whose engine
 is the same `engine.sh`, and runs `leleka-api` with a `runtime` block, so the HTTP API is exercised in
 front of text-in/text-out gRPC. Test tooling only; nothing here is part of serving. Not a GPU or model result.
@@ -36,7 +36,7 @@ def main():
         sys.exit(__doc__)
     binary, fake = (str(Path(arg).resolve()) for arg in sys.argv[1:])
     scripts = Path(__file__).parent
-    env = dict(os.environ, STRATA_TEST_FAKE_RUNTIME=fake)
+    env = dict(os.environ, LELEKA_TEST_FAKE_RUNTIME=fake)
     failed = []
     for name in SMOKES:
         started = time.monotonic()

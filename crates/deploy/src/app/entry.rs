@@ -16,7 +16,7 @@ built for    {}, {} profile",
         env!("CARGO_PKG_VERSION"),
         env!("LELEKA_BUILD_COMMIT"),
         env!("LELEKA_BUILD_TREE"),
-        env!("LELEKA_BUILD_STRATA_PIN"),
+        env!("LELEKA_BUILD_LELEKA_PIN"),
         env!("LELEKA_BUILD_TARGET"),
         env!("LELEKA_BUILD_PROFILE"),
     )

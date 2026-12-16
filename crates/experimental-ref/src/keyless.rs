@@ -1,4 +1,4 @@
-//! Keyless / V-only QSA (`STRATA_KEYLESS_ROUTING`, charter G7): the routing-matrix
+//! Keyless / V-only QSA (`LELEKA_KEYLESS_ROUTING`, charter G7): the routing-matrix
 //! artifact (`SKLROUT1`, `src/core/keyless.cpp`), the in-place query routing kernel (`keyless.cu`) and the
 //! positional key reconstruction the V-only attention performs (`attn_chunk_kernel<4>`).
 //!

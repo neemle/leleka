@@ -5,7 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Grpc.Core;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 public sealed class ConnectionWindow : Window
 {

@@ -2,7 +2,7 @@
 //! watchdog thread in `src/program/generate.cpp` (`--serve`).
 //!
 //! The engine's host loop and the GPU wait on each other through flags; a protocol bug there does
-//! not crash, it spins. A request whose heartbeat stops for `STRATA_WATCHDOG_S` seconds (default 60,
+//! not crash, it spins. A request whose heartbeat stops for `LELEKA_WATCHDOG_S` seconds (default 60,
 //! `0` = off) ends the engine with the stage it was stuck in, so the server starts it again instead
 //! of hanging. Tokens, prompt chunks and verify windows *beat*; `ticks` (layers served) tells a slow
 //! step from a stopped one in the report.
@@ -10,7 +10,7 @@
 //! [`StallWatchdog`] is the thread's decision logic with injected time: poll it once a second with
 //! a snapshot of the progress counters. [`Stage`] formats the stage text of the report.
 
-/// `STRATA_WATCHDOG_S` default: one step (a prompt layer, a verify window) takes seconds.
+/// `LELEKA_WATCHDOG_S` default: one step (a prompt layer, a verify window) takes seconds.
 pub const DEFAULT_LIMIT_S: i64 = 60;
 
 /// C `atoi`: optional whitespace and sign, then digits; anything else is `0`.

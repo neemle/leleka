@@ -28,7 +28,7 @@ def main():
     fixture = load('fixture', 'smoke-worker-cancel.py')
     binary = str(Path(sys.argv[1]).resolve())
     script = Path(__file__).with_name('replay-live-responses.py')
-    with tempfile.TemporaryDirectory(prefix='strata-live-replay-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-live-replay-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         key = 'fixture-private-key-not-in-captures-0001'
@@ -55,10 +55,10 @@ done
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
         origin = f'http://127.0.0.1:{port}'
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_MODEL_ID': 'fixture', 'STRATA_API_KEY_FILE': str(root / 'key'),
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_MAX_WORKER_RESTARTS': '0'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_MODEL_ID': 'fixture', 'LELEKA_API_KEY_FILE': str(root / 'key'),
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_MAX_WORKER_RESTARTS': '0'}
         function = {'type': 'function', 'name': 'lookup', 'parameters': {'type': 'object',
                     'properties': {'key': {'type': 'string'}}, 'required': ['key'], 'additionalProperties': False}}
         base = {'model': 'fixture', 'max_output_tokens': 1024, 'reasoning': {'effort': 'none'}, 'tools': [function]}
@@ -69,7 +69,7 @@ done
              'tool_results': ['CONFIRMED-731'], 'expect': [{'type': 'text', 'text': 'CONFIRMED-731'}]}]}
         suite = root / 'episode.json'
         suite.write_text(json.dumps(episode))
-        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
+        env = fixture.runtime_stack(env, root)  # no-op unless LELEKA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             try:

@@ -112,7 +112,7 @@ json.dump(c, open(p, "w"), indent=2)
 print("request_limits", c["request_limits"], "health", c["health"], "restart", c["restart"], "logs", c["logs"])
 PY
 "$BIN/leleka" up --dry-run $COMMON 2>&1 | grep -E 'engine environment|mode:' | cut -c1-400
-python3 - "$RUN/state/strata.json" "$STALL" <<'PY'
+python3 - "$RUN/state/api.json" "$STALL" <<'PY'
 import json, sys
 p, stall = sys.argv[1], int(sys.argv[2])
 c = json.load(open(p)); c["runtime"]["stall_timeout_s"] = stall; json.dump(c, open(p, "w"), indent=2)

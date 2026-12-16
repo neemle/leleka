@@ -6,7 +6,7 @@ use super::*;
 use serde_json::json;
 
 fn temp(name: &str) -> PathBuf {
-    let dir = env::temp_dir().join(format!("strata-config-{}-{name}", std::process::id()));
+    let dir = env::temp_dir().join(format!("leleka-config-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -48,10 +48,10 @@ fn control_vector_file(dir: &Path, name: &str, architecture: &str, kind: u32, el
 
 fn serving_settings_json() -> serde_json::Value {
     json!({
-        "model": "strata-test",
-        "aliases": ["gpt-local", " strata-test ", "gpt-local"],
+        "model": "leleka-test",
+        "aliases": ["gpt-local", " leleka-test ", "gpt-local"],
         "cors_origins": ["https://chat.example.com/", "*"],
-        "trusted_origins": "https://strata.example.com",
+        "trusted_origins": "https://leleka.example.com",
         "sampling": {"temperature": 0.6, "top_k": 30, "nonsense": 1},
         "reasoning_budget_tokens": 128,
         "engine": {"executable": "/bin/engine", "lazy_load": true, "idle_unload_s": 90,
@@ -73,7 +73,7 @@ fn serving_settings_are_read_and_checked_at_start() {
     let config = load(&dir, serving_settings_json()).unwrap();
     assert_eq!(config.aliases, vec!["gpt-local"]);
     assert_eq!(config.cors_origins, vec!["https://chat.example.com", "*"]);
-    assert_eq!(config.trusted_origins, vec!["https://strata.example.com"]);
+    assert_eq!(config.trusted_origins, vec!["https://leleka.example.com"]);
     assert!(!config.api_monitor, "the request monitor is opt-in");
     assert_eq!(config.sampling.sampling.top_k, Some(30));
     assert_eq!(config.sampling.ignored, vec!["nonsense"]);

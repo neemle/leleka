@@ -103,7 +103,7 @@ fi
 echo "profile=$LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE sha256=$PROFILE_SHA256 pinned=$PINNED_PROFILE_SHA256 state=$PROFILE_NOTE" >"$OUT/expert-profile.sha256"
 export LELEKA_SERVE_PROFILE=1 LELEKA_GRAPH_EXEC_REUSE=off RUST_BACKTRACE=1
 # synthetic prompts only: log the generated text when a streamed tool turn fails (operator debugging switch)
-export STRATA_DEBUG_FAILED_OUTPUT=1
+export LELEKA_DEBUG_FAILED_OUTPUT=1
 
 cat >"$STATE/daemon.json" <<EOF
 {"schema_version":1,"listen":"127.0.0.1:18080","token_env":"LELEKA_GATEWAY_TOKEN",
@@ -111,7 +111,7 @@ cat >"$STATE/daemon.json" <<EOF
    "artifact_digest":"sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3"}]}
 EOF
 TOK=$STATE/tokenizer-assets
-cat >"$STATE/strata.json" <<EOF
+cat >"$STATE/api.json" <<EOF
 {"bind":"127.0.0.1:8081","api_key_file":"$KEYFILE","model":"qwen-iq3","shutdown_grace_s":10,
  "runtime":{"address":"127.0.0.1:18766","token_env":"LELEKA_RUNTIME_TOKEN","tokenizer_dir":"$TOK/tokenizer",
   "model":{"family":"qwen4exp","architecture":"qwen4exp","weight_format":"gguf:iq3_s",
@@ -122,7 +122,7 @@ EOF
 # The Original drafts over the 106k-row draft vocabulary of the MTP pack (draft_vocab.bin); without --mtp-rt-dir the engine drafts over the
 # full 248k-row head (found by the ledger agent; jobs 943b / 945 ran without it). E2E_NO_RT_DIR=1 reproduces the old behaviour.
 RT_ARG="--mtp-rt-dir $A/data/mtp-rt"; [ "${E2E_NO_RT_DIR:-}" = 1 ] && RT_ARG=""
-PID_INF= PID_DAE= PID_STR=
+PID_INF= PID_DAE= PID_API=
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 stop_one() { # name pid grace
   local name=$1 pid=$2 grace=$3
@@ -133,7 +133,7 @@ stop_one() { # name pid grace
 }
 cleanup() {
   log "shutting down"
-  stop_one leleka-api "$PID_STR" 30
+  stop_one leleka-api "$PID_API" 30
   stop_one leleka-daemon "$PID_DAE" 30
   stop_one leleka-inference "$PID_INF" 120
   sleep 2
@@ -196,19 +196,19 @@ log "model ready after ${LOAD_S}s"
 echo "load_seconds=$LOAD_S" >"$OUT/load.txt"
 
 # ---- API ---------------------------------------------------------------------------------------------------------
-eval "\"$BIN/leleka-api\" serve --config \"$STATE/strata.json\" $CLOSE_FD >\"$OUT/leleka-api.log\" 2>&1 &"
-PID_STR=$!
+eval "\"$BIN/leleka-api\" serve --config \"$STATE/api.json\" $CLOSE_FD >\"$OUT/leleka-api.log\" 2>&1 &"
+PID_API=$!
 if ! "$BIN/leleka-api" wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$KEYFILE" --timeout-s 180 >"$OUT/wait-ready.log" 2>&1; then
   log "leleka-api never became ready"; tail -20 "$OUT/wait-ready.log"; tail -30 "$OUT/leleka-api.log"; exit 6
 fi
 log "leleka-api ready"
-echo "pids inference=$PID_INF daemon=$PID_DAE strata=$PID_STR"
+echo "pids inference=$PID_INF daemon=$PID_DAE api=$PID_API"
 rss() { awk '/VmRSS/{print int($2/1024)" MiB"}' /proc/$1/status; }
-log "rss after load: inference $(rss "$PID_INF"), leleka-api $(rss "$PID_STR"), gpu $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
+log "rss after load: inference $(rss "$PID_INF"), leleka-api $(rss "$PID_API"), gpu $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
 
 # ---- client ------------------------------------------------------------------------------------------------------
 if [ -n "${E2E_STATUS_FILE:-}" ]; then bash "$HERE/status_writer.sh" "$OUT" "$E2E_STATUS_FILE" "${E2E_STATUS_S:-60}" >/dev/null 2>&1 & PID_STATUS=$!; fi
-bash "$HERE/sample_env.sh" "$OUT/env.tsv" "${E2E_SAMPLE_S:-30}" "inference=$PID_INF" "strata=$PID_STR" "daemon=$PID_DAE" >/dev/null 2>&1 &
+bash "$HERE/sample_env.sh" "$OUT/env.tsv" "${E2E_SAMPLE_S:-30}" "inference=$PID_INF" "api=$PID_API" "daemon=$PID_DAE" >/dev/null 2>&1 &
 PID_SAMPLER=$!
 if [ -n "${E2E_RUN_CMD:-}" ]; then
   # an external client (the Codex CLI jobs): it gets the base URL and a key variable; the key file stays private
@@ -217,7 +217,7 @@ if [ -n "${E2E_RUN_CMD:-}" ]; then
   RC=${PIPESTATUS[0]}
 else
   python3 -I "$CLIENT" --base http://127.0.0.1:8081 --key-file "$KEYFILE" --model qwen-iq3 --out "$OUT/results.json" \
-    --scenarios "${E2E_SCENARIOS:-all}" --context-dir "$CONTEXT" --pids "inference=$PID_INF,strata=$PID_STR,daemon=$PID_DAE" ${E2E_CLIENT_ARGS:-} 2>&1 | tee "$OUT/client.log"
+    --scenarios "${E2E_SCENARIOS:-all}" --context-dir "$CONTEXT" --pids "inference=$PID_INF,api=$PID_API,daemon=$PID_DAE" ${E2E_CLIENT_ARGS:-} 2>&1 | tee "$OUT/client.log"
   RC=${PIPESTATUS[0]}
 fi
 kill "$PID_SAMPLER" ${PID_STATUS:-} 2>/dev/null

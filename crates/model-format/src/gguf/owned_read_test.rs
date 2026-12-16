@@ -10,7 +10,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("strata-owned-read-{}-{nonce}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("leleka-owned-read-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("tiny.gguf");
         let mut bytes = b"GGUF".to_vec();

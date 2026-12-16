@@ -122,11 +122,11 @@ def loader_probe(binary, probe, audit, container=False):
     glibc = runtime.check_glibc({'engine_elf_audit': audit},
         runtime.isolated_run(runtime.BASE, ['GNU_LIBC_VERSION'], entrypoint='getconf'))
     image_id = runtime.docker('image', 'inspect', '--format', '{{.Id}}', runtime.BASE).stdout.strip()
-    name = 'strata-package-probe-' + uuid.uuid4().hex
+    name = 'leleka-package-probe-' + uuid.uuid4().hex
     staging_name = name + '-stage'
     volume = name
     try:
-        with tempfile.TemporaryDirectory(prefix='strata-package-probe-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='leleka-package-probe-') as tmp:
             copied = Path(tmp) / 'cli'
             shutil.copyfile(binary, copied)
             copied.chmod(0o755)
@@ -227,9 +227,9 @@ def assemble(args):
                 checker = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(checker)
                 audit = checker.inspect(engine)
-            env = dict(os.environ, STRATA_EMBED_ENGINE_PATH=str(engine),
-                       STRATA_EMBED_ENGINE_SHA256=args.sha256,
-                       STRATA_EMBED_ENGINE_REVISION=args.revision,
+            env = dict(os.environ, LELEKA_EMBED_ENGINE_PATH=str(engine),
+                       LELEKA_EMBED_ENGINE_SHA256=args.sha256,
+                       LELEKA_EMBED_ENGINE_REVISION=args.revision,
                        CARGO_TARGET_DIR=str(target_dir), CUDA_VISIBLE_DEVICES='')
             env.pop('LD_LIBRARY_PATH', None)
             subprocess.run(['cargo', 'build', '--manifest-path', str(REPO / 'control-plane/Cargo.toml'),

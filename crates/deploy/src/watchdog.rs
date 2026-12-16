@@ -7,7 +7,7 @@
 //! * **API unreachable** for `fail`: the API process is wedged (not the engine); restart the API.
 //! * **worker not ready** for `fail`: the API lost the engine (its stream broke, or the engine stopped answering its
 //!   health check) and did not get it back; restart the engine. A request that stalls reaches this state by itself: the
-//!   API cancels a generation with no event for `stall_timeout_s` (`strata.json`, set by `leleka up`), and an engine
+//!   API cancels a generation with no event for `stall_timeout_s` (`api.json`, set by `leleka up`), and an engine
 //!   that does not answer the cancellation is declared lost.
 //! * **a request active for longer than `max_request`**: the API's own deadline (`generation_timeout_s`) should have
 //!   ended it; if it is still active, nothing is moving; restart the engine.

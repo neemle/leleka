@@ -66,10 +66,10 @@ pub(super) fn observed_threads() -> Vec<(String, Option<usize>)> {
 
 pub(super) fn is_managed_name(name: &str) -> bool {
     let up = name.to_ascii_uppercase();
-    up.starts_with("STRATA_") || up.starts_with("LELEKA_")
+    up.starts_with("LELEKA_")
 }
 
-/// Every STRATA_* / LELEKA_* variable the process sees.
+/// Every LELEKA_* variable the process sees.
 pub(super) fn managed_env_now() -> BTreeMap<String, String> {
     std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))

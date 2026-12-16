@@ -92,7 +92,7 @@ impl Fixture {
         config.shutdown_grace_s = 3;
         fs::write(paths.run_config(), to_file_text(&config)).unwrap();
         fs::write(paths.daemon_config(), to_file_text(&config.daemon_json())).unwrap();
-        fs::write(paths.strata_config(), to_file_text(&config.strata_json())).unwrap();
+        fs::write(paths.api_config(), to_file_text(&config.api_json())).unwrap();
     }
 
     fn leleka(&self) -> PathBuf {

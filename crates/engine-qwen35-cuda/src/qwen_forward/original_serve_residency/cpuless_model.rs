@@ -63,7 +63,7 @@ impl ExpertTierConfig {
     fn cpu_leg_switch(&self, memory: &MemorySettings) -> Option<&'static str> {
         let switches = [
             (self.pcie_num() < EVERY_MISS, "LELEKA_ORIGINAL_SERVE_PCIE_FRAC below 1"),
-            (self.strata_pcie_auto.is_some(), "LELEKA_ORIGINAL_SERVE_PCIE_AUTO"),
+            (self.pcie_auto_policy.is_some(), "LELEKA_ORIGINAL_SERVE_PCIE_AUTO"),
             (memory.pcie_auto_on || memory.pcie_auto_lag, "LELEKA_PCIE_AUTO"),
             (memory.pcie_locked_only, "LELEKA_PCIE_LOCKED_ONLY"),
         ];

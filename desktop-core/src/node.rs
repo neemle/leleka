@@ -16,7 +16,7 @@ use tonic::{
 use tower::ServiceExt;
 
 pub mod proto {
-    tonic::include_proto!("strata.node.v1");
+    tonic::include_proto!("leleka.node.v1");
 }
 use proto::{
     node_server::{Node, NodeServer},

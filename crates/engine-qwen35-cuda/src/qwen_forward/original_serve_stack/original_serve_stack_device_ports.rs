@@ -253,7 +253,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     fn pcie_num_for_report(&self) -> u32 {
         self.tier
             .residency
-            .strata_pcie_auto
+            .pcie_auto_policy
             .as_ref()
             .map(|s| s.pcie_num())
             .or_else(|| self.tier.residency.pcie_lag.as_ref().map(|l| l.pcie_num()))

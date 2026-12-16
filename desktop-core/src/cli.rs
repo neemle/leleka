@@ -1,4 +1,4 @@
-//! Command line parts of the `strata-desktop` binary: one module per long-running command.
+//! Command line parts of the `leleka-desktop` binary: one module per long-running command.
 use std::{fs::File, io::Read};
 
 pub(crate) mod node;
@@ -7,18 +7,18 @@ pub(crate) mod tunnel;
 pub(crate) mod worker;
 
 pub(crate) const HELP: &str = concat!(
-    "strata-desktop hardware\n",
-    "strata-desktop plan REQUIREMENTS.json [--hardware SNAPSHOT.json]\n",
-    "strata-desktop remote-inspect SSH_PROFILE.json\n",
-    "strata-desktop ssh-tunnel TUNNEL_PROFILE.json\n",
-    "strata-desktop remote-install INSTALL.json\n",
-    "strata-desktop remote-activate ACTIVATION.json\n",
-    "strata-desktop validate-worker WORKER.json\n",
-    "strata-desktop gateway POOL.json\n",
-    "strata-desktop node --listen 127.0.0.1:0 --token-env ENV [--pool POOL.json | --worker-profile FILE ",
+    "leleka-desktop hardware\n",
+    "leleka-desktop plan REQUIREMENTS.json [--hardware SNAPSHOT.json]\n",
+    "leleka-desktop remote-inspect SSH_PROFILE.json\n",
+    "leleka-desktop ssh-tunnel TUNNEL_PROFILE.json\n",
+    "leleka-desktop remote-install INSTALL.json\n",
+    "leleka-desktop remote-activate ACTIVATION.json\n",
+    "leleka-desktop validate-worker WORKER.json\n",
+    "leleka-desktop gateway POOL.json\n",
+    "leleka-desktop node --listen 127.0.0.1:0 --token-env ENV [--pool POOL.json | --worker-profile FILE ",
     "[--journal PRIVATE_PATH] | --stdio-lifetime]\n",
-    "strata-desktop node-proxy --listen 127.0.0.1:18765 --node 127.0.0.1:18766 --token-env ENV\n",
-    "strata-desktop worker --node 127.0.0.1:18766 --token-env ENV status|start UUID|stop UUID|operation UUID\n",
+    "leleka-desktop node-proxy --listen 127.0.0.1:18765 --node 127.0.0.1:18766 --token-env ENV\n",
+    "leleka-desktop worker --node 127.0.0.1:18766 --token-env ENV status|start UUID|stop UUID|operation UUID\n",
     "Inventory and planning are read-only. Gateway serves configured loopback workers; it does not start or ",
     "replace models."
 );

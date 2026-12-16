@@ -65,7 +65,7 @@ pub(crate) struct ShareChange {
 
 /// The controller: the current share in 256ths and the pool time read so far.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct StrataPcieAuto {
+pub(crate) struct PcieAutoPolicy {
     inputs: PcieAutoInputs,
     pcie_num: u32,
     live: bool,
@@ -86,7 +86,7 @@ pub(crate) fn balanced_share(link_gbps: f64, pool_gbps: f64) -> f64 {
     ((balance * SHARE_STEPS_PER_UNIT).round() / SHARE_STEPS_PER_UNIT).clamp(MIN_SHARE, MAX_SHARE)
 }
 
-impl StrataPcieAuto {
+impl PcieAutoPolicy {
     pub(crate) fn new(inputs: PcieAutoInputs, start_num: u32) -> Self {
         Self {
             inputs,

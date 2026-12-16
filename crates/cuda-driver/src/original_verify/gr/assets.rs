@@ -16,7 +16,7 @@ pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     vec![&GR_FUSED, &GR_NORM, &GR_POST, &PLE_BATCH, &proj::BF16, &proj::HEAD_NATIVE, &proj::HEAD_IQ]
 }
 impl GrVariant {
-    /// `env_variant()`: `STRATA_HC_SPLIT` unset / empty / other = staged, `0` plain, `1` split.
+    /// `env_variant()`: `LELEKA_HC_SPLIT` unset / empty / other = staged, `0` plain, `1` split.
     /// `fused_gr_check` may still lower the choice for a card where the check disagrees; the
     /// runtime passes the variant that check settled on.
     #[cfg(test)]

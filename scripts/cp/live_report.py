@@ -4,7 +4,7 @@
     live_report.py LIVE.txt ARM=SERVER_LOG [ARM=SERVER_LOG ...]
 
 LIVE.txt holds `LIVE {json}` lines (one per request, with the client's unix-ms send/done times). Each SERVER_LOG is the stderr of a
-`leleka-api serve` run with STRATA_STAGE_TRACE=log: `stage NAME MS t_unix_ms=END`, `generation start: t_unix_ms=T ...` and
+`leleka-api serve` run with LELEKA_STAGE_TRACE=log: `stage NAME MS t_unix_ms=END`, `generation start: t_unix_ms=T ...` and
 `generation done: ... prompt_ms=P ...` lines. A turn is joined with the lines of its arm's log that fall inside [send, done].
 
 Per turn the client's time to the first token splits into

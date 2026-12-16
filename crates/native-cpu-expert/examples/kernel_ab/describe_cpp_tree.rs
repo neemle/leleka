@@ -18,7 +18,7 @@ pub(super) fn describe_cpp_tree(d: &Json) -> String {
             .map(|(k, v)| format!("{k}={}", if let Json::Str(s) = v { s.as_str() } else { "?" }))
             .collect::<Vec<_>>()
             .join(" "),
-        _ => "no STRATA_* variable set (STRATA_NO_IQ512, STRATA_NO_IQ256 and STRATA_IQ_GATHER unset)".to_owned(),
+        _ => "no LELEKA_* variable set (LELEKA_NO_IQ512, LELEKA_NO_IQ256 and LELEKA_IQ_GATHER unset)".to_owned(),
     };
     format!(
         "avx2_ok={} avx512_ok={} iq512_gather_on={} iq256_gather_setting={}; {env}",
@@ -30,7 +30,7 @@ pub(super) fn describe_cpp_tree(d: &Json) -> String {
 }
 
 /// Parses a process's KAB1-time JSON and checks it against the cell that was started: writer, tree, manifest and input
-/// hashes, case, pin, and that the effective STRATA_* / LELEKA_* environment is exactly the cell's.
+/// hashes, case, pin, and that the effective LELEKA_* environment is exactly the cell's.
 pub(super) fn parse_proc_json(p: &Proc, bytes: &[u8], expect: &Expect) -> Result<ProcOut, String> {
     let j = parse_json(bytes)?;
     let name = p.name();

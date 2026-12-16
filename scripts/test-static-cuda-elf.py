@@ -17,7 +17,7 @@ spec.loader.exec_module(audit)
                      'Linux C compiler and readelf required')
 class ElfGateTests(unittest.TestCase):
     def test_dependency_closure_and_host_path_rejection(self):
-        with tempfile.TemporaryDirectory(prefix='strata-elf-gate-') as directory:
+        with tempfile.TemporaryDirectory(prefix='leleka-elf-gate-') as directory:
             root = Path(directory)
             source = root / 'fixture.c'
             source.write_text('#include <stdio.h>\nint main(void) { puts("fixture"); return 0; }\n')

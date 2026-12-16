@@ -148,10 +148,10 @@ else
   # ---- vanilla Strata 0.2.6 (launcher + engine 0.1.50), shipped defaults unless CMP_VANILLA_LOSSY=0; state redirected into the run directory ----------
   export XDG_CONFIG_HOME=$STK/xdg-config XDG_STATE_HOME=$STK/xdg-state
   mkdir -p "$XDG_CONFIG_HOME/strata" "$XDG_STATE_HOME"; cp ~/.config/strata/settings.json "$XDG_CONFIG_HOME/strata/"
-  if [ "${CMP_VANILLA_LOSSY:-1}" = 1 ]; then unset STRATA_ROUTE_TAIL_SKIP STRATA_PREFILL_CPU_SHARE; else export STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0; fi
-  unset STRATA_DECODE_TIMING STRATA_VERIFY_PROFILE
+  if [ "${CMP_VANILLA_LOSSY:-1}" = 1 ]; then unset LELEKA_ROUTE_TAIL_SKIP LELEKA_PREFILL_CPU_SHARE; else export LELEKA_ROUTE_TAIL_SKIP=0 LELEKA_PREFILL_CPU_SHARE=0; fi
+  unset LELEKA_DECODE_TIMING LELEKA_VERIFY_PROFILE
   S=$HOME/work/vanilla-strata/control/bin/strata
-  { sha256sum "$HOME/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata"; cat "$HOME/work/vanilla-strata/control/VERSION" "$HOME/work/vanilla-strata/control/COMMIT" 2>/dev/null; env | grep -E '^STRATA_' | sort; } >"$STK/env.txt"
+  { sha256sum "$HOME/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata"; cat "$HOME/work/vanilla-strata/control/VERSION" "$HOME/work/vanilla-strata/control/COMMIT" 2>/dev/null; env | grep -E '^LELEKA_' | sort; } >"$STK/env.txt"
   cd "$HOME/work/vanilla-strata/control"
   t0=$(date +%s)
   timeout 2400 "$S" launch --model iq3_s --family qwen --model-path "$A/model" --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-api-key --no-tui --yes >"$STK/launch.out" 2>&1

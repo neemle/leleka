@@ -308,7 +308,7 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
         original_prompt: bool,
     ) -> Result<bool> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if original_prompt && resources.cache.uses_strata_adaptive_experts() {
+        if original_prompt && resources.cache.uses_adaptive_experts() {
             super::original_adaptive::execute_adaptive_groups(self, resources, routed, packets)?;
             return Ok(true);
         }

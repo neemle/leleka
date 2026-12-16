@@ -3,7 +3,7 @@
 //! | Rust module        | Python oracle                | what it writes                                        |
 //! |--------------------|------------------------------|-------------------------------------------------------|
 //! | `embd_bf16_pack`   | `tools/embd_bf16_pack.py`    | one-tensor BF16 token-embedding GGUF                  |
-//! | `ple_fp8_pack`     | `tools/ple_fp8_pack.py`      | one-tensor FP8 PLE table GGUF with `strata.ple.*` KVs |
+//! | `ple_fp8_pack`     | `tools/ple_fp8_pack.py`      | one-tensor FP8 PLE table GGUF with `leleka.ple.*` KVs |
 //! | `draft_vocab`      | `tools/draft_vocab.py`       | int32 token-id subset for the MTP draft head          |
 //! | `make_profile`     | `tools/make_profile.py`      | `STRP` v1 expert-cache profile                        |
 //! | `mtp_rt`           | `tools/mtp_rt.py`            | MTP `experts.bin`, `dense.bin`, `dense.txt`           |

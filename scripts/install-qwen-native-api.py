@@ -10,14 +10,14 @@ import os
 from pathlib import Path
 import tempfile
 
-MARKER = '# Strata Next native API integration v1'
-HELPER_MARKER = '# Strata Next native API client v1'
+MARKER = '# Leleka native API integration v1'
+HELPER_MARKER = '# Leleka native API client v1'
 
 
 def patched(original):
     if MARKER in original:
         return original
-    if '# Strata Next native bearer file integration v1' not in original:
+    if '# Leleka native bearer file integration v1' not in original:
         raise RuntimeError('Install native Responses first with scripts/install-qwen-native.py')
     anchors = {
         'def ctl_main():\n': '''def ctl_main():

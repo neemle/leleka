@@ -34,7 +34,7 @@ use crate::conversation::{
 pub(crate) const TURN_TOKEN: u32 = 248_045;
 
 /// Operator options of the conversation cache (generate.cpp `--prompt-cache`, `--prompt-cache-every`,
-/// `--prompt-cache-root`, `--turn-token`, `STRATA_CKPT_REREAD`).
+/// `--prompt-cache-root`, `--turn-token`, `LELEKA_CKPT_REREAD`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConversationConfig {
     /// Checkpoints kept between requests (Original default 6).
@@ -44,7 +44,7 @@ pub(crate) struct ConversationConfig {
     /// The first turn boundary of a prompt read from token 0 is checkpointed when at least N tokens in.
     pub(crate) prompt_cache_root: usize,
     pub(crate) turn_token: Option<u32>,
-    /// `STRATA_CKPT_REREAD`: read a restorable checkpoint's tokens again instead of restoring it (the check
+    /// `LELEKA_CKPT_REREAD`: read a restorable checkpoint's tokens again instead of restoring it (the check
     /// of the checkpoint: the answer must match the restored one token for token).
     pub(crate) reread_checkpoints: bool,
 }
@@ -59,7 +59,7 @@ impl ConversationConfig {
             reread_checkpoints: false,
         }
     }
-    /// `STRATA_CKPT_REREAD` (`kv.ckpt_reread`): read a restorable checkpoint again instead of restoring it.
+    /// `LELEKA_CKPT_REREAD` (`kv.ckpt_reread`): read a restorable checkpoint again instead of restoring it.
     pub(crate) fn with_reread(mut self, reread: bool) -> Self {
         self.reread_checkpoints = reread;
         self
@@ -247,7 +247,7 @@ impl<P> ServeConversation<P> {
             operator_line(&line);
         }
     }
-    /// `reread_to` of the current request (`STRATA_CKPT_REREAD`).
+    /// `reread_to` of the current request (`LELEKA_CKPT_REREAD`).
     pub(super) fn reread_to(&self) -> Option<usize> {
         self.start.as_ref().and_then(|s| s.reread_to)
     }

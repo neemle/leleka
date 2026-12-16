@@ -2,7 +2,7 @@
 
 Requirements for the first executable slice, 2026-10-04:
 
-- `strata.node.v1.Node` is the same authenticated gRPC API for local loopback and
+- `leleka.node.v1.Node` is the same authenticated gRPC API for local loopback and
   SSH-forwarded remote loopback. No public bind; no unauthenticated localhost.
 - Handshake requires protocol version 1 and returns an agent epoch, state cursor
   and advertised capabilities. Unsupported features are absent from capabilities.
@@ -45,11 +45,11 @@ require protoc, Python or .NET. Use a fresh secret of at least 32 printable ASCI
 bytes supplied through an environment variable from your credential store.
 
 ```sh
-strata-desktop node --listen 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN
+leleka-desktop node --listen 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN
 # Explicitly attach only already managed, ready and exclusively assigned workers:
-strata-desktop node --listen 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN --pool /absolute/private/pool.json
+leleka-desktop node --listen 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN --pool /absolute/private/pool.json
 # Harness-facing endpoint on the app host; --node may be an SSH-forwarded port:
-strata-desktop node-proxy --listen 127.0.0.1:18765 --node 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN
+leleka-desktop node-proxy --listen 127.0.0.1:18765 --node 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN
 ```
 
 The first two commands are alternatives. Pool schema is described in `POOL.md`;
@@ -174,11 +174,11 @@ reserved for the exclusive managed worker; the initial resource budget is a slot
 sentinel, not an estimate of memory or automatic hardware admission.
 
 ```sh
-strata-desktop node --listen 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN --worker-profile PROFILE.json
-strata-desktop worker --node 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN status
-strata-desktop worker --node 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN start OPERATION_UUID
-strata-desktop worker --node 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN operation OPERATION_UUID
-strata-desktop worker --node 127.0.0.1:18766 --token-env STRATA_NODE_TOKEN stop ANOTHER_UUID
+leleka-desktop node --listen 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN --worker-profile PROFILE.json
+leleka-desktop worker --node 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN status
+leleka-desktop worker --node 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN start OPERATION_UUID
+leleka-desktop worker --node 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN operation OPERATION_UUID
+leleka-desktop worker --node 127.0.0.1:18766 --token-env LELEKA_NODE_TOKEN stop ANOTHER_UUID
 ```
 Supply a private credential through the environment; start/stop return accepted,
 not completed. Poll operation with the same UUID; never infer success from
@@ -189,7 +189,7 @@ worker.lifecycle.v1. Existing inventory-only UI children cannot own models;
 managed nodes stay independent of UI lifetime. Profile installation remains pending; the desktop now exposes lifecycle buttons
 for an explicitly configured persistent node.
 
-The child receives STRATA_WORKER_ENDPOINT and STRATA_WORKER_MODEL alongside a
+The child receives LELEKA_WORKER_ENDPOINT and LELEKA_WORKER_MODEL alongside a
 restricted platform environment. Backend stdout/stderr are discarded. An owned
 process exit is observed within the 200 ms polling interval; runtime liveness
 beyond process exit is not yet supervised after startup. Starting a replacement

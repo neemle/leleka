@@ -149,12 +149,12 @@ fn ring_slots_is_the_original_rule() {
         "the setter's value is clamped, not honoured as STAGE"
     );
     assert_eq!(ring_slots(4096, &RingPolicy { ring_override: 9999, ..d }), RING_MAX);
-    // STRATA_PREFILL_RING wins, and exactly STAGE selects routed-only staging for any chunk size
+    // LELEKA_PREFILL_RING wins, and exactly STAGE selects routed-only staging for any chunk size
     assert_eq!(ring_slots(4096, &RingPolicy { env_ring: Some(100), ring_override: 200, ..d }), 100);
     assert_eq!(ring_slots(4096, &RingPolicy { env_ring: Some(8), ..d }), STAGE);
     assert_eq!(ring_slots(4096, &RingPolicy { env_ring: Some(0), ..d }), 16);
     assert_eq!(ring_slots(4096, &RingPolicy { env_ring: Some(-5), ..d }), 16);
-    // STRATA_PREFILL_STREAM_MIN moves the threshold
+    // LELEKA_PREFILL_STREAM_MIN moves the threshold
     assert_eq!(ring_slots(512, &RingPolicy { stream_all_min: 512, ..d }), 384);
     assert_eq!(ring_slots(511, &RingPolicy { stream_all_min: 512, ..d }), STAGE);
 }

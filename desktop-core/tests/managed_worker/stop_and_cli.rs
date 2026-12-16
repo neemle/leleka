@@ -64,7 +64,7 @@ impl Drop for FileGuard {
 }
 
 fn write_profile_file(p: &leleka_engine_host::managed_worker::Profile) -> (std::path::PathBuf, FileGuard) {
-    let path = std::env::temp_dir().join(format!("strata-profile-{}.json", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("leleka-profile-{}.json", uuid::Uuid::new_v4()));
     let guard = FileGuard(path.clone());
     std::fs::write(
         &path,
@@ -79,10 +79,10 @@ fn write_profile_file(p: &leleka_engine_host::managed_worker::Profile) -> (std::
 }
 
 async fn spawn_node(path: &std::path::Path) -> (tokio::process::Child, String) {
-    let mut node = tokio::process::Command::new(env!("CARGO_BIN_EXE_strata-desktop"))
-        .args(["node", "--listen", "127.0.0.1:0", "--token-env", "STRATA_NODE_TOKEN", "--worker-profile"])
+    let mut node = tokio::process::Command::new(env!("CARGO_BIN_EXE_leleka-desktop"))
+        .args(["node", "--listen", "127.0.0.1:0", "--token-env", "LELEKA_NODE_TOKEN", "--worker-profile"])
         .arg(path)
-        .env("STRATA_NODE_TOKEN", TOKEN)
+        .env("LELEKA_NODE_TOKEN", TOKEN)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
@@ -105,11 +105,11 @@ async fn read_listen_address(node: &mut tokio::process::Child) -> String {
 }
 
 async fn cli(address: &str, action: &[&str]) -> serde_json::Value {
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_strata-desktop"));
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_leleka-desktop"));
     command
-        .args(["worker", "--node", address, "--token-env", "STRATA_NODE_TOKEN"])
+        .args(["worker", "--node", address, "--token-env", "LELEKA_NODE_TOKEN"])
         .args(action)
-        .env("STRATA_NODE_TOKEN", TOKEN)
+        .env("LELEKA_NODE_TOKEN", TOKEN)
         .kill_on_drop(true);
     let output = tokio::time::timeout(Duration::from_secs(5), command.output()).await.unwrap().unwrap();
     assert!(output.status.success(), "CLI action failed");

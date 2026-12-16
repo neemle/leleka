@@ -101,7 +101,7 @@ mod tests {
     struct Temp(std::path::PathBuf);
     impl Temp {
         fn new() -> Self {
-            let p = std::env::temp_dir().join(format!("strata-journal-{}", uuid::Uuid::new_v4()));
+            let p = std::env::temp_dir().join(format!("leleka-journal-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&p).unwrap();
             #[cfg(unix)]
             {

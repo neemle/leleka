@@ -279,7 +279,7 @@ mod tests {
     async fn full_model_is_rejected_before_creating_a_download_directory() {
         let manifest = model::Manifest::from_spec("qwen-iq3-s").await.unwrap();
         let source_dir = std::env::temp_dir().join(format!(
-            "strata-oversized-preview-{}-{}",
+            "leleka-oversized-preview-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));

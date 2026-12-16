@@ -29,8 +29,8 @@ fn staging_of(output: &Path) -> PathBuf {
 }
 
 fn assert_nan_tensor_is_refused(gguf: &[u8]) {
-    let failed_source = std::env::temp_dir().join(format!("strata-preview-bad-{}.gguf", std::process::id()));
-    let failed_output = std::env::temp_dir().join(format!("strata-preview-bad-{}.kar", std::process::id()));
+    let failed_source = std::env::temp_dir().join(format!("leleka-preview-bad-{}.gguf", std::process::id()));
+    let failed_output = std::env::temp_dir().join(format!("leleka-preview-bad-{}.kar", std::process::id()));
     let _ = fs::remove_file(&failed_output);
     let mut broken = gguf.to_vec();
     let last = broken.len() - 4;
@@ -45,8 +45,8 @@ fn assert_nan_tensor_is_refused(gguf: &[u8]) {
 #[test]
 fn converts_two_small_f32_gguf_tensors_and_rejects_duplicate_output() {
     let gguf = two_f32_source();
-    let source_path = std::env::temp_dir().join(format!("strata-preview-{}.gguf", std::process::id()));
-    let output = std::env::temp_dir().join(format!("strata-preview-{}.kar", std::process::id()));
+    let source_path = std::env::temp_dir().join(format!("leleka-preview-{}.gguf", std::process::id()));
+    let output = std::env::temp_dir().join(format!("leleka-preview-{}.kar", std::process::id()));
     let _ = fs::remove_file(&output);
     fs::write(&source_path, &gguf).unwrap();
     let summary = prepare_f32(&source_path, &output, 2).unwrap();
@@ -79,8 +79,8 @@ fn refuses_quantized_gguf_until_source_decoder_is_available() {
     gguf.extend_from_slice(&0u64.to_le_bytes());
     gguf.resize(gguf.len().div_ceil(32) * 32, 0);
     gguf.extend_from_slice(&[0u8; 110]);
-    let source_path = std::env::temp_dir().join(format!("strata-preview-iq3-{}.gguf", std::process::id()));
-    let output = std::env::temp_dir().join(format!("strata-preview-iq3-{}.kar", std::process::id()));
+    let source_path = std::env::temp_dir().join(format!("leleka-preview-iq3-{}.gguf", std::process::id()));
+    let output = std::env::temp_dir().join(format!("leleka-preview-iq3-{}.kar", std::process::id()));
     let _ = fs::remove_file(&output);
     fs::write(&source_path, gguf).unwrap();
     assert!(prepare_f32(&source_path, &output, 2).unwrap_err().contains("supports only F32"));

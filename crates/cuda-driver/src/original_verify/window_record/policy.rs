@@ -14,7 +14,7 @@ pub struct WindowPolicy {
     pub native_experts: bool,
     /// `Verifier::set_pcie_mode`: 0 DMA to staging, 1 mapped arena, 2 copy kernel.
     pub pcie_mode: u8,
-    /// STRATA_VERIFY_DEVICE_PLAN (E-6): resident-only layers planned on the device.
+    /// LELEKA_VERIFY_DEVICE_PLAN (E-6): resident-only layers planned on the device.
     pub device_plan: bool,
     /// A control vector covering any layer.
     pub cvec: bool,
@@ -22,7 +22,7 @@ pub struct WindowPolicy {
     pub non_int8_kv: bool,
     /// Keyless / traced / layer-split variants.
     pub variant: bool,
-    /// Process-wide MMVQ column layout (`native_mmvq_set_multi_exact`, `STRATA_OLD_IQ_MMVQ`), fixed before capture.
+    /// Process-wide MMVQ column layout (`native_mmvq_set_multi_exact`, `LELEKA_OLD_IQ_MMVQ`), fixed before capture.
     pub dispatch: crate::NativeHeadDispatch,
     /// `layer_set_native_bf16` (`--native-bf16`): router logits through the pinned BF16 MMVF.
     pub native_bf16: bool,
@@ -32,7 +32,7 @@ pub struct WindowPolicy {
     pub native_mmvf: bool,
     /// `ple_set_native_bf16` + `ple_set_native_postops` (`--native`).
     pub native_ple: bool,
-    /// `fused_gr_variant()` the card's `fused_gr_check` settled on (`STRATA_HC_SPLIT`: unset = staged).
+    /// `fused_gr_variant()` the card's `fused_gr_check` settled on (`LELEKA_HC_SPLIT`: unset = staged).
     pub(crate) gr_variant: crate::original_verify::gr::GrVariant,
     /// Process-wide QSA branch configuration (native QSA / RoPE, INT8 streamed KV, multi-query scores).
     pub qsa: crate::original_verify::qsa::OriginalVerifyQsaPolicy,

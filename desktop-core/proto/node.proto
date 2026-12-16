@@ -1,6 +1,6 @@
 syntax = "proto3";
-package strata.node.v1;
-option csharp_namespace = "Strata.Node.V1";
+package leleka.node.v1;
+option csharp_namespace = "Leleka.Node.V1";
 service Node {
   rpc WorkerStatus(Empty) returns (WorkerState);
   rpc ControlWorker(WorkerCommand) returns (WorkerOperation);

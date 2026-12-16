@@ -98,10 +98,10 @@ fn sampler_path_follows_the_two_environment_flags_with_old_taking_precedence() {
         move |name: &str| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned())
     };
     assert_eq!(sampler_path(env(&[])), SamplerPath::Split);
-    assert_eq!(sampler_path(env(&[("STRATA_SAMPLER_ONE_BLOCK", "1")])), SamplerPath::OneBlock);
-    assert_eq!(sampler_path(env(&[("STRATA_OLD_SAMPLER", "1"), ("STRATA_SAMPLER_ONE_BLOCK", "1")])), SamplerPath::Old);
-    assert_eq!(sampler_path(env(&[("STRATA_OLD_SAMPLER", "0")])), SamplerPath::Split);
-    assert_eq!(sampler_path(env(&[("STRATA_OLD_SAMPLER", "")])), SamplerPath::Split);
+    assert_eq!(sampler_path(env(&[("LELEKA_SAMPLER_ONE_BLOCK", "1")])), SamplerPath::OneBlock);
+    assert_eq!(sampler_path(env(&[("LELEKA_OLD_SAMPLER", "1"), ("LELEKA_SAMPLER_ONE_BLOCK", "1")])), SamplerPath::Old);
+    assert_eq!(sampler_path(env(&[("LELEKA_OLD_SAMPLER", "0")])), SamplerPath::Split);
+    assert_eq!(sampler_path(env(&[("LELEKA_OLD_SAMPLER", "")])), SamplerPath::Split);
 }
 
 #[test]

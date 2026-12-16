@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using System.Text.Json.Nodes;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 public sealed class MainWindow : Window
 {

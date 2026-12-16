@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 
-uint32_t strata_ggml_block_bytes(uint32_t kind) {
+uint32_t leleka_ggml_block_bytes(uint32_t kind) {
     switch (kind) {
         case GGML_TYPE_Q4_0: return sizeof(block_q4_0);
         case GGML_TYPE_Q4_1: return sizeof(block_q4_1);
@@ -35,7 +35,7 @@ uint32_t strata_ggml_block_bytes(uint32_t kind) {
     }
 }
 
-int strata_ggml_dequantize(uint32_t kind, const uint8_t * source, float * destination, int64_t elements) {
+int leleka_ggml_dequantize(uint32_t kind, const uint8_t * source, float * destination, int64_t elements) {
     if (!source || !destination || elements <= 0) return -1;
     switch (kind) {
         case GGML_TYPE_Q4_0: dequantize_row_q4_0((const block_q4_0 *) source, destination, elements); return 0;
@@ -87,5 +87,5 @@ size_t ggml_row_size(enum ggml_type type, int64_t ne) {
     return 0;
 }
 const char * ggml_type_name(enum ggml_type type) { (void) type; return "ggml-type"; }
-size_t ggml_type_size(enum ggml_type type) { return strata_ggml_block_bytes((uint32_t) type); }
+size_t ggml_type_size(enum ggml_type type) { return leleka_ggml_block_bytes((uint32_t) type); }
 #endif

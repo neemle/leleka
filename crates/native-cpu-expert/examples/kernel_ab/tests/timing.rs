@@ -149,7 +149,7 @@ fn a_process_json_is_checked_against_the_cell_that_was_started() {
         let env = json_env(&cell_env(&p).into_iter().collect());
         assert_fixture_accepted(&p, &env, &expect);
         // the environment the process saw must be exactly the cell's
-        let planted = json_env(&BTreeMap::from([("STRATA_X".to_owned(), "1".to_owned())]));
+        let planted = json_env(&BTreeMap::from([("LELEKA_X".to_owned(), "1".to_owned())]));
         let e = parse_proc_json(&p, proc_fixture(&p, &planted).as_bytes(), &expect).unwrap_err();
         assert!(e.starts_with(&format!("cell {}: effective environment", p.name())), "{e}");
         assert_fixture_refused(&p, &env, &expect);

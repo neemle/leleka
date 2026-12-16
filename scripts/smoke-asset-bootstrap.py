@@ -41,7 +41,7 @@ def main():
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    with tempfile.TemporaryDirectory(prefix='strata-asset-bootstrap-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-asset-bootstrap-') as tmp:
         root = Path(tmp).resolve()
         spec = importlib.util.spec_from_file_location('fixture', Path(__file__).with_name('smoke-worker-cancel.py'))
         fixture = importlib.util.module_from_spec(spec)

@@ -130,7 +130,7 @@ fn original_serve_long_context_streamed_kv_smoke() {
 /// second request must resume from the first one's last turn checkpoint (`reused > 0`) and produce exactly the
 /// tokens of the same request read from the empty prompt (`forget_conversation`). Prints TTFT for both.
 /// Extra inputs: `LELEKA_CONVERSATION_SYSTEM_REPEAT` (system prompt repetitions, default 120 = a root checkpoint
-/// past 2048 tokens), `LELEKA_CONVERSATION_MAX_NEW` (default 48). `STRATA_CKPT_REREAD=1` turns every restore
+/// past 2048 tokens), `LELEKA_CONVERSATION_MAX_NEW` (default 48). `LELEKA_CKPT_REREAD=1` turns every restore
 /// into a re-read (the Original's check of the checkpoint). `LELEKA_CONVERSATION_CACHE=off` runs the same requests
 /// with the cache off (the control: nothing is reused and the second read of B must repeat the first).
 #[test]
@@ -151,7 +151,7 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
 ///   the root checkpoint, and an unrelated prompt starts empty;
 /// * sampled: a seeded sampled follow-up resumed equals the same sampled request read from 0;
 /// * cancel in decode, then the next request; cancel during the prefill, then the same prompt again.
-///   `STRATA_CKPT_REREAD=1` turns every resume into a re-read (`reused` is then 0). `LELEKA_CONVERSATION_CACHE=off`
+///   `LELEKA_CKPT_REREAD=1` turns every resume into a re-read (`reused` is then 0). `LELEKA_CONVERSATION_CACHE=off`
 ///   runs the same requests with the cache off (only the determinism and equality checks apply).
 #[test]
 #[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; no live-owner overlap"]

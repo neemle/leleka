@@ -20,10 +20,10 @@ pub const Q2_BLOCK_WORDS: usize = 9;
 pub const O_D_CODES: usize = GU_ROWS * 640;
 pub const O_GU_SC: usize = O_D_CODES + D_ROWS * 160;
 pub const O_D_SC: usize = O_GU_SC + GU_BLOCKS * 2;
-pub const STRATA_Q2_BLOB_BYTES: usize = O_D_SC + D_BLOCKS * 2;
+pub const LELEKA_Q2_BLOB_BYTES: usize = O_D_SC + D_BLOCKS * 2;
 
 pub const ENTRY_COPY1: &str = "leleka_original_mmq_copy1";
-pub const ENTRY_STRATA_Q2: &str = "leleka_original_mmq_strata_q2";
+pub const ENTRY_LELEKA_Q2: &str = "leleka_original_mmq_strata_q2";
 pub const ENTRY_IOTA: &str = "leleka_original_mmq_iota";
 pub const ENTRY_COPY16: &str = "leleka_original_mmq_gather";
 
@@ -69,7 +69,7 @@ pub fn strata_q2_grid() -> u32 {
 /// Literal CPU model of `strata_q2_kernel` over every thread: returns `(gu, dn)` as u16 words,
 /// `gu.len() == GU_BLOCKS * 9`, `dn.len() == D_BLOCKS * 9`.
 pub fn strata_q2_convert(blob: &[u8]) -> Result<(Vec<u16>, Vec<u16>), &'static str> {
-    if blob.len() != STRATA_Q2_BLOB_BYTES {
+    if blob.len() != LELEKA_Q2_BLOB_BYTES {
         return Err("a Strata Q2_0 expert blob is 1,382,400 bytes");
     }
     let word = |byte: usize| u16::from_le_bytes([blob[byte], blob[byte + 1]]);
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn blob_geometry_is_the_1382400_byte_pack_expert() {
-        assert_eq!(STRATA_Q2_BLOB_BYTES, 1_382_400);
+        assert_eq!(LELEKA_Q2_BLOB_BYTES, 1_382_400);
         assert_eq!(O_D_CODES, 819_200);
         assert_eq!(O_GU_SC, 1_228_800);
         assert_eq!(O_D_SC, 1_331_200);
@@ -175,7 +175,7 @@ mod tests {
     /// The Strata Q2 conversion of the golden blob: hashes, then block 0 of gate/up and the last block of down.
     fn assert_strata_q2_golden(g: &Value) {
         let q = &g["strata_q2"];
-        let blob = lcg_bytes(hex(&q["seed"]), STRATA_Q2_BLOB_BYTES);
+        let blob = lcg_bytes(hex(&q["seed"]), LELEKA_Q2_BLOB_BYTES);
         assert_eq!(fnv1a64(&blob, FNV_SEED), hex(&q["blob_hash"]), "the test input is the driver's input");
         let (gu, dn) = strata_q2_convert(&blob).unwrap();
         assert_eq!(fnv1a64(&words_to_bytes(&gu), FNV_SEED), hex(&q["gu_hash"]));
@@ -226,13 +226,13 @@ mod tests {
     #[test]
     fn strata_q2_rejects_a_wrong_sized_blob() {
         assert!(strata_q2_convert(&[0u8; 100]).is_err());
-        assert!(strata_q2_convert(&vec![0u8; STRATA_Q2_BLOB_BYTES + 1]).is_err());
+        assert!(strata_q2_convert(&vec![0u8; LELEKA_Q2_BLOB_BYTES + 1]).is_err());
     }
 
     #[test]
     fn cuda_source_exports_the_names_the_host_uses() {
         let src = driver_source!("src/mmq_original_prefill_misc.cu");
-        for name in [ENTRY_COPY1, ENTRY_STRATA_Q2, ENTRY_IOTA] {
+        for name in [ENTRY_COPY1, ENTRY_LELEKA_Q2, ENTRY_IOTA] {
             assert!(src.contains(&format!("void {name}(")), "{name}");
         }
         assert!(driver_source!("src/mmq_original_group_swiglu.cu").contains(&format!("void {ENTRY_COPY16}(")));

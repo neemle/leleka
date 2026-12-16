@@ -7,7 +7,7 @@
 //!   `chain_gdn_ab_multi_kernel`) + `verify_gdn_step_norm_multi_kernel` are recorded as ONE launch,
 //!   `leleka_verify_gdn_fused_step`, at the place of the recurrence. With the side-stream GDN branch
 //!   (`LELEKA_SM120_SIDE_MIXER`) only the conv is fused: the gates stay on side stream 0 and are read.
-//! * `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1 (`gdn_ab_body`), the a/b projection with constant
+//! * `LELEKA_SM120_GDN_AB_UNROLL`: upstream `LELEKA_SMALL_UNR` bit 1 (`gdn_ab_body`), the a/b projection with constant
 //!   trip counts, as its own kernel (`leleka_gdn_ab_unrolled_t*`) wherever the a/b projection runs as a kernel of its
 //!   own (no `FUSED_GDN`, or the side-stream branch).
 //!

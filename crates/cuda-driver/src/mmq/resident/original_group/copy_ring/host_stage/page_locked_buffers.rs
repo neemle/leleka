@@ -8,8 +8,8 @@ use super::{
 
 impl HostStage {
     /// `ring` page-locked buffers of `buffer_bytes`, `threads` helpers (prefill.cpp: 4 threads and 16 buffers,
-    /// 32 and 128 when the experts are read in place from the model files; `STRATA_STAGER_THREADS` /
-    /// `STRATA_STAGER_RING` override). The caller's Context must be current (page-locking).
+    /// 32 and 128 when the experts are read in place from the model files; `LELEKA_STAGER_THREADS` /
+    /// `LELEKA_STAGER_RING` override). The caller's Context must be current (page-locking).
     pub(in super::super) fn new(buffer_bytes: usize, files: bool) -> Result<Self> {
         let (threads, ring) = Self::stager_sizes(files);
         if buffer_bytes == 0 {
@@ -30,12 +30,12 @@ impl HostStage {
     fn stager_sizes(files: bool) -> (usize, usize) {
         let atoi = |name: &str| crate::settings::var(name).ok().and_then(|v| v.trim().parse::<i64>().ok());
         let hw = thread::available_parallelism().map_or(1, usize::from);
-        let threads = match atoi("STRATA_STAGER_THREADS") {
+        let threads = match atoi("LELEKA_STAGER_THREADS") {
             Some(t) => t.clamp(1, 32) as usize,
             None if files => 32,
             None => (hw / 4).clamp(2, 4),
         };
-        let ring = match atoi("STRATA_STAGER_RING") {
+        let ring = match atoi("LELEKA_STAGER_RING") {
             Some(r) => r.clamp(2, 256) as usize,
             None if files => 4 * threads,
             None => 16,

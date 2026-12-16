@@ -58,7 +58,7 @@ impl ServiceSupervisor {
     /// Stop the API process and start it again (its configuration changed). The port stays the same.
     pub(super) async fn restart_api(&mut self, api: &mut Child) -> Result<(), Flow> {
         self.kill_children(&mut [Some(&mut *api)]).await;
-        let args = vec!["serve".to_owned(), "--config".to_owned(), self.paths.strata_config().display().to_string()];
+        let args = vec!["serve".to_owned(), "--config".to_owned(), self.paths.api_config().display().to_string()];
         let program = self.paths.bin("leleka-api");
         *api = self.spawn("api", ChildSpec::plain(&program, &args))?;
         self.pids[2] = api.id();

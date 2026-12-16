@@ -15,9 +15,9 @@ fn timing() -> Timing {
     }
 }
 fn spawn_node(address: SocketAddr) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_strata-desktop"))
-        .args(["node", "--listen", &address.to_string(), "--token-env", "STRATA_TEST_NODE_TOKEN"])
-        .env("STRATA_TEST_NODE_TOKEN", TOKEN)
+    Command::new(env!("CARGO_BIN_EXE_leleka-desktop"))
+        .args(["node", "--listen", &address.to_string(), "--token-env", "LELEKA_TEST_NODE_TOKEN"])
+        .env("LELEKA_TEST_NODE_TOKEN", TOKEN)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)

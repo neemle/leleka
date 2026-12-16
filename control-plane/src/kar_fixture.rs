@@ -22,7 +22,7 @@ const BOOK1: [u16; 2] = [0xb800, 0x3800];
 const BOOK2: [u16; 4] = [0xba00, 0xb400, 0x3400, 0x3a00];
 const BOOKS: [&[u16]; 2] = [&BOOK1, &BOOK2];
 const PLE_PART_NAMES: [&str; 2] =
-    ["per_layer_token_embd.weight#strata-part-001-of-002", "per_layer_token_embd.weight#strata-part-002-of-002"];
+    ["per_layer_token_embd.weight#leleka-part-001-of-002", "per_layer_token_embd.weight#leleka-part-002-of-002"];
 
 fn raw_bytes(weights: &[f32]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(weights.len() * 4);
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn archive_fixture_decodes_from_published_bytes_and_rejects_overwrite() {
         let path = std::env::temp_dir().join(format!(
-            "strata-kar-fixture-{}-{}.kar",
+            "leleka-kar-fixture-{}-{}.kar",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn ple_fixture_has_two_ordered_parts_and_four_rows() {
-        let path = std::env::temp_dir().join(format!("strata-ple-fixture-{}.kar", std::process::id()));
+        let path = std::env::temp_dir().join(format!("leleka-ple-fixture-{}.kar", std::process::id()));
         let created = write_ple(&path).unwrap();
         assert_eq!(kar::verify(&path).unwrap().tensor_count, 2);
         assert_ne!(created.row_fnv1a64[0], created.row_fnv1a64[1]);

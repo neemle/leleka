@@ -80,7 +80,7 @@ async fn endpoint_accepts_stateless_function_result_replay() {
     let response = create(
         State(state),
         Ok(Json(json!({
-            "model":"strata-local", "reasoning":{"effort":"none"},
+            "model":"leleka-local", "reasoning":{"effort":"none"},
             "input":[
                 {"role":"user","content":"Weather?"},
                 {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{}"},
@@ -140,7 +140,7 @@ fn first_turn_payload(custom: bool) -> Value {
         json!({"type":"function","name":"lookup","parameters":parameters})
     };
     json!({
-        "model":"strata-local", "reasoning":{"effort":"none"},
+        "model":"leleka-local", "reasoning":{"effort":"none"},
         "input":"Weather in Oslo?", "tools":[tool]
     })
 }
@@ -148,7 +148,7 @@ fn first_turn_payload(custom: bool) -> Value {
 fn second_turn_payload(id: &str, call_id: &str, custom: bool) -> Value {
     let kind = if custom { "custom_tool_call_output" } else { "function_call_output" };
     json!({
-        "model":"strata-local", "reasoning":{"effort":"none"},
+        "model":"leleka-local", "reasoning":{"effort":"none"},
         "previous_response_id":id, "store":true,
         "input":[{"type":kind,"call_id":call_id,"output":"3°C"}]
     })
@@ -179,7 +179,7 @@ async fn run_stored_replay(custom: bool) {
     assert_eq!(second["previous_response_id"], id);
     assert_eq!(second["output"][0]["content"][0]["text"], "3°C");
     let unknown = json!({
-        "model":"strata-local", "reasoning":{"effort":"none"},
+        "model":"leleka-local", "reasoning":{"effort":"none"},
         "previous_response_id":"resp_missing", "input":"next"
     });
     let missing = create(State(state), Ok(Json(unknown))).await;

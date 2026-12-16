@@ -1,7 +1,7 @@
 # Codex CLI configuration for the e2e jobs (rendered by run-codex.sh into an isolated CODEX_HOME). No credentials here:
 # the key is read from the environment variable named by env_key, set by run-e2e.sh from a freshly generated test key.
 model = "@MODEL@"
-model_provider = "strata"
+model_provider = "leleka"
 approval_policy = "never"
 sandbox_mode = "workspace-write"
 model_reasoning_effort = "@EFFORT@"
@@ -13,7 +13,7 @@ web_search = "disabled"
 [sandbox_workspace_write]
 network_access = false
 
-[model_providers.strata]
+[model_providers.leleka]
 name = "leleka-api over leleka-inference"
 base_url = "@BASE_URL@/v1"
 env_key = "E2E_API_KEY"

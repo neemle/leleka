@@ -17,9 +17,9 @@ pub(super) fn project_adaptive_groups<'ctx>(
     mut state: WaveState<'_, '_, 'ctx, impl FnMut() -> bool>,
 ) -> Result<()> {
     let (binding, rows) = (wave.binding, wave.rows);
-    state.cache.poll_strata_adaptive(binding, false)?;
+    state.cache.poll_adaptive(binding, false)?;
     for row in rows {
-        state.cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
+        state.cache.observe_adaptive_row(binding, &row.row().weights)?;
     }
     let (residents, misses) = split_resident_misses(binding, rows, groups, state.cache)?;
     let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
@@ -52,7 +52,7 @@ fn split_resident_misses<'g>(
     misses.try_reserve_exact(groups.len() * 8).map_err(|_| Error::InputAllocation)?;
     for pairs in groups.iter().filter(|p| !p.is_empty()) {
         let first = pairs[0];
-        if cache.strata_adaptive_resident(
+        if cache.adaptive_resident(
             binding,
             &rows[first.row].row().weights,
             MoeExpertSelection::Routed { slot: first.slot },

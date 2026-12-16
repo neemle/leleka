@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn smoke_fixture_has_bounded_single_record_peak() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("strata-kar-memory-{}-{nonce}.kar", std::process::id()));
+        let path = std::env::temp_dir().join(format!("leleka-kar-memory-{}-{nonce}.kar", std::process::id()));
         crate::kar_fixture::write(&path).unwrap();
         let report = plan(&path, 2, 1 << 20).unwrap();
         assert_eq!(report.record_count, 1);

@@ -232,7 +232,7 @@ mod tests {
     }
 
     fn own_page_ok(content_type: Option<&str>, origin: Option<&str>, host: Option<&str>) -> Result<(), OwnPageError> {
-        let trusted = vec!["https://strata.example.com".to_owned()];
+        let trusted = vec!["https://leleka.example.com".to_owned()];
         own_page("x", content_type, origin, host, &trusted)
     }
 
@@ -244,7 +244,7 @@ mod tests {
             ok(Some("application/json; charset=utf-8"), Some("http://localhost:8080"), Some("localhost:8080")),
             Ok(())
         );
-        assert_eq!(ok(Some("application/json"), Some("https://strata.example.com/"), Some("localhost:8080")), Ok(()));
+        assert_eq!(ok(Some("application/json"), Some("https://leleka.example.com/"), Some("localhost:8080")), Ok(()));
         assert_eq!(ok(Some("text/plain"), None, None), Err(OwnPageError::NotJson));
         assert_eq!(ok(None, None, None), Err(OwnPageError::NotJson));
         assert_foreign_origin_is_refused();

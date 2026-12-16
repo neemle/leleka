@@ -57,13 +57,13 @@ impl QsaShapes {
 pub enum KvFormat {
     Fp16,
     Int8,
-    /// INT8 K/V through the Hadamard rotation (`STRATA_KV_ROT=1`): the layout of INT8, rotated contents.
+    /// INT8 K/V through the Hadamard rotation (`LELEKA_KV_ROT=1`): the layout of INT8, rotated contents.
     Int8Rotated,
     /// `--kv q4_0`: rotated Q4_0 K and V, 576 B per cell.
     Q4_0,
     /// `--kv k8v4`: INT8 K (unrotated, exact scores) + rotated Q4_0 V, 816 B per cell. No KV streaming.
     K8V4,
-    /// `STRATA_KEYLESS_ROUTING`: V-only INT8, no K store, 528 B per cell. Failed its model-quality gate.
+    /// `LELEKA_KEYLESS_ROUTING`: V-only INT8, no K store, 528 B per cell. Failed its model-quality gate.
     Int8Keyless,
 }
 
@@ -125,7 +125,7 @@ impl KvFormat {
 }
 
 /// `--kv` plus the environment switches, as `generate.cpp` validates them. `keyless_routing` stands for a
-/// set `STRATA_KEYLESS_ROUTING`; `kv_rot` for `STRATA_KV_ROT=1`.
+/// set `LELEKA_KEYLESS_ROUTING`; `kv_rot` for `LELEKA_KV_ROT=1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KvRequest<'a> {
     pub kv: &'a str,

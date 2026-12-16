@@ -16,7 +16,7 @@ fn rows(key: &str, field: fn(&DecodeSettings) -> bool, unset: bool, values: &[(&
 #[test]
 fn coupled_is_set_non_empty_and_not_zero() {
     let spellings = [("1", true), ("yes", true), ("00", true), (" ", true), ("0", false), ("", false)];
-    rows("STRATA_SPEC_COUPLED", |d| d.coupled, false, &spellings);
+    rows("LELEKA_SPEC_COUPLED", |d| d.coupled, false, &spellings);
 }
 
 #[test]

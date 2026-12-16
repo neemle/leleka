@@ -170,14 +170,14 @@ pub struct OriginalVerifyQsaPolicy {
     pub trace: bool,
     /// `st.kv_mode == 1`: the pool is streamed (resident pages + host copy + device resolver).
     pub kv_streamed: bool,
-    /// `STRATA_SCORES_MULTI` (default on): the multi-query block score kernel for at most 8 queries.
+    /// `LELEKA_SCORES_MULTI` (default on): the multi-query block score kernel for at most 8 queries.
     pub scores_multi: bool,
-    /// The decode top-k as a cluster of 8 CTAs per query (`qsa_cluster.cu`, sm_90+; upstream `STRATA_QSA_CLUSTER`): the
+    /// The decode top-k as a cluster of 8 CTAs per query (`qsa_cluster.cu`, sm_90+; upstream `LELEKA_QSA_CLUSTER`): the
     /// same ids as
     /// `qsa_topk_ref`. Off in `mode17()` (the Original's launch list); the serve stack turns it on and
     /// `record_literal_window` turns it off again on a card below sm_90.
     pub cluster_topk: bool,
-    /// The decode attention of upstream's `STRATA_ATTN_DAILY` (`sm120_attn_daily.cu`): bitwise the same partials and
+    /// The decode attention of upstream's `LELEKA_ATTN_DAILY` (`sm120_attn_daily.cu`): bitwise the same partials and
     /// merge as the Original's chunk and merge kernels. Off in `mode17()`; `record_literal_window` resolves it from the
     /// card and `LELEKA_SM120_ATTN_DAILY`.
     pub attn_daily: bool,

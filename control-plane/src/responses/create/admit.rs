@@ -170,7 +170,7 @@ pub(super) fn build_generate(
         token_ids,
         max_new: request.max_output_tokens.unwrap_or(32768.min(remaining).min(limits.output_cap).max(1)),
         sampling: request.sampling(),
-        tune: request.strata_tune.map(Into::into),
+        tune: request.engine_tune.map(Into::into),
         cvec: request.experimental_speed_projection,
         embeddings,
         keep,
@@ -198,7 +198,7 @@ fn unsupported_text_field(generate: &Generate) -> Option<(&'static str, &'static
             ),
         ))
     } else if generate.tune.is_some() {
-        Some(("strata_tune", "strata_tune is an engine-process setting and is not part of the engine contract"))
+        Some(("engine_tune", "engine_tune is an engine-process setting and is not part of the engine contract"))
     } else if generate.cvec.is_some() {
         Some((
             "experimental_speed_projection",

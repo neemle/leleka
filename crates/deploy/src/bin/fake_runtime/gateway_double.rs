@@ -3,7 +3,7 @@
 use super::{Duration, Path, TcpListener, TcpStream, alive, fetch_shards, fs};
 use std::io::{Read, Write};
 
-pub(super) fn strata(fake: &Path, args: &[String]) {
+pub(super) fn api(fake: &Path, args: &[String]) {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["api-key", "init", "--file", file] => init_api_key(file),

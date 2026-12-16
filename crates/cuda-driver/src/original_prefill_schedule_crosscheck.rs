@@ -48,7 +48,7 @@ fn layout_ring_slots_agree_with_the_original_rule() {
             }
         }
     }
-    // an explicit routed-only ring (STRATA_PREFILL_RING=8) is honoured for any chunk size
+    // an explicit routed-only ring (LELEKA_PREFILL_RING=8) is honoured for any chunk size
     assert_eq!(options(8192, 1.0, Some(STAGE)).original_ring_slots().unwrap(), STAGE);
 }
 

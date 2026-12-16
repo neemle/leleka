@@ -25,7 +25,7 @@ fn ple_shard(payload: &[u8]) -> Vec<u8> {
 /// A fresh directory that is unique per call, not only per process.
 fn unique_directory() -> PathBuf {
     let directory = std::env::temp_dir().join(format!(
-        "strata-ple-parts-{}-{}",
+        "leleka-ple-parts-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ));
@@ -65,7 +65,7 @@ fn write_ple_policy(directory: &Path, archive_digest: [u8; 32]) -> PathBuf {
             "proposed_levels": 3,
             "records": [
                 {"name": "dense", "elements": 256},
-                {"name": "per_layer_token_embd.weight#strata-part-001-of-004", "elements": 128}
+                {"name": "per_layer_token_embd.weight#leleka-part-001-of-004", "elements": 128}
             ],
         }))
         .unwrap(),

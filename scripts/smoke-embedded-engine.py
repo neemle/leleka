@@ -27,7 +27,7 @@ def main():
     spec = importlib.util.spec_from_file_location('cancel_smoke', Path(__file__).with_name('smoke-worker-cancel.py'))
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    with tempfile.TemporaryDirectory(prefix='strata-embedded-smoke-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-embedded-smoke-') as directory:
         root = Path(directory)
         helper.tokenizer(root)
         pid_file = root / 'worker.pid'
@@ -77,7 +77,7 @@ def main():
                 memfds = []
                 for path in Path(f'/proc/{process.pid}/fd').iterdir():
                     try:
-                        if 'memfd:strata-engine' in os.readlink(path):
+                        if 'memfd:leleka-engine' in os.readlink(path):
                             memfds.append(path)
                     except FileNotFoundError:
                         pass  # HTTP socket fds can close between enumeration and readlink.

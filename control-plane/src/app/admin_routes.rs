@@ -29,7 +29,7 @@ pub(super) async fn lifecycle_status(State(state): State<AppState>) -> Json<serd
 }
 
 pub(super) fn lifecycle_precondition(headers: &HeaderMap) -> Option<Response> {
-    let mut values = headers.get_all("x-strata-expected-pid").iter();
+    let mut values = headers.get_all("x-leleka-expected-pid").iter();
     let value = values.next()?;
     let pid = value
         .to_str()

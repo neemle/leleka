@@ -15,7 +15,7 @@
 //!   `window_moe_gu_<T>` + `swiglu_entries_kernel` + `quantize_q8_1_kernel`.
 //!
 //! * `SIDE_MIXER` (`original_gpu_schedule.rs` side streams, ops in `original_verify_window_ops.rs`): upstream's
-//!   `STRATA_SIDE_MIXER=2`, the GDN part: each GDN layer's alpha/beta gates and gate projection are issued on two
+//!   `LELEKA_SIDE_MIXER=2`, the GDN part: each GDN layer's alpha/beta gates and gate projection are issued on two
 //!   side streams of the window's graph, beside the qkv projection and the conv, and joined before the recurrence. No
 //!   new kernel; only the graph's dependency edges change. The QSA part of upstream's switch (the indexer chain and
 //!   the queries chain) is not ported.
@@ -102,7 +102,7 @@ pub(crate) const DEFAULT_ON_WAIT_M_ROWS: bool = false;
 pub(crate) const DEFAULT_ON_HEAD_CHAIN_BATCH: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
-/// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
+/// query chains (upstream `LELEKA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
 /// expert stream).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SideBranches {
@@ -131,7 +131,7 @@ pub struct Sm120Switches {
     pub attn_daily: bool,
     pub gu_swiglu: bool,
     pub side_mixer: bool,
-    /// The QSA part of upstream's `STRATA_SIDE_MIXER=2`: the indexer chain and the query chain on side streams.
+    /// The QSA part of upstream's `LELEKA_SIDE_MIXER=2`: the indexer chain and the query chain on side streams.
     pub side_qsa: bool,
     /// The shared expert on a side stream, beside the routed experts.
     pub side_shared: bool,
@@ -142,7 +142,7 @@ pub struct Sm120Switches {
     // ---- claude/verify-gdn-fused-kernels
     /// `LELEKA_SM120_FUSED_GDN`: a GDN layer's conv, a/b gates and step as one launch (`sm120_gdn_fused.cu`).
     pub fused_gdn: bool,
-    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
+    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `LELEKA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
     pub gdn_ab_unroll: bool,
     // ---- claude/s11-s9-combine-headmix
     /// `LELEKA_SM120_COMBINE_VEC4`: the routed-expert combine as upstream's float4 `combine_k10_vec4`.

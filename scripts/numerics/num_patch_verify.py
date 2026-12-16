@@ -4,7 +4,7 @@ s = open(p).read()
 old = r'''    VDBG("window done\n");
     ++windows;'''
 assert s.count(old) == 1
-new = r'''    if (const char* dir = std::getenv("STRATA_NUM_RESID_DIR")) {   // numerics bring-up: final R of every window row
+new = r'''    if (const char* dir = std::getenv("LELEKA_NUM_RESID_DIR")) {   // numerics bring-up: final R of every window row
         static int seq = 0;
         const size_t rn = (size_t) T * (size_t) g.hc * (size_t) g.n_embd;
         std::vector<float> h(rn);

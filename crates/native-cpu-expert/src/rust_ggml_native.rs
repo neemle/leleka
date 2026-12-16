@@ -66,7 +66,7 @@ fn leaf1_ok(p: &CpuidResult) -> bool {
 }
 pub(super) fn probe() -> bool {
     // SAFETY: CPUID is available on x86_64; XGETBV follows OSXSAVE.
-    // No STRATA_FORCE_AVX2 read here: that flag only controls Original explicit
+    // No LELEKA_FORCE_AVX2 read here: that flag only controls Original explicit
     // IQ/Q2 dispatch and does not change compiled GGML type-trait arithmetic.
     unsafe {
         let Some((xcr, p)) = baseline() else { return false };

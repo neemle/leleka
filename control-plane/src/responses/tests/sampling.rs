@@ -87,7 +87,7 @@ fn all_sampling_fields() -> Value {
     json!({"temperature": 0.7, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
         "repetition_penalty": 1.1, "frequency_penalty": 0.25, "presence_penalty": 0.5,
         "penalty_last_n": 128, "seed": 42,
-        "strata_tune": {"pcie_frac": 0.0, "spec_min_p": 0.25}, "experimental_speed_projection": false})
+        "engine_tune": {"pcie_frac": 0.0, "spec_min_p": 0.25}, "experimental_speed_projection": false})
 }
 
 const FULL_KEYS: &str = concat!(
@@ -104,7 +104,7 @@ fn merge(mut base: Value, extra: Value) -> Value {
 async fn responses_forward_every_original_gen_field() {
     for stream in [false, true] {
         let body = merge(
-            json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}, "stream": stream}),
+            json!({"model": "leleka-local", "input": "Hello", "reasoning": {"effort": "none"}, "stream": stream}),
             all_sampling_fields(),
         );
         let (status, generate) = captured_generate(Default::default(), body, create).await;
@@ -117,7 +117,7 @@ async fn responses_forward_every_original_gen_field() {
 #[tokio::test]
 async fn chat_completions_forward_penalties_and_extensions() {
     let body = merge(
-        json!({"model": "strata-local", "messages": [{"role": "user", "content": "Hello"}]}),
+        json!({"model": "leleka-local", "messages": [{"role": "user", "content": "Hello"}]}),
         all_sampling_fields(),
     );
     let (status, generate) = captured_generate(Default::default(), body, crate::chat::create).await;
@@ -128,7 +128,7 @@ async fn chat_completions_forward_penalties_and_extensions() {
 
 #[tokio::test]
 async fn messages_forward_anthropic_top_k_and_extensions() {
-    let body = json!({"model": "strata-local", "max_tokens": 64,
+    let body = json!({"model": "leleka-local", "max_tokens": 64,
         "messages": [{"role": "user", "content": "Hello"}],
         "temperature": 0.5, "top_p": 0.8, "top_k": 30, "seed": 9, "repetition_penalty": 1.2});
     let (status, generate) = captured_generate(Default::default(), body, crate::messages::create).await;
@@ -152,11 +152,11 @@ async fn out_of_range_sampling_is_refused_before_the_worker() {
         json!({"presence_penalty": -3}),
         json!({"penalty_last_n": -1}),
         json!({"seed": -1}),
-        json!({"strata_tune": {"pcie_frac": 2}}),
-        json!({"strata_tune": {"unknown": 1}}),
+        json!({"engine_tune": {"pcie_frac": 2}}),
+        json!({"engine_tune": {"unknown": 1}}),
         json!({"reasoning_budget_tokens": "many"}),
     ] {
-        let body = merge(json!({"model": "strata-local", "input": "Hello"}), bad.clone());
+        let body = merge(json!({"model": "leleka-local", "input": "Hello"}), bad.clone());
         let (status, generate) = captured_generate(Default::default(), body, create).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
         assert!(generate.is_none());
@@ -165,7 +165,7 @@ async fn out_of_range_sampling_is_refused_before_the_worker() {
 
 /// A request that thinks (effort `high`) plus `extra` fields.
 fn thinking_body(extra: Value) -> Value {
-    let base = json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "high"}});
+    let base = json!({"model": "leleka-local", "input": "Hello", "reasoning": {"effort": "high"}});
     merge(base, extra)
 }
 
@@ -182,7 +182,7 @@ async fn assert_budget_reaches_the_worker() {
 /// Thinking off, a zero budget, or no budget at all: no plan.
 async fn assert_no_plan_without_a_budget() {
     let no_thinking = merge(
-        json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}}),
+        json!({"model": "leleka-local", "input": "Hello", "reasoning": {"effort": "none"}}),
         json!({"reasoning_budget_tokens": 20}),
     );
     let zero = thinking_body(json!({"reasoning_budget_tokens": 0}));
@@ -236,7 +236,7 @@ async fn assert_request_wins_over_defaults(body: Value) {
 
 #[tokio::test]
 async fn server_defaults_fill_what_the_request_leaves_out() {
-    let body = json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}});
+    let body = json!({"model": "leleka-local", "input": "Hello", "reasoning": {"effort": "none"}});
     assert_config_defaults_fill_the_gaps(&body).await;
     assert_request_wins_over_defaults(body).await;
 }

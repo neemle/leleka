@@ -15,15 +15,15 @@ def main(receipt):
     proof = json.loads(Path(receipt).read_text())
     assert proof['kind'] == 'cpu-fixture' and proof['gpu_tested'] is False
     image = proof['image']
-    label = docker('inspect', '--format', '{{index .Config.Labels "io.strata.package-kind"}}', image).stdout.strip()
+    label = docker('inspect', '--format', '{{index .Config.Labels "io.leleka.package-kind"}}', image).stdout.strip()
     assert label == 'cpu-fixture'
     spec = importlib.util.spec_from_file_location('helper', Path(__file__).with_name('smoke-worker-cancel.py'))
     helper = importlib.util.module_from_spec(spec); spec.loader.exec_module(helper)
-    name = 'strata-runtime-smoke-' + uuid.uuid4().hex
+    name = 'leleka-runtime-smoke-' + uuid.uuid4().hex
     volume = name + '-fixture'
     staging = name + '-stage'
     prepare_probe()
-    with tempfile.TemporaryDirectory(prefix='strata-container-fixture-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-container-fixture-') as tmp:
         root = Path(tmp); root.chmod(0o755)
         helper.tokenizer(root)
         (root/'config.json').write_text(json.dumps({'bind': '127.0.0.1:8081', 'model': 'embedded-fixture',
@@ -65,7 +65,7 @@ def main(receipt):
             ready(); generate()
             before = docker('exec', name, 'cat', '/tmp/worker.pid').stdout.strip()
             assert before.isascii() and before.isdigit()
-            docker('exec', name, '/bin/sh', '-c', 'kill -KILL "$1"', 'strata-smoke', before)
+            docker('exec', name, '/bin/sh', '-c', 'kill -KILL "$1"', 'leleka-smoke', before)
             deadline = time.monotonic()+15
             while docker('exec', name, 'cat', '/tmp/worker.pid').stdout.strip()==before:
                 assert time.monotonic()<deadline

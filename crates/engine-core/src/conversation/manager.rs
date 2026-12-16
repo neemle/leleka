@@ -75,9 +75,9 @@ pub struct ConversationOptions {
     /// Physical memory that must stay free after a snapshot is taken.
     pub conversation_cache_min_free_bytes: u64,
     /// Keep the restored K/V buffers so the next capture rewrites less
-    /// (`STRATA_SNAPSHOT_FULL_CAPTURE` unset).
+    /// (`LELEKA_SNAPSHOT_FULL_CAPTURE` unset).
     pub incremental_capture: bool,
-    /// `STRATA_CKPT_REREAD`: re-read a checkpoint's tokens instead of
+    /// `LELEKA_CKPT_REREAD`: re-read a checkpoint's tokens instead of
     /// restoring it (a correctness check of the checkpoint).
     pub reread_checkpoints: bool,
 }
@@ -91,7 +91,7 @@ pub struct RequestStart {
     pub from_live: bool,
     /// A parked conversation was restored: `(prompt tokens it matched, live)`.
     pub restored: Option<(usize, bool)>,
-    /// `STRATA_CKPT_REREAD` only: read `[0, reread_to)` again.
+    /// `LELEKA_CKPT_REREAD` only: read `[0, reread_to)` again.
     pub reread_to: Option<usize>,
     /// First token that is actually read.
     pub read_from: usize,

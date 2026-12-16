@@ -98,7 +98,7 @@ record() {  # $1 file $2 arm $3 tag
     echo "resident before start: kar=$(resident "$KAR") shard0=$(resident "$SHARD0") shard1=$(resident "$SHARD1")"
     echo "extents_sha256=$EXTENTS_SHA256"; sha256sum "$UP" "$BIN_BASE"/leleka-inference "$BIN_NEW"/leleka "$BIN_NEW"/leleka-inference ${RT_BASE:+"$RT_BASE"} ${RT_NEW:+"$RT_NEW"} 2>/dev/null
     cat "$BIN_BASE/COMMIT.txt" "$BIN_NEW/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
-    env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } > "$1"
+    env | grep -E '^(LELEKA_|E2E_)' | sort; } > "$1"
 }
 seal_cmd() {  # $1 arm: prints the seal-exec prefix for base/sparse
   local flag=""; [ "$1" = sparse ] && flag="--sparse-ple"

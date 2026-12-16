@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and run iq_decode_parity.cpp: the CUDA i-quant decoders, on the CPU, against ggml's unquantization.
 
-usage: iq_decode_parity.py --toolkit CUDA_DIR --headers STRATA_DIR --ggml-lib libggml-base.a --work DIR
+usage: iq_decode_parity.py --toolkit CUDA_DIR --headers LELEKA_DIR --ggml-lib libggml-base.a --work DIR
 
 The decoder text is cut out of the kernel source by its own section comments, so what is checked is what nvcc
 compiles.  Needs a Linux g++; writes only under --work.

@@ -29,7 +29,7 @@ fn structured_payload(stream: bool) -> Value {
         "required":["ok"],"additionalProperties":false
     });
     json!({
-        "model":"strata-local", "input":"Provide the result", "stream":stream,
+        "model":"leleka-local", "input":"Provide the result", "stream":stream,
         "reasoning":{"effort":"none"},
         "text":{"format":{"type":"json_schema","name":"result","strict":true,"schema":schema}},
         "tools":[lookup_city_tool()]
@@ -59,7 +59,7 @@ async fn check_published_structured_response(state: &AppState, final_response: &
         assert_eq!(final_response["output"][0]["content"][0]["text"], output);
     }
     let id = final_response["id"].as_str().unwrap();
-    assert!(state.services.responses.transcript(id, "strata-local").await.is_some());
+    assert!(state.services.responses.transcript(id, "leleka-local").await.is_some());
 }
 
 async fn run_structured_case(stream: bool, output: &str, finish: Finish, expected: &str) {
@@ -122,7 +122,7 @@ fn invalid_schemas() -> [Value; 2] {
 
 fn schema_body(schema: Value) -> Value {
     let format = json!({"type":"json_schema","name":"result","schema":schema});
-    json!({"model":"strata-local","input":"Hello","text":{"format":format}})
+    json!({"model":"leleka-local","input":"Hello","text":{"format":format}})
 }
 
 #[tokio::test]

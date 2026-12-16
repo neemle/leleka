@@ -12,7 +12,7 @@ import time
 
 def main():
     binary = str(Path(sys.argv[1]).resolve())
-    with tempfile.TemporaryDirectory(prefix='strata-engine-probe-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-engine-probe-') as tmp:
         root = Path(tmp).resolve()
         engine, marker, pid_file = [root / n for n in ['engine', 'help-called', 'pid']]
         config_path = root / 'config.json'
@@ -47,7 +47,7 @@ printf '%s' "$$" > "{pid_file}"
                 assert contains in result.stderr, result.stderr
             assert 'private-child-output' not in result.stderr + result.stdout
             assert not (root / 'output').exists()
-            assert not (root / '.output.strata-stage').exists()
+            assert not (root / '.output.leleka-stage').exists()
             with socket.socket() as sock:
                 assert sock.connect_ex(('127.0.0.1',port)) != 0
             count += 1
@@ -79,7 +79,7 @@ printf '%s' "$$" > "{pid_file}"
         engine.chmod(0o700)
         result, _ = run()
         assert 'engine' in result.stderr and ('could not start' in result.stderr or 'probe failed' in result.stderr)
-        engine.write_text('#!/nonexistent-strata-test-loader\n')
+        engine.write_text('#!/nonexistent-leleka-test-loader\n')
         run(contains='could not start')
         fixture("printf private-child-output; printf private-child-output >&2; exit 127")
         for command in ['provision', 'serve']:

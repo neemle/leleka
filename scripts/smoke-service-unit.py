@@ -43,8 +43,8 @@ def main():
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
         config.write_text(json.dumps({'bind': f'127.0.0.1:{port}', 'model': 'service-smoke'}))
-        env_file.write_text('STRATA_CONFIG=/definitely-missing-service-smoke.json\n'
-                            'STRATA_MODEL_ID=service-smoke-env\n')
+        env_file.write_text('LELEKA_CONFIG=/definitely-missing-service-smoke.json\n'
+                            'LELEKA_MODEL_ID=service-smoke-env\n')
         unit_name = root.name + '.service'
         unit = root / unit_name
         generated = run(str(binary), 'service-unit', '--config', str(config),

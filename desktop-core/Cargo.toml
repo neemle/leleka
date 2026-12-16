@@ -7,7 +7,7 @@ rust-version = "1.99"
 license = "MIT"
 
 [[bin]]
-name = "strata-desktop"
+name = "leleka-desktop"
 path = "src/main.rs"
 
 [dependencies]

@@ -43,7 +43,7 @@ fn main() {
 
     println!("cargo:rustc-env=LELEKA_BUILD_COMMIT={commit}");
     println!("cargo:rustc-env=LELEKA_BUILD_TREE={dirty}");
-    println!("cargo:rustc-env=LELEKA_BUILD_STRATA_PIN={pin}");
+    println!("cargo:rustc-env=LELEKA_BUILD_LELEKA_PIN={pin}");
     println!(
         "cargo:rustc-env=LELEKA_BUILD_TARGET={}",
         std::env::var("TARGET").unwrap_or_else(|_| "unknown".to_owned())

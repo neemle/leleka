@@ -185,7 +185,7 @@ fn load_adaptive_owners<'ctx>(
     // Profile admission observes all eager Dense/QSA/router and MTP owners.
     let dense = DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(binding, context).unwrap();
     let preload_started = Instant::now();
-    let moe = MoeWeightCache::new_native_strata_adaptive_shared_permanent(binding, context, profile_bytes).unwrap();
+    let moe = MoeWeightCache::new_native_adaptive_shared_permanent(binding, context, profile_bytes).unwrap();
     let preload_ns = preload_started.elapsed().as_nanos();
     (AdaptiveOwners { output, kar, dense, moe }, preload_ns)
 }
@@ -230,7 +230,7 @@ fn start() -> (Baseline, Value, PathBuf) {
 
 #[test]
 #[ignore = "ROOT five public requests on one admitted owner; paired Original required"]
-fn pinned_five_public_cases_strata_adaptive_slots() {
+fn pinned_five_public_cases_adaptive_slots() {
     let (baseline, hardware, root) = start();
     // One configured owner load and five fresh public sessions; no component
     // or Native inference replay is performed by this entry.

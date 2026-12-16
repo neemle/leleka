@@ -304,7 +304,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 
     /// The position the conversation cache resumed the last request at (equals `reused_tokens` unless
-    /// `STRATA_CKPT_REREAD` re-read that prefix from 0).
+    /// `LELEKA_CKPT_REREAD` re-read that prefix from 0).
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn resume_point(&self) -> usize {
         self.state.resume_point

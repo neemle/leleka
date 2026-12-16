@@ -15,7 +15,7 @@ import time
 
 
 def exercise(binary, fixture, streaming, restarts):
-    with tempfile.TemporaryDirectory(prefix='strata-deadline-http-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-deadline-http-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         engine = root / 'engine.sh'
@@ -44,10 +44,10 @@ done
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_GENERATION_TIMEOUT_S': '1',
-               'STRATA_MAX_WORKER_RESTARTS': str(restarts)}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_GENERATION_TIMEOUT_S': '1',
+               'LELEKA_MAX_WORKER_RESTARTS': str(restarts)}
 
         def request(path, body=None):
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=8)

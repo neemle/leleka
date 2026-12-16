@@ -149,7 +149,7 @@ fn core_line(core: &Core, cpus: &[usize]) -> String {
 /// The line with the kernel family the process chose and the environment switches that changed it.
 fn process_line(dispatch: &crate::rust_simd::Dispatch) -> String {
     let mut switches = Vec::new();
-    for name in ["STRATA_FORCE_AVX2", "STRATA_NO_IQ512", "STRATA_NO_IQ256", "STRATA_NO_IQ4NL"] {
+    for name in ["LELEKA_FORCE_AVX2", "LELEKA_NO_IQ512", "LELEKA_NO_IQ256", "LELEKA_NO_IQ4NL"] {
         if crate::settings::var_os(name).is_some() {
             switches.push(name);
         }

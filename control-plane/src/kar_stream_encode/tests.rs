@@ -93,7 +93,7 @@ fn write_reference_in(root: &Path, source_digest: [u8; 32], weights: &[f32]) -> 
 
 #[test]
 fn streamed_section_matches_existing_writer_and_forms_verified_archive() {
-    let root = temp_root("strata-stream-section");
+    let root = temp_root("leleka-stream-section");
     fs::create_dir(&root).unwrap();
     let weights = (0..33).map(|number| [-1.0f32, -0.25, 0.25, 1.0][number % 4]).collect::<Vec<_>>();
     let source = square_wave_bytes(&weights);
@@ -116,7 +116,7 @@ fn iq3_section_preserves_source_and_virtual_f32_identity_across_chunks() {
     let mut block = [0u8; iq3_s::BLOCK_BYTES];
     block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
     let source = block.repeat(257);
-    let path = temp_root("strata-iq3-stream").with_extension("section");
+    let path = temp_root("leleka-iq3-stream").with_extension("section");
     let elements = (257 * iq3_s::BLOCK_ELEMENTS) as u64;
     let result = encode_bytes(&source, 21, elements, &path);
     let source_digest = Sha256::digest(&source);

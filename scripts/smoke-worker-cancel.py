@@ -37,7 +37,7 @@ def tokenizer(root):
 
 
 def runtime_stack(env, root):
-    """Test-only. With STRATA_TEST_FAKE_RUNTIME=<path of the fake_runtime example> in the environment, run
+    """Test-only. With LELEKA_TEST_FAKE_RUNTIME=<path of the fake_runtime example> in the environment, run
     this script's scripted stdio engine behind the Rust runtime stack instead of as leleka-api's own
     child: leleka-api (runtime backend) -> gRPC -> fake_runtime -> the same engine.sh. The fake runtime
     ends when this process does (it exits when its stdin closes). Without the variable `env` is returned
@@ -48,15 +48,15 @@ def runtime_stack(env, root):
     response-history,sse-keepalive,native-drain,queue-deadline}. Not by smoke-worker-cancel (a wedged engine
     ends the stdio supervisor; the runtime backend re-attaches instead), smoke-signal-drain (expects QUIT
     on the engine's stdin) or smoke-generation-deadline."""
-    fake = os.environ.get("STRATA_TEST_FAKE_RUNTIME")
+    fake = os.environ.get("LELEKA_TEST_FAKE_RUNTIME")
     if not fake:
         return env
     env = dict(env)
-    engine = env.pop("STRATA_ENGINE_EXE")
-    arguments = json.loads(env.pop("STRATA_ENGINE_ARGS_JSON", "[]"))
-    directory = env.pop("STRATA_TOKENIZER_DIR")
-    env.pop("STRATA_MAX_WORKER_RESTARTS", None)
-    env.pop("STRATA_STARTUP_TIMEOUT_S", None)
+    engine = env.pop("LELEKA_ENGINE_EXE")
+    arguments = json.loads(env.pop("LELEKA_ENGINE_ARGS_JSON", "[]"))
+    directory = env.pop("LELEKA_TOKENIZER_DIR")
+    env.pop("LELEKA_MAX_WORKER_RESTARTS", None)
+    env.pop("LELEKA_STARTUP_TIMEOUT_S", None)
     token = "fixture-runtime-credential-" + os.urandom(8).hex()
     command = [fake, "--listen", "127.0.0.1:0", "--token-env", "FAKE_RUNTIME_TOKEN",
                "--engine", engine, "--tokenizer", directory]
@@ -74,7 +74,7 @@ def runtime_stack(env, root):
                   "weight_format": "fixture:stdio", "artifact_digest": "sha256:" + "c" * 64},
         "mode": {"type": "native"}, "max_context": 262144, "attach_retry_s": 0.05,
         "health_interval_s": 0.2}}))
-    env["STRATA_CONFIG"] = str(config)
+    env["LELEKA_CONFIG"] = str(config)
     env["FAKE_RUNTIME_TOKEN"] = token
     return env
 
@@ -82,7 +82,7 @@ def runtime_stack(env, root):
 def main():
     binary = pathlib.Path(sys.argv[1]).resolve()
     recovery = len(sys.argv) == 3 and sys.argv[2] == "--restart"
-    with tempfile.TemporaryDirectory(prefix="strata-cancel-http-") as directory:
+    with tempfile.TemporaryDirectory(prefix="leleka-cancel-http-") as directory:
         root = pathlib.Path(directory)
         tokenizer(root)
         engine = root / "engine.sh"
@@ -125,11 +125,11 @@ done
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         env = {
-            "PATH": os.defpath, "STRATA_BIND": f"127.0.0.1:{port}",
-            "STRATA_ENGINE_EXE": str(engine),
-            "STRATA_ENGINE_ARGS_JSON": json.dumps([str(pid_path), str(stopped)]),
-            "STRATA_TOKENIZER_DIR": str(root), "STRATA_STARTUP_TIMEOUT_S": "5",
-            "STRATA_MAX_WORKER_RESTARTS": "1" if recovery else "0",
+            "PATH": os.defpath, "LELEKA_BIND": f"127.0.0.1:{port}",
+            "LELEKA_ENGINE_EXE": str(engine),
+            "LELEKA_ENGINE_ARGS_JSON": json.dumps([str(pid_path), str(stopped)]),
+            "LELEKA_TOKENIZER_DIR": str(root), "LELEKA_STARTUP_TIMEOUT_S": "5",
+            "LELEKA_MAX_WORKER_RESTARTS": "1" if recovery else "0",
         }
 
         def request(method, path, body=None, timeout=30):

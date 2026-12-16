@@ -73,7 +73,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             Ok(())
         })
     }
-    /// `Verifier::window_logprobs` with `STRATA_LOGPOS_TOPK` from the environment: one line per row of
+    /// `Verifier::window_logprobs` with `LELEKA_LOGPOS_TOPK` from the environment: one line per row of
     /// the last completed window. `targets[t]` is the token at `first_position + t + 1`.
     pub fn window_logprobs(&self, targets: &[i32], extra_id: i32, out: &mut (impl Write + ?Sized)) -> Result<()> {
         self.window_logprobs_topk(targets, extra_id, logpos_topk_from_environment(), out)

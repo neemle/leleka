@@ -41,7 +41,7 @@ impl NativePool {
         Ok(out)
     }
     fn new_shared(n: usize, traced: bool) -> Result<Arc<Shared>> {
-        let spin = crate::settings::var("STRATA_POOL_SPIN_US")
+        let spin = crate::settings::var("LELEKA_POOL_SPIN_US")
             .map(|s| Duration::from_micros(super::super::rust_simd::atoi(&s).max(0) as u64))
             .unwrap_or(Duration::from_millis(20));
         Ok(Arc::new(Shared {
@@ -78,7 +78,7 @@ impl NativePool {
     }
     fn spawn_worker(shared: Arc<Shared>, i: usize, core: i32, stack: usize) -> Result<thread::JoinHandle<()>> {
         thread::Builder::new()
-            .name(format!("strata-expert-{i}"))
+            .name(format!("leleka-expert-{i}"))
             .stack_size(stack)
             .spawn(move || shared.worker(core, i))
             .map_err(|_| Error::Allocation)

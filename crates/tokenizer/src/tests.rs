@@ -103,7 +103,7 @@ fn assert_decodes(tokenizer: &Tokenizer) {
 
 #[test]
 fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
-    let root = std::env::temp_dir().join(format!("strata-bpe-test-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("leleka-bpe-test-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     let tokens = oracle_tokens();

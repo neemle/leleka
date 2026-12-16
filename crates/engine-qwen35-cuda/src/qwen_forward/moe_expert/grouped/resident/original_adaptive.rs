@@ -42,7 +42,7 @@ fn check_adaptive_request<'ctx>(
     rows: &[ChunkFfnRow],
     groups: &[Vec<Pair>],
 ) -> Result<()> {
-    if !cache.has_original_prompt_mmq() || !cache.uses_strata_adaptive_experts() || txn.is_mtp_verification()? {
+    if !cache.has_original_prompt_mmq() || !cache.uses_adaptive_experts() || txn.is_mtp_verification()? {
         return Err(Error::IdentityMismatch);
     }
     check_adaptive_rows(txn, workspace, rows, groups)

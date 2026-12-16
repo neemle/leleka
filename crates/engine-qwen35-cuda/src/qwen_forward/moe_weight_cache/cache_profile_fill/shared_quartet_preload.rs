@@ -116,7 +116,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.shared_witness(shared)
     }
     /// Actual shared-only counters; raw adaptive slots have their own witness.
-    pub(crate) fn strata_adaptive_shared_witness(&self) -> Result<cache_profile::SharedPermanentWitness> {
+    pub(crate) fn adaptive_shared_witness(&self) -> Result<cache_profile::SharedPermanentWitness> {
         let shared = self.adaptive_shared.as_ref().ok_or(Error::IdentityMismatch)?;
         self.shared_witness(shared)
     }

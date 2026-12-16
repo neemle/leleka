@@ -105,8 +105,8 @@ fn pins_match_independent_conversion_receipts() {
 fn partitions_cover_exact_rows_and_contiguous_virtual_bytes() {
     let spec = pinned_profile_spec().unwrap();
     assert_eq!(spec.parts.len(), 2);
-    assert_eq!(spec.parts[0].name, "per_layer_token_embd.weight#strata-part-001-of-002");
-    assert_eq!(spec.parts[1].name, "per_layer_token_embd.weight#strata-part-002-of-002");
+    assert_eq!(spec.parts[0].name, "per_layer_token_embd.weight#leleka-part-001-of-002");
+    assert_eq!(spec.parts[1].name, "per_layer_token_embd.weight#leleka-part-002-of-002");
     let mut next_row = 0;
     let mut next_byte = 502_974_615_040;
     for part in &spec.parts {

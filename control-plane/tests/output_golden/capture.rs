@@ -94,7 +94,7 @@ pub async fn capture(response: Response) -> String {
 
 /// The request body of a case in one mode.
 pub fn payload(case: &Case, stream: bool) -> Value {
-    let mut payload = json!({"model": "strata-local", "input": "test", "stream": stream, "store": false});
+    let mut payload = json!({"model": "leleka-local", "input": "test", "stream": stream, "store": false});
     payload.as_object_mut().unwrap().extend(case.request.as_object().unwrap().clone());
     payload
 }

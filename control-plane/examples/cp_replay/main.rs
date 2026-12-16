@@ -16,10 +16,10 @@
 //!   tokenization, queue, prompt text for the engine);
 //! * `first_event`: engine's first text delta -> that delta's SSE event reached the client;
 //! * `tail`: engine's terminal event -> `response.completed` reached the client;
-//! * the stage table (`STRATA_STAGE_TRACE` spans, summed per request).
+//! * the stage table (`LELEKA_STAGE_TRACE` spans, summed per request).
 //!
 //! `--verify` checks, for every request, that the prompt the engine received is byte-identical to the one produced by
-//! the reference path (`STRATA_REFERENCE_PROMPT=1` semantics are implemented in the library; here the harness compares
+//! the reference path (`LELEKA_REFERENCE_PROMPT=1` semantics are implemented in the library; here the harness compares
 //! the prompt text against `reference_prompt.json` when given and always records an FNV hash of every prompt and its
 //! token ids in the results so two runs of different builds can be diffed).
 

@@ -49,7 +49,7 @@ async fn post(state: &AppState, body: Value) -> (StatusCode, Value) {
 }
 
 fn hello() -> Value {
-    json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}})
+    json!({"model": "leleka-local", "input": "Hello", "reasoning": {"effort": "none"}})
 }
 
 fn code(body: &Value) -> Option<&str> {
@@ -129,7 +129,7 @@ async fn store_port_keeps_a_response_and_feeds_the_follow_up_prompt() {
     let id = first["id"].as_str().unwrap().to_owned();
     assert_eq!(store.inserted(), vec![id.clone()]);
 
-    let mut follow_up = json!({"model": "strata-local", "input": "Again", "reasoning": {"effort": "none"}});
+    let mut follow_up = json!({"model": "leleka-local", "input": "Again", "reasoning": {"effort": "none"}});
     follow_up["previous_response_id"] = json!(id);
     let (status, _) = post(&state, follow_up).await;
     assert_eq!(status, StatusCode::OK);
@@ -228,7 +228,7 @@ async fn the_real_hub_is_a_tool_hub_and_reports_an_unknown_tool_as_text() {
 const PICTURE: &str = "data:image/png;base64,AAAA";
 
 fn picture_request() -> Value {
-    json!({"model": "strata-local", "store": false, "reasoning": {"effort": "none"},
+    json!({"model": "leleka-local", "store": false, "reasoning": {"effort": "none"},
         "input": [{"role": "user", "content": [
             {"type": "input_text", "text": "look"},
             {"type": "input_image", "image_url": PICTURE}]}]})

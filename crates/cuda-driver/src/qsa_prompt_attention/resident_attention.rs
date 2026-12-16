@@ -69,7 +69,7 @@ impl<'ctx> OriginalQsaResidentAttention<'ctx> {
     pub fn is_failed(&self) -> bool {
         self.inner.is_failed()
     }
-    /// Explicit stand-in for the Original's `STRATA_QSA_WARP` / `STRATA_PROMPT_ATTN_V1` reads (default: none).
+    /// Explicit stand-in for the Original's `LELEKA_QSA_WARP` / `LELEKA_PROMPT_ATTN_V1` reads (default: none).
     pub fn set_switches(&mut self, switches: SelectSwitches) {
         self.inner.set_switches(switches)
     }

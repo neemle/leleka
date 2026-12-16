@@ -76,7 +76,7 @@ async fn dropped_generation_receiver_sends_stop_and_preserves_worker() {
 
 #[tokio::test]
 async fn dropped_stream_receiver_stops_generation_and_preserves_worker() {
-    let (config, marker) = marker_config("cancel", "strata-stream-cancel");
+    let (config, marker) = marker_config("cancel", "leleka-stream-cancel");
     let rig = start_rig(config, 1).await;
     let (events_tx, mut events_rx) = mpsc::channel(2);
     rig.send(generate_command(vec![10, 20], 3, GenerationResult::Streaming(events_tx))).await;

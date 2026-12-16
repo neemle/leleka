@@ -176,7 +176,7 @@ impl ServiceSupervisor {
         api: &mut Child,
     ) -> Result<(), Flow> {
         let (persisted, note) = self.persist_note(request.persist);
-        // the API advertises the context of strata.json: follow it
+        // the API advertises the context of api.json: follow it
         if persisted && self.config.profile.context_tokens != previous.profile.context_tokens {
             self.restart_api(api).await?;
         }

@@ -26,7 +26,7 @@ fn main() {
         "leleka-inference" => engine(&fake, &args),
         "leleka-daemon" => daemon(&args),
         "leleka-cli" => cli(&fake, &args),
-        "leleka-api" => strata(&fake, &args),
+        "leleka-api" => api(&fake, &args),
         other => {
             eprintln!("fake runtime invoked as {other:?}");
             std::process::exit(64);
@@ -75,4 +75,4 @@ mod engine_double;
 mod gateway_double;
 use cli_double::{cli, fetch_shards};
 use engine_double::{alive, engine};
-use gateway_double::strata;
+use gateway_double::api;

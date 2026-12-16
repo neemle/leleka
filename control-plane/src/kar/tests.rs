@@ -49,7 +49,7 @@ fn abcdef_summary() -> Summary {
 
 #[test]
 fn source_identity_uses_verified_shards_in_filename_order() {
-    let root = std::env::temp_dir().join(format!("strata-kar-source-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("leleka-kar-source-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     fs::write(root.join("b.gguf"), b"def").unwrap();
     fs::write(root.join("a.gguf"), b"abc").unwrap();
@@ -178,7 +178,7 @@ fn assert_nested_archive_detects_payload_corruption(path: &std::path::Path, nest
 #[test]
 fn inspects_a_raw_archive_and_rejects_corruption() {
     let mut archive = raw_archive();
-    let path = std::env::temp_dir().join(format!("strata-kar-test-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("leleka-kar-test-{}", std::process::id()));
     fs::write(&path, &archive).unwrap();
     assert_raw_archive_summary(&path);
     assert_raw_archive_range_decodes(&path);
@@ -234,7 +234,7 @@ fn write_range_fixture(path: &std::path::Path) {
 
 #[test]
 fn bounded_archive_range_decode_crosses_scale_and_plane_groups() {
-    let path = std::env::temp_dir().join(format!("strata-kar-range-{}.kar", std::process::id()));
+    let path = std::env::temp_dir().join(format!("leleka-kar-range-{}.kar", std::process::id()));
     let _ = fs::remove_file(&path);
     write_range_fixture(&path);
     let full = decode_preview_tensor(&path, "expert", 2).unwrap();

@@ -24,7 +24,7 @@ pub const EXTENT_ALIGN: u64 = 4096;
 
 /// The two partitions of the pinned `per_layer_token_embd.weight` (order = row order).
 pub const PLE_PART_NAMES: [&str; 2] =
-    ["per_layer_token_embd.weight#strata-part-001-of-002", "per_layer_token_embd.weight#strata-part-002-of-002"];
+    ["per_layer_token_embd.weight#leleka-part-001-of-002", "per_layer_token_embd.weight#leleka-part-002-of-002"];
 
 /// Bytes the serve path reads per PLE row: scales (5 f16 words) and two bit-plane rows (5 words each).
 pub const PLE_ROW_SCALE_BYTES: u64 = 10;

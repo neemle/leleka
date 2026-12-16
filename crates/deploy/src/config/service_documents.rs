@@ -17,7 +17,7 @@ impl RunConfig {
         })
     }
 
-    pub fn strata_json(&self) -> Value {
+    pub fn api_json(&self) -> Value {
         let paths = self.paths();
         json!({
             "bind": self.ports.api,

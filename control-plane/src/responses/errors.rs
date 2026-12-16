@@ -53,7 +53,7 @@ pub(super) fn resource_not_found() -> Response {
 }
 
 /// Every failed generation leaves one line in the log (the message is the one the client gets: no prompt or output
-/// text). With `STRATA_DEBUG_FAILED_OUTPUT=1` the generated text of a failed streaming tool turn is logged too:
+/// text). With `LELEKA_DEBUG_FAILED_OUTPUT=1` the generated text of a failed streaming tool turn is logged too:
 /// operator debugging only, because it is model output.
 pub(super) fn log_generation_failure(message: &str) {
     crate::elog!("generation failed: {message}");

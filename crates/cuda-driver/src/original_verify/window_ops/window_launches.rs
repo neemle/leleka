@@ -8,7 +8,7 @@ use super::{
 };
 
 impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
-    /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side
+    /// SIDE_MIXER (upstream `LELEKA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side
     /// streams of the window's graph. Not in a split window (two row groups), as upstream.
     pub(super) fn side_gdn(&self) -> bool {
         self.policy.side.gdn && self.groups == 1 && self.capture.has_side()

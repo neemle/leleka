@@ -100,7 +100,7 @@ pub(super) fn finish_shared_with<'ctx>(
 pub(super) fn uses_adaptive(cache: &MoeWeightCache<'_>) -> bool {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     {
-        cache.uses_strata_adaptive_experts()
+        cache.uses_adaptive_experts()
     }
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     {

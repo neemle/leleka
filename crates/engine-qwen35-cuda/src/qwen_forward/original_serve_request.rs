@@ -35,7 +35,7 @@ pub(crate) struct ServeRequest {
 pub(crate) struct RequestSampling<'a> {
     pub(crate) plan: Option<&'a leleka_sampler_ref::SamplerParams>,
     pub(crate) entropy: u64,
-    /// The sampling kernel the request runs (`STRATA_OLD_SAMPLER`, `STRATA_SAMPLER_ONE_BLOCK`), from the settings.
+    /// The sampling kernel the request runs (`LELEKA_OLD_SAMPLER`, `LELEKA_SAMPLER_ONE_BLOCK`), from the settings.
     pub(crate) path: leleka_cuda_driver::SamplerPath,
 }
 

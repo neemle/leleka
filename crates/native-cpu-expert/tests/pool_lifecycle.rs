@@ -22,12 +22,12 @@ const DOWN: DownFormat = DownFormat::Iq4Nl; // 32-value blocks of 18 bytes
 /// The tests count OS threads by name, so they must not overlap.
 static SERIAL: Mutex<()> = Mutex::new(());
 
-/// Pool worker threads alive in this process (`strata-expert-N`, comm is truncated to 15 bytes).
+/// Pool worker threads alive in this process (`leleka-expert-N`, comm is truncated to 15 bytes).
 fn expert_threads() -> usize {
     fs::read_dir("/proc/self/task")
         .expect("/proc/self/task")
         .filter_map(|entry| fs::read_to_string(entry.ok()?.path().join("comm")).ok())
-        .filter(|name| name.starts_with("strata-expert-"))
+        .filter(|name| name.starts_with("leleka-expert-"))
         .count()
 }
 
@@ -223,8 +223,8 @@ fn owned_pool_drop_joins_coordinator_and_workers() {
 fn general_pool_drop_joins_every_worker() {
     use leleka_native_cpu_expert::{rust_general_pool::ExpertPool, rust_topology::PoolAffinity};
     let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
-    // comm is truncated to 15 bytes: "strata-general-"
-    assert_eq!(threads_named("strata-general-"), 0);
+    // comm is truncated to 15 bytes: "leleka-general-"
+    assert_eq!(threads_named("leleka-general-"), 0);
     for round in 0..4 {
         let pool = match ExpertPool::new(3, false, true, PoolAffinity::All) {
             Ok(pool) => pool,
@@ -233,8 +233,8 @@ fn general_pool_drop_joins_every_worker() {
                 return;
             }
         };
-        assert!(settles_named("strata-general-", pool.workers()), "round {round}: workers alive");
+        assert!(settles_named("leleka-general-", pool.workers()), "round {round}: workers alive");
         drop(pool);
-        assert!(settles_named("strata-general-", 0), "round {round}: a general-pool worker survived Drop");
+        assert!(settles_named("leleka-general-", 0), "round {round}: a general-pool worker survived Drop");
     }
 }

@@ -12,7 +12,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("strata-incremental-bank-{}-{nonce}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("leleka-incremental-bank-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("public.gguf");
         let mut bytes = b"GGUF".to_vec();

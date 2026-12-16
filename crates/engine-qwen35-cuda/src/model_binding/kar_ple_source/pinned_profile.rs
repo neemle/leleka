@@ -22,14 +22,14 @@ pub(super) fn pinned_parts() -> InputResult<Vec<KarPlePartProvenance>> {
     let mut parts = Vec::new();
     parts.try_reserve_exact(2).map_err(|_| InputBindingError::Allocation)?;
     parts.push(KarPlePartProvenance {
-        name: "per_layer_token_embd.weight#strata-part-001-of-002".into(),
+        name: "per_layer_token_embd.weight#leleka-part-001-of-002".into(),
         row_base: 0,
         row_count: 200_000_000,
         derived_f32_offset: 502_974_615_040,
         derived_f32_sha256: PART0_F32_DIGEST,
     });
     parts.push(KarPlePartProvenance {
-        name: "per_layer_token_embd.weight#strata-part-002-of-002".into(),
+        name: "per_layer_token_embd.weight#leleka-part-002-of-002".into(),
         row_base: 200_000_000,
         row_count: 120_001_536,
         derived_f32_offset: 630_974_615_040,

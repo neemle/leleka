@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn virtual_f32_identity_uses_tensor_directory_order_and_rejects_bad_source() {
         let mut gguf = two_tensor_iq3_gguf();
-        let path = std::env::temp_dir().join(format!("strata-iq3-identity-{}.gguf", std::process::id()));
+        let path = std::env::temp_dir().join(format!("leleka-iq3-identity-{}.gguf", std::process::id()));
         fs::write(&path, &gguf).unwrap();
         let identity = fingerprint(&path).unwrap();
         assert_eq!(identity.gguf_sha256.as_slice(), Sha256::digest(&gguf).as_slice());

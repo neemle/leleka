@@ -59,7 +59,7 @@ def shard(name: str, kind: int, elements: int, payload: bytes) -> bytes:
 
 def main() -> None:
     binary = pathlib.Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix="strata-static-smoke-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="leleka-static-smoke-") as temporary:
         root = pathlib.Path(temporary)
         source = root / "mixed.gguf"
         archive = root / "mixed.kar"

@@ -52,7 +52,7 @@ pub(crate) trait OriginalSpecEngine: OriginalDraftEngine<Self::Verified> {
     fn wait_commit(&mut self) -> Result<()>;
 }
 
-/// Upstream's NaN guard with self-healing (`STRATA_NAN_GUARD`, f332a855 / 894f133b): how many times a verify window
+/// Upstream's NaN guard with self-healing (`LELEKA_NAN_GUARD`, f332a855 / 894f133b): how many times a verify window
 /// whose logits or stage outputs are not finite (`Error::NonFinite`) is run again from its round's checkpoint before
 /// the request fails. Upstream ends the request and lets its gateway send it again from token 0; here the window
 /// itself is repeated, which costs one window and keeps the request. `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on|off` (a

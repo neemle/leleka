@@ -1,6 +1,6 @@
 name: Product
 
-# Builds and tests what actually ships. The other workflows cover the legacy Strata-Next static CLI (linux.yml),
+# Builds and tests what actually ships. The other workflows cover the legacy static CLI (linux.yml),
 # the host-buildable port crates (port.yml) and desktop-core (desktop.yml); none of them built the `leleka` deploy binary, ran the
 # tests of leleka-deploy, leleka-memory, leleka-runtime-client, leleka-runtime or leleka-cuda-driver, or compiled the six release
 # binaries. This job runs `scripts/check-local.sh --product`, the same command a developer runs locally:

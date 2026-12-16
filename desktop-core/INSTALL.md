@@ -44,9 +44,9 @@ profile's `executable` and model paths refer to the remote host. SSH aliases fro
 the user's existing SSH config are supported, as in `remote-inspect`.
 
 ```
-strata-desktop remote-inspect SSH_PROFILE.json
-strata-desktop remote-install INSTALL.json
-strata-desktop remote-activate ACTIVATION.json
+leleka-desktop remote-inspect SSH_PROFILE.json
+leleka-desktop remote-install INSTALL.json
+leleka-desktop remote-activate ACTIVATION.json
 ```
 
 For activation, retain only `schema_version`, `target`, `runtime_sha256`, and

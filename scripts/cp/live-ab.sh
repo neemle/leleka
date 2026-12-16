@@ -13,9 +13,9 @@ TOK=$STATE/tokenizer-assets/tokenizer
 SIZE=${CP_SIZE:-100000}
 TURNS=${CP_TURNS:-20}
 MAXOUT=${CP_MAX_OUT:-64}
-sed 's/127.0.0.1:8081/127.0.0.1:8082/' "$STATE/strata.json" >"$STATE/strata-base.json"
-[ "$(grep -c 8082 "$STATE/strata-base.json")" = 1 ] || { echo "could not derive the baseline config"; exit 3; }
-STRATA_STAGE_TRACE=log "$BINS/leleka-api-base" serve --config "$STATE/strata-base.json" >"$OUT/strata-base.log" 2>&1 &
+sed 's/127.0.0.1:8081/127.0.0.1:8082/' "$STATE/api.json" >"$STATE/api-base.json"
+[ "$(grep -c 8082 "$STATE/api-base.json")" = 1 ] || { echo "could not derive the baseline config"; exit 3; }
+LELEKA_STAGE_TRACE=log "$BINS/leleka-api-base" serve --config "$STATE/api-base.json" >"$OUT/strata-base.log" 2>&1 &
 PID_BASE=$!
 if ! "$BINS/leleka-api-base" wait-ready --url http://127.0.0.1:8082 --model qwen-iq3 --key-file "$STATE/api-key" --timeout-s 180 >"$OUT/wait-ready-base.log" 2>&1; then
   echo "baseline leleka-api never became ready"; tail -20 "$OUT/wait-ready-base.log" "$OUT/strata-base.log"; kill -INT $PID_BASE 2>/dev/null; exit 6

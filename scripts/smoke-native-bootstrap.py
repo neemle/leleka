@@ -35,7 +35,7 @@ def main():
             self.end_headers()
             self.wfile.write(data)
 
-    with tempfile.TemporaryDirectory(prefix='strata-native-bootstrap-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-native-bootstrap-') as tmp:
         root = Path(tmp).resolve()
         gguf = root / 'fixture.gguf'
         fixture.write_gguf(gguf, fixture.fixtures())

@@ -29,7 +29,7 @@ fn the_stream_threshold_is_a_trimmed_usize_with_a_default() {
     for (value, want) in
         [("2048", 2048), (" 8192 ", 8192), ("0", 0), ("-1", 4096), ("x", 4096), ("", 4096), ("1.5", 4096)]
     {
-        assert_eq!(kv(&[("STRATA_PREFILL_STREAM_MIN", value)]).prefill_stream_min, want, "{value:?}");
+        assert_eq!(kv(&[("LELEKA_PREFILL_STREAM_MIN", value)]).prefill_stream_min, want, "{value:?}");
     }
 }
 
@@ -99,5 +99,5 @@ fn the_prefix_retention_is_a_trimmed_u64() {
 
 #[test]
 fn the_checkpoint_reread_switch_is_set_ness() {
-    rows("STRATA_CKPT_REREAD", |k| k.ckpt_reread, false, &[("1", true), ("0", true), ("", true)]);
+    rows("LELEKA_CKPT_REREAD", |k| k.ckpt_reread, false, &[("1", true), ("0", true), ("", true)]);
 }

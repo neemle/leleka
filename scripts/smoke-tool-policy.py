@@ -19,7 +19,7 @@ def main():
     spec = importlib.util.spec_from_file_location('fixture', Path(__file__).with_name('smoke-worker-cancel.py'))
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    with tempfile.TemporaryDirectory(prefix='strata-tool-policy-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-tool-policy-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         engine = root / 'engine.sh'
@@ -36,9 +36,9 @@ done
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_MAX_WORKER_RESTARTS': '0'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_MAX_WORKER_RESTARTS': '0'}
 
         def request(path, payload=None):
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
@@ -138,7 +138,7 @@ done
             (allow_empty, True, custom_call, 1, False, 'stop', False, 0),
             (allow_empty, True, 'OK', 0, True, 'length', False, 0),
         ])
-        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
+        env = fixture.runtime_stack(env, root)  # no-op unless LELEKA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             try:

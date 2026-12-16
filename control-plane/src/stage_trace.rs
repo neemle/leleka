@@ -1,10 +1,10 @@
-//! Env-gated per-stage timing of the host side of a request (`STRATA_STAGE_TRACE=1`).
+//! Env-gated per-stage timing of the host side of a request (`LELEKA_STAGE_TRACE=1`).
 //!
 //! The control plane's cost outside the engine is a sum of small stages (body read and JSON parse, validation, chat
 //! template, tokenization, prompt text for the engine, event pump, response assembly). With the variable unset a span
-//! is one relaxed atomic load and no clock read; with `STRATA_STAGE_TRACE=1` every span adds its monotonic duration to
+//! is one relaxed atomic load and no clock read; with `LELEKA_STAGE_TRACE=1` every span adds its monotonic duration to
 //! a per-stage accumulator that [`drain`] hands out (the replay harness `examples/cp_replay.rs` reads it after each
-//! request), and with `STRATA_STAGE_TRACE=log` each span also writes one `stage <name> <ms> t_unix_ms=<end>` line to
+//! request), and with `LELEKA_STAGE_TRACE=log` each span also writes one `stage <name> <ms> t_unix_ms=<end>` line to
 //! stderr. Spans never carry request content, only names and durations.
 use crate::env_settings::StageTrace;
 use leleka_obs::time::{Clock, SystemClock};

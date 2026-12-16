@@ -25,8 +25,8 @@ fn gu_multi_route_follows_native_gu_rows() {
         assert_eq!(gu_multi_route(k, 2, &avx2_tree), Some(false), "k {k} avx2 tree");
         assert_eq!(gu_multi_route(k, 1, &avx2_tree), None, "k {k} one token is ggml's dot");
         assert_eq!(gu_multi_route(k, 3, &avx512_tree), Some(true), "k {k} avx512 tree");
-        assert_eq!(gu_multi_route(k, 3, &no_iq512), Some(false), "k {k} STRATA_NO_IQ512");
-        assert_eq!(gu_multi_route(k, 3, &no_iq256), Some(true), "k {k} STRATA_NO_IQ256 keeps the 512-bit kernel");
+        assert_eq!(gu_multi_route(k, 3, &no_iq512), Some(false), "k {k} LELEKA_NO_IQ512");
+        assert_eq!(gu_multi_route(k, 3, &no_iq256), Some(true), "k {k} LELEKA_NO_IQ256 keeps the 512-bit kernel");
         assert_eq!(gu_multi_route(k, 3, &no_iq256_avx2), None);
     }
     // IQ4_XS: the 256-bit kernel only, and only where there is no AVX-512 CPU (an AVX-512 CPU keeps ggml's dot for it).
@@ -43,12 +43,12 @@ fn gu_multi_route_follows_native_gu_rows() {
 const IQ4XS_TEST: &str = "iq4xs_gate_up_at_two_or_more_tokens_takes_the_avx2_multi_token_kernel";
 
 fn rerun_on_the_avx2_tree() {
-    assert!(std::env::var_os("LELEKA_TEST_AVX2_CHILD").is_none(), "STRATA_FORCE_AVX2=1 did not select the AVX2 tree");
+    assert!(std::env::var_os("LELEKA_TEST_AVX2_CHILD").is_none(), "LELEKA_FORCE_AVX2=1 did not select the AVX2 tree");
     let path = module_path!();
     let path = &path[path.find("::").unwrap() + 2..];
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("{path}::{IQ4XS_TEST}"), "--nocapture"])
-        .env("STRATA_FORCE_AVX2", "1")
+        .env("LELEKA_FORCE_AVX2", "1")
         .env("LELEKA_TEST_AVX2_CHILD", "1")
         .status()
         .unwrap();
@@ -128,7 +128,7 @@ fn assert_rows_match_kernel(f: &NativeFormat, blob: &[u8], ys: &[&[Q8K]], ff: &[
 
 // Differential: native_gu_rows with an IQ4_XS gate/up at 2..8 tokens on the AVX2 tree == the multi-token kernel row by
 // row. The tree is chosen once per process (OnceLock), so on an AVX-512 CPU the test re-runs itself in a child with
-// STRATA_FORCE_AVX2=1.
+// LELEKA_FORCE_AVX2=1.
 #[test]
 fn iq4xs_gate_up_at_two_or_more_tokens_takes_the_avx2_multi_token_kernel() {
     if !avx2_ok() {

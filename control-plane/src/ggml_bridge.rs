@@ -6,8 +6,8 @@ use std::ffi::c_int;
 use crate::gguf;
 
 unsafe extern "C" {
-    fn strata_ggml_block_bytes(kind: u32) -> u32;
-    fn strata_ggml_dequantize(kind: u32, source: *const u8, destination: *mut f32, elements: i64) -> c_int;
+    fn leleka_ggml_block_bytes(kind: u32) -> u32;
+    fn leleka_ggml_dequantize(kind: u32, source: *const u8, destination: *mut f32, elements: i64) -> c_int;
 }
 
 /// Checks the GGUF reader and the pinned C decoder agree on the kind and that `source` and `destination` are whole,
@@ -17,7 +17,7 @@ fn checked_elements(kind: u32, source: &[u8], destination_len: usize) -> Result<
         gguf::block_geometry(kind).ok_or_else(|| format!("unsupported GGUF source kind {kind}"))?;
     // The GGUF reader and the pinned C decoder must agree before the C code
     // can read blocks. A mismatch could otherwise read past the source slice.
-    if u64::from(unsafe { strata_ggml_block_bytes(kind) }) != block_bytes {
+    if u64::from(unsafe { leleka_ggml_block_bytes(kind) }) != block_bytes {
         return Err(format!("ggml block geometry differs for GGUF kind {kind}"));
     }
     if source.is_empty()
@@ -54,7 +54,7 @@ pub fn decode_into(kind: u32, source: &[u8], destination: &mut [f32]) -> Result<
     // SAFETY: all lengths and alignment are checked above; the C switch calls
     // only the pinned ggml function for this kind and fills `destination`.
     let status =
-        with_aligned_source(source, |pointer| unsafe { strata_ggml_dequantize(kind, pointer, destination, elements) });
+        with_aligned_source(source, |pointer| unsafe { leleka_ggml_dequantize(kind, pointer, destination, elements) });
     if status != 0 {
         return Err(format!("ggml dequantization does not support GGUF kind {kind}"));
     }

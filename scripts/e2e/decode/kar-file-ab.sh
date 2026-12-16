@@ -163,7 +163,7 @@ ours() {  # $1 tag, $2 arm
       sha256sum "$UP" "$BINDIR"/leleka-inference "$BINDIR"/leleka-daemon "$BINDIR"/leleka-cli "$BINDIR"/leleka-api "$RUNNER"
       cat "$BINDIR/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
       echo "engine args: $engine_args"
-      env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
+      env | grep -E '^(LELEKA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
     export E2E_RUN_CMD='set -o pipefail; python3 -I '"$D"'/tools/long-session.py --src '"$CORPUS $SESSION_ARGS"' 2>&1 | while IFS= read -r l; do printf "%s %s\n" "$(date -u +%T)" "$l"; done'
     sampler "$E2E_OUT/samples.txt" & SAMP=$!
     if [ "$arm" = base-memfd ]; then

@@ -46,7 +46,7 @@ fn admission_router(reported_pid: u32, observed: Arc<AtomicUsize>) -> axum::Rout
     axum::Router::new().route("/admin/lifecycle", axum::routing::get(move || async move { axum::Json(value) })).route(
         "/admin/drain",
         axum::routing::post(move |headers: axum::http::HeaderMap| async move {
-            assert_eq!(headers["x-strata-expected-pid"], "123");
+            assert_eq!(headers["x-leleka-expected-pid"], "123");
             observed.fetch_add(1, Ordering::SeqCst);
             axum::http::StatusCode::INTERNAL_SERVER_ERROR
         }),

@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-spec = importlib.util.spec_from_file_location('switcher', Path(__file__).with_name('strata-model-switch.py'))
+spec = importlib.util.spec_from_file_location('switcher', Path(__file__).with_name('leleka-model-switch.py'))
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 OLD = {'backend': 'native'}
@@ -89,13 +89,6 @@ class Tests(unittest.TestCase):
             self.assertTrue(m.same_process(dict(pid=20,start_ticks='2')))
 
 class PreparationTests(unittest.TestCase):
-    def test_agent_preflight_failure_never_unloads(self):
-        spec=importlib.util.spec_from_file_location('agent',Path(__file__).with_name('strata-agent-profile.py'))
-        agent=importlib.util.module_from_spec(spec);spec.loader.exec_module(agent)
-        with patch.object(agent,'prepare',side_effect=FileNotFoundError('missing')), patch.object(agent,'state') as state, patch.object(agent,'unload') as unload:
-            with self.assertRaises(FileNotFoundError):agent.start('leleka-api-kar-ple-gpu')
-            state.assert_not_called();unload.assert_not_called()
-
     def test_gpu_release_waits_without_killing(self):
         host=object.__new__(m.Host)
         with patch.object(host,'check_owners',side_effect=[RuntimeError('still exiting'),None]) as owners, patch.object(m.time,'sleep'), patch.object(m.subprocess,'check_output',return_value='500\n'):
@@ -151,7 +144,7 @@ class DeploymentTests(unittest.TestCase):
         recipe=host.native_recipe()
         self.assertEqual(recipe, {key:self.value[key] for key in ('binary','config','cwd')} | {'env':{}})
         self.assertFalse(host.root.exists())
-        cached={**recipe,'env':{'STRATA_FIXTURE':'1'}}
+        cached={**recipe,'env':{'LELEKA_FIXTURE':'1'}}
         m.save(host.root/'native-recipe.json',cached)
         self.assertEqual(host.native_recipe(),cached)
         with patch.object(m,'provision_recipe') as provision:
@@ -174,8 +167,8 @@ class DeploymentTests(unittest.TestCase):
         host=self.host(); host.binary=Path(sys.executable)
         cwd=Path(self.value['cwd']); cwd.mkdir()
         script=cwd/'provision'
-        script.write_text("import json,os,sys; json.dump([sys.argv[1:], os.environ['STRATA_FIXTURE']],open('seen','w'))")
-        recipe={'binary':sys.executable,'config':'literal $HOME `x` path','cwd':str(cwd),'env':{'STRATA_FIXTURE':'yes'}}
+        script.write_text("import json,os,sys; json.dump([sys.argv[1:], os.environ['LELEKA_FIXTURE']],open('seen','w'))")
+        recipe={'binary':sys.executable,'config':'literal $HOME `x` path','cwd':str(cwd),'env':{'LELEKA_FIXTURE':'yes'}}
         m.provision_recipe(recipe,5)
         self.assertEqual(json.loads((cwd/'seen').read_text()),[['--config',recipe['config']],'yes'])
         script.write_text("import sys; print('private secret',file=sys.stderr); sys.exit(7)")

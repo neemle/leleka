@@ -9,7 +9,7 @@ The Rust engine pair (`leleka-inference` behind `leleka-daemon`) is a separate r
 ## Worker recovery
 
 Configure top-level JSON `max_in_flight_requests` or environment
-`STRATA_MAX_IN_FLIGHT_REQUESTS` to bound admitted HTTP inference requests
+`LELEKA_MAX_IN_FLIGHT_REQUESTS` to bound admitted HTTP inference requests
 (1–256; default 17). Environment overrides the file. At capacity, new Responses
 POSTs receive 429 `runtime_overloaded` and `Retry-After: 1` before parsing;
 drain still returns 503. This covers queued requests and streaming bodies,
@@ -19,13 +19,13 @@ admission lifecycle (spec node `api-contract.md`) for scope.
 
 The Rust supervisor defaults to three lifetime restarts after a post-READY
 worker failure, with 2/4/8-second backoff. Configure `engine.max_restarts` or
-`STRATA_MAX_WORKER_RESTARTS` from 0 to 3; zero disables recovery. Failed and
+`LELEKA_MAX_WORKER_RESTARTS` from 0 to 3; zero disables recovery. Failed and
 queued generations are not replayed. Readiness stays false until the new
 worker handshake completes. A startup failure or an exhausted budget leaves
 the service unhealthy for inference until an operator restarts it; `/health`
 remains available. See the API contract (spec node `api-contract.md`).
 
-Top-level `queue_timeout_s` (or `STRATA_QUEUE_TIMEOUT_S`, 1–86400 seconds) optionally
+Top-level `queue_timeout_s` (or `LELEKA_QUEUE_TIMEOUT_S`, 1–86400 seconds) optionally
 bounds waiting for a worker to claim an inference command. It is disabled by
 default; environment overrides the config file. The clock starts after request
 validation, prompt rendering and tokenization, and includes command-channel
@@ -43,7 +43,7 @@ for outstanding cleanup. Queue time does not include upload or tokenization and
 is not a total request deadline. Default behavior is unchanged. Tests cover an
 isolated CPU worker and exact output A, not real-model performance.
 
-An optional `engine.generation_timeout_s` (or `STRATA_GENERATION_TIMEOUT_S`)
+An optional `engine.generation_timeout_s` (or `LELEKA_GENERATION_TIMEOUT_S`)
 sets an absolute active-command deadline, 1–86400 seconds. It is **disabled
 when omitted**. Select a budget that accommodates the model's longest prefill
 and output. The clock starts when the worker takes the command; HTTP parsing,
@@ -67,7 +67,7 @@ mkdir -m 700 /absolute/private/config
 /absolute/path/leleka-api api-key init --file /absolute/private/config/api.key
 ```
 
-Set `api_key_file` in the serving config (or `STRATA_API_KEY_FILE`) to this path;
+Set `api_key_file` in the serving config (or `LELEKA_API_KEY_FILE`) to this path;
 pass it to `wait-ready --key-file` and configure the client to use its contents.
 `api-key init` uses the Linux OS random source and atomically publishes a 0600
 file in an existing owned private directory. It returns only `created`/`reused`.
@@ -147,7 +147,7 @@ manager timeouts are separate. Serialize administrative operations: an external
 operator can change admission or systemd state after the final observation.
 
 `/admin/lifecycle`, `/admin/drain` and `/admin/resume` return service/model/PID
-identity. Drain and resume accept optional `x-strata-expected-pid`; an invalid or
+identity. Drain and resume accept optional `x-leleka-expected-pid`; an invalid or
 duplicate header returns 400 and a different PID returns 409 before changing
 admission. Native managed controls send this precondition. Existing authenticated
 HTTP clients without it remain compatible. As with readiness, PID correlation
@@ -199,7 +199,7 @@ leleka-api service-switch --catalog /home/operator/leleka/catalog.json \
 
 The catalog is bounded to 64 KiB/16 profiles; readiness budgets are 1–3600 seconds
 and the preparation budget is 1–86400 seconds. Target preparation invokes this
-same executable's `provision --config`, with inherited `STRATA_*` overrides
+same executable's `provision --config`, with inherited `LELEKA_*` overrides
 removed, before draining the previous service. Service-manager environment
 should likewise contain no conflicting overrides. Config digests are checked
 around preparation and before startup. Successful preparation is not proof of
@@ -279,10 +279,10 @@ Omit `--env-file` if unnecessary. The file uses systemd EnvironmentFile syntax,
 not shell commands; it can set `LD_LIBRARY_PATH` and engine tuning variables.
 Its path cannot contain glob characters (`*`, `?`, `[`), backslashes or trailing
 whitespace, because systemd interprets that directive as a filename pattern.
-`serve --config FILE` selects the explicit config even if `STRATA_CONFIG` is
+`serve --config FILE` selects the explicit config even if `LELEKA_CONFIG` is
 also set; other documented environment overrides still apply. Keep the API
 bound to loopback and use SSH forwarding; optional bearer authentication does
-not provide transport encryption. Set `STRATA_API_KEY_FILE` to a private key
+not provide transport encryption. Set `LELEKA_API_KEY_FILE` to a private key
 file to enable the native auth gate (spec node `api-contract.md`).
 
 Systemd process startup is not model readiness: check the configured `/ready`
@@ -303,7 +303,7 @@ systemctl --user daemon-reload
 Without the explicit `--enable`/`enable` option, the service is not enabled at
 login/boot by these instructions. A running user
 manager is required. The existing trial endpoint remains externally launched;
-these instructions do not migrate it. Use the existing `connect strata-native`
+these instructions do not migrate it. Use the existing `connect leleka-native`
 command once a provisioned service is ready.
 
 ### Console controller
@@ -329,13 +329,13 @@ entries. No service credentials are copied or stored by this helper.
 
 The JSON status describes the **process**; `model_readiness: not_checked` is
 explicit. Model initialization can continue after process startup. The separate
-`qwen-codex-ctl connect strata-native --url http://127.0.0.1:18084 --no-auth`
+`qwen-codex-ctl connect leleka-native --url http://127.0.0.1:18084 --no-auth`
 
 ### Select an existing native deployment in the launcher menu
 
 After native Responses integration, run `python3 scripts/install-qwen-native-menu.py`
 on the client to install or upgrade the native picker. This preserves the selected
-connection and backs up the launcher. To make `qwen-codex-ctl start strata-native`
+connection and backs up the launcher. To make `qwen-codex-ctl start leleka-native`
 attach to a specific ready deployment, create a private `native-picker.json` in
 the launcher profile directory (normally `~/.codex-qwen-interactive`, or the
 explicit `QWEN_CODEX_PROFILE` directory):
@@ -378,7 +378,7 @@ qwen-codex-ctl native-api drain --wait 60
 qwen-codex-ctl native-api resume
 ```
 
-These use the selected `strata-native` connection and its private key file.
+These use the selected `leleka-native` connection and its private key file.
 An explicit URL requires an explicit authentication choice and does not change
 the selected connection:
 
@@ -472,7 +472,7 @@ still apply. No deadline triggers a forced stop. Investigate a stuck drain or
 explicitly choose to stop, accepting interruption, using the service manager.
 
 Optional signal grace: set top-level `shutdown_grace_s` in the native JSON config
-or `STRATA_SHUTDOWN_GRACE_S` in its environment (integer 0–20 seconds, default 0).
+or `LELEKA_SHUTDOWN_GRACE_S` in its environment (integer 0–20 seconds, default 0).
 `leleka-api check-config` reports the effective setting. A positive value lets
 admitted requests finish after SIGTERM/SIGINT, until the grace expires. During
 that interval lifecycle reports `shutting_down: true`, readiness is false, new
@@ -495,9 +495,9 @@ long-running user workloads require separate qualification.
 A private build can carry a pinned Linux engine executable inside `leleka-api`:
 
 ```sh
-export STRATA_EMBED_ENGINE_PATH=/absolute/path/to/verified/strata
-export STRATA_EMBED_ENGINE_SHA256=THE_64_HEX_DIGIT_ENGINE_SHA256
-export STRATA_EMBED_ENGINE_REVISION=THE_FULL_40_HEX_DIGIT_SOURCE_COMMIT
+export LELEKA_EMBED_ENGINE_PATH=/absolute/path/to/verified/strata
+export LELEKA_EMBED_ENGINE_SHA256=THE_64_HEX_DIGIT_ENGINE_SHA256
+export LELEKA_EMBED_ENGINE_REVISION=THE_FULL_40_HEX_DIGIT_SOURCE_COMMIT
 cargo build --manifest-path control-plane/Cargo.toml --locked --release \
   --target x86_64-unknown-linux-musl
 ```
@@ -599,7 +599,7 @@ allowed so the candidate can be checked while the current service keeps running.
 
 ## Linux engine with static CUDA toolkit libraries
 
-`STRATA_CUDA_STATIC=ON` is an optional Linux/GNU C++ build profile. It selects
+`LELEKA_CUDA_STATIC=ON` is an optional Linux/GNU C++ build profile. It selects
 CMake's static CUDA runtime and cuBLAS targets and statically links the engine's
 GNU C++ runtime. The default CUDA profile continues to use shared toolkit
 libraries. HIP and non-Linux/GNU configurations reject this option.
@@ -613,12 +613,12 @@ On a Linux builder with the toolkit and CMake already installed:
 export CUDACXX=/absolute/path/to/cuda/bin/nvcc
 export CUDAToolkit_ROOT=/absolute/path/to/cuda
 # Optional existing pinned llama.cpp checkout; otherwise CMake fetches its pinned source:
-export STRATA_GGML_DIR=/absolute/path/to/llama.cpp
+export LELEKA_GGML_DIR=/absolute/path/to/llama.cpp
 BUILD_JOBS=2 scripts/build-static-cuda.sh
 ```
 
 The script builds only `strata`, using SM 120 and portable AVX2 GGML defaults;
-`CUDA_ARCHITECTURES` and `STRATA_BUILD_DIR` can override the build target/path.
+`CUDA_ARCHITECTURES` and `LELEKA_BUILD_DIR` can override the build target/path.
 It audits ELF dependencies and runs only `--help` with no GPU visible. It does
 not install anything, serve a model, change a service, or run a speed test.
 CMake's imported targets provide the static dependency closure; see the
@@ -689,13 +689,13 @@ leleka-api provision --config /absolute/runtime.json
 
 Paths must be absolute, without `..`; bundle destinations cannot overlap.
 All manifests are parsed before acquisition. Each bundle is downloaded into a
-private sibling `.NAME.strata-stage`, verified in full, and then published by
+private sibling `.NAME.leleka-stage`, verified in full, and then published by
 a directory rename. Existing bundles are verified even when offline; a digest
 mismatch fails without overwriting them. Use a new versioned destination for
 upgrades, and retain the previous config/destination for rollback. No global
 current-model pointer or running service is changed by provisioning.
 
-A per-destination `.NAME.strata-lock` coordinates native preparers. A competing
+A per-destination `.NAME.leleka-lock` coordinates native preparers. A competing
 preparer fails promptly; process death releases the OS lock. The small lock
 file remains to avoid an inode race. Failed/interrupted stages remain for
 resume; after stopping all preparers they may be removed to discard incomplete

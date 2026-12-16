@@ -31,7 +31,7 @@ def parse_row(line):
     return Row(int(f[0]), int(f[1]), float(f[2]), topk)
 
 def load_orig_logpos(run_dir):
-    """The Original's STRATA_LOGPOS file as one {pos: Row} dict per request, in request order (a request starts when the
+    """The Original's LELEKA_LOGPOS file as one {pos: Row} dict per request, in request order (a request starts when the
     position does not increase)."""
     segments, prev = [], None
     for line in open(os.path.join(run_dir, "logpos"), errors="replace"):

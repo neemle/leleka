@@ -36,7 +36,7 @@ impl PartialEq for ReasoningPlan {
 /// One `GEN` / `GENI` request. Every sampling key the Original's `--serve` loop
 /// accepts is carried: `temperature`, `top_p`, `top_k`, `min_p`, the three penalties
 /// with `penalty_last_n`, and `seed` (through [`RequestSampling::gen_keys`], which is
-/// golden-tested against `StrataEngine.sampling_keys`), plus `strata_tune`
+/// golden-tested against `StrataEngine.sampling_keys`), plus `engine_tune`
 /// (`pcie_frac`, `spec_min_p`) and the per-request control-vector switch `cvec`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Generate {
@@ -69,7 +69,7 @@ impl Generate {
             for (name, value) in [("pcie_frac", tune.pcie_frac), ("spec_min_p", tune.spec_min_p)] {
                 if let Some(value) = value {
                     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-                        return Err("strata_tune values must be finite and between 0 and 1");
+                        return Err("engine_tune values must be finite and between 0 and 1");
                     }
                     keys.push_str(&format!(" {name}={}", leleka_sampler_ref::params::py_float_repr(value)));
                 }
@@ -165,7 +165,7 @@ mod tests {
     /// The `Generate` that one case of the golden fixture describes.
     fn generate_of_case(case: &serde_json::Value) -> Generate {
         let sampling = &case["sampling"];
-        let tune = sampling.get("strata_tune").map(|t| EngineTune {
+        let tune = sampling.get("engine_tune").map(|t| EngineTune {
             pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
             spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
         });

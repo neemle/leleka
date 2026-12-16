@@ -17,17 +17,17 @@ fn user_turn(content: Value) -> Value {
 
 fn chat_with_image(url: &str) -> Value {
     let image = json!({"type": "image_url", "image_url": {"url": url}});
-    json!({"model": "strata-test", "max_tokens": 5, "messages": [user_turn(image)]})
+    json!({"model": "leleka-test", "max_tokens": 5, "messages": [user_turn(image)]})
 }
 
 fn messages_with_url_image() -> Value {
     let image = json!({"type": "image", "source": {"type": "url", "url": "http://x/y.png"}});
-    json!({"model": "strata-test", "max_tokens": 5, "messages": [user_turn(image)]})
+    json!({"model": "leleka-test", "max_tokens": 5, "messages": [user_turn(image)]})
 }
 
 fn responses_with_image() -> Value {
     let image = json!({"type": "input_image", "image_url": data_url(1)});
-    json!({"model": "strata-test", "store": false, "input": [user_turn(image)]})
+    json!({"model": "leleka-test", "store": false, "input": [user_turn(image)]})
 }
 
 /// without the encoder: the Python server's words, in each dialect
@@ -81,7 +81,7 @@ fn count_request(n: usize) -> Value {
             json!({"type": "image", "source": source})
         })
         .collect();
-    json!({"model": "strata-test", "messages": [{"role": "user", "content": images}]})
+    json!({"model": "leleka-test", "messages": [{"role": "user", "content": images}]})
 }
 
 #[tokio::test]

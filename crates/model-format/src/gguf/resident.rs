@@ -59,7 +59,7 @@ mod retained_lease_test {
     impl OneTensorFile {
         fn write(tag: &str, owner: &[u8], words: [u32; 4]) -> Self {
             let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-            let path = std::env::temp_dir().join(format!("strata-bank-{tag}-{}-{nonce}.gguf", std::process::id()));
+            let path = std::env::temp_dir().join(format!("leleka-bank-{tag}-{}-{nonce}.gguf", std::process::id()));
             let mut bytes = b"GGUF".to_vec();
             bytes.extend(3u32.to_le_bytes());
             bytes.extend(1u64.to_le_bytes());

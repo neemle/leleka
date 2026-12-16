@@ -5,7 +5,7 @@
 use super::{
     CachedMoeMatrix, Context, DeviceBuffer, Error, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
     MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result, RoutedResidentOwner, RoutedSourceHealth, binding_error,
-    cache_ephemeral_routed, cache_routed_outputs, cache_strata_adaptive,
+    cache_adaptive, cache_ephemeral_routed, cache_routed_outputs,
 };
 
 /// The Gate/Up/Down descriptors of one group member, in role order.
@@ -22,7 +22,7 @@ fn triplet_keys(
 /// The three raw whole buffers of one completed adaptive slot; any other storage is refused.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn adaptive_raw_triplet<'a, 'ctx>(
-    adaptive: &'a cache_strata_adaptive::AdaptiveCache<'ctx>,
+    adaptive: &'a cache_adaptive::AdaptiveCache<'ctx>,
     binding: &ModelBinding,
     keys: &[MoeWeightDescriptor; 3],
 ) -> Result<[&'a DeviceBuffer<'ctx>; 3]> {
@@ -62,7 +62,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Rc<RoutedResidentOwner<'ctx>>> {
         self.validate(binding, context)?;
-        if !self.uses_strata_adaptive_experts() {
+        if !self.uses_adaptive_experts() {
             return Err(Error::IdentityMismatch);
         }
         let owner = self.routed_resident.as_ref().ok_or(Error::IdentityMismatch)?;
@@ -139,7 +139,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let owner = self.ephemeral_routed.as_ref().ok_or(Error::IdentityMismatch)?;
         Ok(owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.completed_loans())
     }
-    pub(crate) fn uses_strata_adaptive_experts(&self) -> bool {
+    pub(crate) fn uses_adaptive_experts(&self) -> bool {
         self.adaptive.is_some()
     }
     pub(in crate::qwen_forward) fn cpu_miss_owner(
@@ -153,22 +153,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.cpu_miss.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
 
-    pub(crate) fn strata_adaptive_witness(
-        &self,
-        binding: &ModelBinding,
-    ) -> Result<cache_strata_adaptive::AdaptiveWitness> {
+    pub(crate) fn adaptive_witness(&self, binding: &ModelBinding) -> Result<cache_adaptive::AdaptiveWitness> {
         self.validate(binding, self.context)?;
         self.adaptive.as_ref().ok_or(Error::IdentityMismatch)?.witness(binding)
     }
-    pub(crate) fn observe_strata_adaptive_row(
-        &mut self,
-        binding: &ModelBinding,
-        weights: &MoeExpertWeights,
-    ) -> Result<()> {
+    pub(crate) fn observe_adaptive_row(&mut self, binding: &ModelBinding, weights: &MoeExpertWeights) -> Result<()> {
         self.validate(binding, self.context)?;
         self.adaptive.as_mut().ok_or(Error::IdentityMismatch)?.observe_row(binding, weights)
     }
-    pub(crate) fn strata_adaptive_completed_window(&mut self, binding: &ModelBinding) -> Result<()> {
+    pub(crate) fn adaptive_completed_window(&mut self, binding: &ModelBinding) -> Result<()> {
         self.validate(binding, self.context)?;
         let result = self.adaptive.as_mut().ok_or(Error::IdentityMismatch)?.completed_window(binding);
         if self.context.is_poisoned() {
@@ -176,7 +169,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         result
     }
-    pub(crate) fn poll_strata_adaptive(&mut self, binding: &ModelBinding, wait: bool) -> Result<()> {
+    pub(crate) fn poll_adaptive(&mut self, binding: &ModelBinding, wait: bool) -> Result<()> {
         self.validate(binding, self.context)?;
         let result = self.adaptive.as_mut().ok_or(Error::IdentityMismatch)?.poll(binding, wait);
         if result.is_err() {
@@ -185,7 +178,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         result
     }
     /// Genuine producer-owned selection lookup; false means CPU, never fill.
-    pub(crate) fn strata_adaptive_resident(
+    pub(crate) fn adaptive_resident(
         &self,
         binding: &ModelBinding,
         weights: &MoeExpertWeights,

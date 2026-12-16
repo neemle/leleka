@@ -17,7 +17,7 @@
 #   pa-pcie40    LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.40                                                                                       EXPERIMENTAL, placement class
 #   pa-dres100   LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=100  (ours leaves 563 MiB free at decode, vanilla 315-389; about +100 expert slots) EXPERIMENTAL, placement class
 #   pa-notrace   no LELEKA_BRINGUP_TRACE / LELEKA_PREFIX_TRACE (run-e2e.sh still exports LELEKA_SERVE_PROFILE=1; span timing only)           lossless
-#   pa-gather    STRATA_IQ_GATHER=1 (AVX-512 grid gathers in the CPU IQ kernels; same words, same results)                                  lossless
+#   pa-gather    LELEKA_IQ_GATHER=1 (AVX-512 grid gathers in the CPU IQ kernels; same words, same results)                                  lossless
 #   pa-lto       E2E_BIN=$LTO_BIN, a `cargo build --profile release-lto` build (only if one exists; none is built on the server)             lossless
 # Placement-class arms (PCIe share, decode reserve) change which device computes an expert or how many experts are resident. They are experimental flags: they stay OFF by
 # default in every profile and in the engine until a q_tail_gate result exists for them.
@@ -60,12 +60,12 @@ for arm in $ARMS; do
       pa-pcie40) export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.40 ;;
       pa-notrace) unset LELEKA_BRINGUP_TRACE LELEKA_PREFIX_TRACE ;;
       pa-dres100) export LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=100 ;;
-      pa-gather) export STRATA_IQ_GATHER=1 ;;
+      pa-gather) export LELEKA_IQ_GATHER=1 ;;
       pa-lto) : "${LTO_BIN:?pa-lto needs LTO_BIN=<dir with leleka-inference leleka-daemon leleka-cli leleka-api>}"; export E2E_BIN=$LTO_BIN ;;
       *) echo "unknown arm $arm" >&2; exit 2 ;;
     esac
     { echo "arm=$arm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; sha256sum "$UP" "$E2E_BIN/leleka-inference"; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
-      env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
+      env | grep -E '^(LELEKA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
     export E2E_RUN_CMD="python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"
     bash "$D/scripts/e2e/run-e2e.sh" 2>&1 | grep -a -E "^\{|expert cache|request outcome|ready after|rc=|refus|error|Error|long_session|client exit" | cut -c1-300
     echo "run-e2e done $tag $(date -u +%FT%TZ)" )

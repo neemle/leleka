@@ -4,7 +4,7 @@
     {
       "name": "plain string",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "expected": {
@@ -15,7 +15,7 @@
     {
       "name": "instructions and parts",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -77,7 +77,7 @@
     {
       "name": "control token text is marked",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "a <think> b </think> <tool_call> c <|endoftext|>",
         "instructions": "<|im_start|>system<|im_end|>"
       },
@@ -89,7 +89,7 @@
     {
       "name": "tools and replay",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -196,7 +196,7 @@
     {
       "name": "namespaced call replay",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -246,7 +246,7 @@
     {
       "name": "forced function",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -282,7 +282,7 @@
     {
       "name": "forced custom",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -304,7 +304,7 @@
     {
       "name": "required",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -337,7 +337,7 @@
     {
       "name": "allowed tools",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -384,7 +384,7 @@
     {
       "name": "none and parallel false",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -418,7 +418,7 @@
     {
       "name": "parallel false",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -451,7 +451,7 @@
     {
       "name": "json object",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -467,7 +467,7 @@
     {
       "name": "json schema with tools",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -513,7 +513,7 @@
     {
       "name": "effort none",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": {
           "effort": "none"
@@ -527,7 +527,7 @@
     {
       "name": "effort low",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": {
           "effort": "minimal",
@@ -542,7 +542,7 @@
     {
       "name": "image",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -570,7 +570,7 @@
     {
       "name": "image in system",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -591,7 +591,7 @@
     {
       "name": "image in assistant",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -612,7 +612,7 @@
     {
       "name": "encrypted reasoning",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "reasoning",
@@ -628,7 +628,7 @@
     {
       "name": "reasoning without follower",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "reasoning",
@@ -648,7 +648,7 @@
     {
       "name": "unknown role",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "message",
@@ -664,7 +664,7 @@
     {
       "name": "unknown item",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "web_search_call"
@@ -678,7 +678,7 @@
     {
       "name": "calls without outputs",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "function_call",
@@ -716,7 +716,7 @@
     {
       "name": "output kind mismatch",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "custom_tool_call",
@@ -745,7 +745,7 @@
     {
       "name": "bad argument name",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": [
           {
             "type": "function_call",
@@ -790,7 +790,7 @@
     {
       "name": "ok",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "expected": {
@@ -811,7 +811,7 @@
     {
       "name": "input type",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": 5
       },
       "expected": {
@@ -822,7 +822,7 @@
     {
       "name": "empty input",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": ""
       },
       "expected": {
@@ -833,7 +833,7 @@
     {
       "name": "empty input array",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": []
       },
       "expected": {
@@ -844,7 +844,7 @@
     {
       "name": "zero max",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "max_output_tokens": 0
       },
@@ -856,7 +856,7 @@
     {
       "name": "temperature",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "temperature": -1
       },
@@ -868,7 +868,7 @@
     {
       "name": "top_p",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "top_p": 2
       },
@@ -880,7 +880,7 @@
     {
       "name": "budget",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning_budget_tokens": "many"
       },
@@ -892,7 +892,7 @@
     {
       "name": "schema name",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -912,7 +912,7 @@
     {
       "name": "schema root",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -932,7 +932,7 @@
     {
       "name": "schema remote ref",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -957,7 +957,7 @@
     {
       "name": "schema invalid",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -978,7 +978,7 @@
     {
       "name": "reasoning shape",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": "high"
       },
@@ -990,7 +990,7 @@
     {
       "name": "reasoning key",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": {
           "depth": 1
@@ -1004,7 +1004,7 @@
     {
       "name": "reasoning summary",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": {
           "summary": "detailed"
@@ -1018,7 +1018,7 @@
     {
       "name": "reasoning effort",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": {
           "effort": "extreme"
@@ -1032,7 +1032,7 @@
     {
       "name": "reasoning effort type",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "reasoning": {
           "effort": 3
@@ -1046,7 +1046,7 @@
     {
       "name": "service tier",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "service_tier": "gold"
       },
@@ -1058,7 +1058,7 @@
     {
       "name": "verbosity",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "verbosity": "loud"
@@ -1072,7 +1072,7 @@
     {
       "name": "user long",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "user": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
       },
@@ -1084,7 +1084,7 @@
     {
       "name": "include",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "include": [
           "file_search_call.results"
@@ -1098,7 +1098,7 @@
     {
       "name": "cache key",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "prompt_cache_key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
       },
@@ -1110,7 +1110,7 @@
     {
       "name": "required without tools",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tool_choice": "required"
       },
@@ -1122,7 +1122,7 @@
     {
       "name": "forced undeclared",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1158,7 +1158,7 @@
     {
       "name": "forced extra field",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1195,7 +1195,7 @@
     {
       "name": "allowed no tools array",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1231,7 +1231,7 @@
     {
       "name": "allowed bad mode",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1268,7 +1268,7 @@
     {
       "name": "allowed required empty",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1305,7 +1305,7 @@
     {
       "name": "allowed duplicate",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1351,7 +1351,7 @@
     {
       "name": "tool unnamed",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1367,7 +1367,7 @@
     {
       "name": "tool bad name",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1387,7 +1387,7 @@
     {
       "name": "tool long name",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1404,7 +1404,7 @@
     {
       "name": "tool duplicate",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1455,7 +1455,7 @@
     {
       "name": "tool bad schema",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1475,7 +1475,7 @@
     {
       "name": "tool remote ref",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1500,7 +1500,7 @@
     {
       "name": "tools ok",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1557,7 +1557,7 @@
     {
       "name": "text",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "items": [
@@ -1586,7 +1586,7 @@
           "incomplete_details": null,
           "instructions": null,
           "max_output_tokens": null,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "msg_golden_1_0",
@@ -1635,13 +1635,13 @@
           "metadata": {},
           "completed_at": 1700000007
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hel\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"lo\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":5}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"Hello\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":6}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Hello\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":7}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":8}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":9}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hel\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"lo\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":5}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"Hello\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":6}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Hello\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":7}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":8}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":9}\n\n"
       }
     },
     {
       "name": "reasoning text call",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1710,7 +1710,7 @@
           "incomplete_details": null,
           "instructions": null,
           "max_output_tokens": null,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "rs_golden_1_0",
@@ -1798,13 +1798,13 @@
           "metadata": {},
           "completed_at": 1700000007
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":\"high\"},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"Find a thing\",\"parameters\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]}}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":\"high\"},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"Find a thing\",\"parameters\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]}}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"in_progress\",\"summary\":[],\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.reasoning_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"think \",\"type\":\"response.reasoning_text.delta\",\"sequence_number\":4}\n\nevent: response.reasoning_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"hard\",\"type\":\"response.reasoning_text.delta\",\"sequence_number\":5}\n\nevent: response.reasoning_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"think hard\",\"type\":\"response.reasoning_text.done\",\"sequence_number\":6}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"think hard\"},\"type\":\"response.content_part.done\",\"sequence_number\":7}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"think hard\"}]},\"type\":\"response.output_item.done\",\"sequence_number\":8}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":9}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":10}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"I will look.\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":11}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"text\":\"I will look.\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":12}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"I will look.\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":13}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"I will look.\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":14}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":2,\"item\":{\"id\":\"fc_golden_1_2\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_1_2\",\"name\":\"lookup\",\"arguments\":\"\"},\"type\":\"response.output_item.added\",\"sequence_number\":15}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_2\",\"output_index\":2,\"delta\":\"{\\\"q\\\":\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":16}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_2\",\"output_index\":2,\"delta\":\"\\\"x\\\"}\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":17}\n\nevent: response.function_call_arguments.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_2\",\"output_index\":2,\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\",\"type\":\"response.function_call_arguments.done\",\"sequence_number\":18}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":2,\"item\":{\"id\":\"fc_golden_1_2\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_1_2\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},\"type\":\"response.output_item.done\",\"sequence_number\":19}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"think hard\"}]},{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"I will look.\",\"annotations\":[],\"logprobs\":[]}]},{\"id\":\"fc_golden_1_2\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_1_2\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":\"high\"},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"Find a thing\",\"parameters\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]}}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":20}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":\"high\"},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"Find a thing\",\"parameters\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]}}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":\"high\"},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"Find a thing\",\"parameters\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]}}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"in_progress\",\"summary\":[],\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.reasoning_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"think \",\"type\":\"response.reasoning_text.delta\",\"sequence_number\":4}\n\nevent: response.reasoning_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"hard\",\"type\":\"response.reasoning_text.delta\",\"sequence_number\":5}\n\nevent: response.reasoning_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"think hard\",\"type\":\"response.reasoning_text.done\",\"sequence_number\":6}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"think hard\"},\"type\":\"response.content_part.done\",\"sequence_number\":7}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"think hard\"}]},\"type\":\"response.output_item.done\",\"sequence_number\":8}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":9}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":10}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"I will look.\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":11}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"text\":\"I will look.\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":12}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"I will look.\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":13}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"I will look.\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":14}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":2,\"item\":{\"id\":\"fc_golden_1_2\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_1_2\",\"name\":\"lookup\",\"arguments\":\"\"},\"type\":\"response.output_item.added\",\"sequence_number\":15}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_2\",\"output_index\":2,\"delta\":\"{\\\"q\\\":\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":16}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_2\",\"output_index\":2,\"delta\":\"\\\"x\\\"}\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":17}\n\nevent: response.function_call_arguments.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_2\",\"output_index\":2,\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\",\"type\":\"response.function_call_arguments.done\",\"sequence_number\":18}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":2,\"item\":{\"id\":\"fc_golden_1_2\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_1_2\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},\"type\":\"response.output_item.done\",\"sequence_number\":19}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"think hard\"}]},{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"I will look.\",\"annotations\":[],\"logprobs\":[]}]},{\"id\":\"fc_golden_1_2\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_1_2\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":\"high\"},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"description\":\"Find a thing\",\"parameters\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]}}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":20}\n\n"
       }
     },
     {
       "name": "custom call",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1841,7 +1841,7 @@
           "incomplete_details": null,
           "instructions": null,
           "max_output_tokens": null,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "ctc_golden_1_0",
@@ -1890,13 +1890,13 @@
           "metadata": {},
           "completed_at": 1700000007
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"custom\",\"name\":\"run\",\"description\":\"Run a shell command\"}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"custom\",\"name\":\"run\",\"description\":\"Run a shell command\"}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"ctc_golden_1_0\",\"type\":\"custom_tool_call\",\"status\":\"in_progress\",\"call_id\":\"call_c\",\"name\":\"run\",\"input\":\"\"},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.custom_tool_call_input.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"ctc_golden_1_0\",\"output_index\":0,\"delta\":\"ls\",\"type\":\"response.custom_tool_call_input.delta\",\"sequence_number\":3}\n\nevent: response.custom_tool_call_input.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"ctc_golden_1_0\",\"output_index\":0,\"input\":\"ls\",\"type\":\"response.custom_tool_call_input.done\",\"sequence_number\":4}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"ctc_golden_1_0\",\"type\":\"custom_tool_call\",\"status\":\"completed\",\"call_id\":\"call_c\",\"name\":\"run\",\"input\":\"ls\"},\"type\":\"response.output_item.done\",\"sequence_number\":5}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"ctc_golden_1_0\",\"type\":\"custom_tool_call\",\"status\":\"completed\",\"call_id\":\"call_c\",\"name\":\"run\",\"input\":\"ls\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"custom\",\"name\":\"run\",\"description\":\"Run a shell command\"}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":6}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"custom\",\"name\":\"run\",\"description\":\"Run a shell command\"}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"custom\",\"name\":\"run\",\"description\":\"Run a shell command\"}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"ctc_golden_1_0\",\"type\":\"custom_tool_call\",\"status\":\"in_progress\",\"call_id\":\"call_c\",\"name\":\"run\",\"input\":\"\"},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.custom_tool_call_input.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"ctc_golden_1_0\",\"output_index\":0,\"delta\":\"ls\",\"type\":\"response.custom_tool_call_input.delta\",\"sequence_number\":3}\n\nevent: response.custom_tool_call_input.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"ctc_golden_1_0\",\"output_index\":0,\"input\":\"ls\",\"type\":\"response.custom_tool_call_input.done\",\"sequence_number\":4}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"ctc_golden_1_0\",\"type\":\"custom_tool_call\",\"status\":\"completed\",\"call_id\":\"call_c\",\"name\":\"run\",\"input\":\"ls\"},\"type\":\"response.output_item.done\",\"sequence_number\":5}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[{\"id\":\"ctc_golden_1_0\",\"type\":\"custom_tool_call\",\"status\":\"completed\",\"call_id\":\"call_c\",\"name\":\"run\",\"input\":\"ls\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"custom\",\"name\":\"run\",\"description\":\"Run a shell command\"}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":6}\n\n"
       }
     },
     {
       "name": "namespaced call",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -1947,7 +1947,7 @@
           "incomplete_details": null,
           "instructions": null,
           "max_output_tokens": null,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "fc_golden_1_0",
@@ -2011,13 +2011,13 @@
           "metadata": {},
           "completed_at": 1700000007
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"\",\"namespace\":\"code\"},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_0\",\"output_index\":0,\"delta\":\"{\\\"path\\\":\\\"a\\\"}\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3}\n\nevent: response.function_call_arguments.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_0\",\"output_index\":0,\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"type\":\"response.function_call_arguments.done\",\"sequence_number\":4}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"namespace\":\"code\"},\"type\":\"response.output_item.done\",\"sequence_number\":5}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"namespace\":\"code\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":6}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"\",\"namespace\":\"code\"},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_0\",\"output_index\":0,\"delta\":\"{\\\"path\\\":\\\"a\\\"}\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3}\n\nevent: response.function_call_arguments.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_0\",\"output_index\":0,\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"type\":\"response.function_call_arguments.done\",\"sequence_number\":4}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"namespace\":\"code\"},\"type\":\"response.output_item.done\",\"sequence_number\":5}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"namespace\":\"code\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":6}\n\n"
       }
     },
     {
       "name": "incomplete",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "items": [
@@ -2054,7 +2054,7 @@
           },
           "instructions": null,
           "max_output_tokens": null,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "rs_golden_1_0",
@@ -2114,13 +2114,13 @@
           "user": null,
           "metadata": {}
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"in_progress\",\"summary\":[],\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.reasoning_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"cut\",\"type\":\"response.reasoning_text.delta\",\"sequence_number\":4}\n\nevent: response.reasoning_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"cut\",\"type\":\"response.reasoning_text.done\",\"sequence_number\":5}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"cut\"},\"type\":\"response.content_part.done\",\"sequence_number\":6}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"incomplete\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"cut\"}]},\"type\":\"response.output_item.done\",\"sequence_number\":7}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":8}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":9}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"par\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":10}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"text\":\"par\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":11}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"par\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":12}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"incomplete\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"par\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":13}\n\nevent: response.incomplete\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"incomplete\",\"error\":null,\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"incomplete\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"cut\"}]},{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"incomplete\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"par\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{}},\"type\":\"response.incomplete\",\"sequence_number\":14}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"in_progress\",\"summary\":[],\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.reasoning_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"cut\",\"type\":\"response.reasoning_text.delta\",\"sequence_number\":4}\n\nevent: response.reasoning_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"cut\",\"type\":\"response.reasoning_text.done\",\"sequence_number\":5}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"rs_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"cut\"},\"type\":\"response.content_part.done\",\"sequence_number\":6}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"incomplete\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"cut\"}]},\"type\":\"response.output_item.done\",\"sequence_number\":7}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":8}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":9}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"par\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":10}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"text\":\"par\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":11}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_1\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"par\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":12}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":1,\"item\":{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"incomplete\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"par\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":13}\n\nevent: response.incomplete\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"incomplete\",\"error\":null,\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[{\"id\":\"rs_golden_1_0\",\"type\":\"reasoning\",\"status\":\"incomplete\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"cut\"}]},{\"id\":\"msg_golden_1_1\",\"type\":\"message\",\"status\":\"incomplete\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"par\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{}},\"type\":\"response.incomplete\",\"sequence_number\":14}\n\n"
       }
     },
     {
       "name": "json object text",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -2153,7 +2153,7 @@
           "incomplete_details": null,
           "instructions": null,
           "max_output_tokens": null,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "msg_golden_1_0",
@@ -2202,13 +2202,13 @@
           "metadata": {},
           "completed_at": 1700000007
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"json_object\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"json_object\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"{\\\"a\\\":1}\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"{\\\"a\\\":1}\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":5}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"{\\\"a\\\":1}\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":6}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"a\\\":1}\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":7}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"a\\\":1}\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"json_object\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":8}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"json_object\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"json_object\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"{\\\"a\\\":1}\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"{\\\"a\\\":1}\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":5}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"{\\\"a\\\":1}\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":6}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"a\\\":1}\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":7}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"leleka-local\",\"output\":[{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"a\\\":1}\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"json_object\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":8}\n\n"
       }
     },
     {
       "name": "json object violated",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -2238,7 +2238,7 @@
     {
       "name": "json schema violated",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "text": {
           "format": {
@@ -2280,7 +2280,7 @@
     {
       "name": "undeclared tool",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2328,7 +2328,7 @@
     {
       "name": "args violate schema",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2377,7 +2377,7 @@
     {
       "name": "args not object",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2425,7 +2425,7 @@
     {
       "name": "duplicate call id",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2481,7 +2481,7 @@
     {
       "name": "required no call",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2528,7 +2528,7 @@
     {
       "name": "none forbids",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2577,7 +2577,7 @@
     {
       "name": "parallel false two",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2634,7 +2634,7 @@
     {
       "name": "forced mismatch",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2691,7 +2691,7 @@
     {
       "name": "empty items",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "items": [],
@@ -2709,7 +2709,7 @@
     {
       "name": "usage cached over input",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "items": [
@@ -2734,7 +2734,7 @@
     {
       "name": "unfinished reasoning",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "items": [
@@ -2760,7 +2760,7 @@
     {
       "name": "metadata and echo",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "instructions": "sys",
         "max_output_tokens": 99,
@@ -2799,7 +2799,7 @@
           "incomplete_details": null,
           "instructions": "sys",
           "max_output_tokens": 99,
-          "model": "strata-local",
+          "model": "leleka-local",
           "output": [
             {
               "id": "msg_golden_1_0",
@@ -2850,7 +2850,7 @@
           },
           "completed_at": 1700000007
         },
-        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":\"sys\",\"max_output_tokens\":99,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":false,\"temperature\":0.5,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.9,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{\"k\":\"v\"}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":\"sys\",\"max_output_tokens\":99,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":false,\"temperature\":0.5,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.9,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{\"k\":\"v\"}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"x\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"x\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":5}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"x\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":6}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":7}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":\"sys\",\"max_output_tokens\":99,\"model\":\"strata-local\",\"output\":[{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":false,\"temperature\":0.5,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.9,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{\"k\":\"v\"},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":8}\n\n"
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":\"sys\",\"max_output_tokens\":99,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":false,\"temperature\":0.5,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.9,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{\"k\":\"v\"}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":\"sys\",\"max_output_tokens\":99,\"model\":\"leleka-local\",\"output\":[],\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":false,\"temperature\":0.5,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.9,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{\"k\":\"v\"}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.content_part.added\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.added\",\"sequence_number\":3}\n\nevent: response.output_text.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"x\",\"logprobs\":[],\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\nevent: response.output_text.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"text\":\"x\",\"logprobs\":[],\"type\":\"response.output_text.done\",\"sequence_number\":5}\n\nevent: response.content_part.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"msg_golden_1_0\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"x\",\"annotations\":[],\"logprobs\":[]},\"type\":\"response.content_part.done\",\"sequence_number\":6}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"annotations\":[],\"logprobs\":[]}]},\"type\":\"response.output_item.done\",\"sequence_number\":7}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":\"sys\",\"max_output_tokens\":99,\"model\":\"leleka-local\",\"output\":[{\"id\":\"msg_golden_1_0\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"x\",\"annotations\":[],\"logprobs\":[]}]}],\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":false,\"temperature\":0.5,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":0.9,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{\"k\":\"v\"},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":8}\n\n"
       }
     }
   ],
@@ -2858,7 +2858,7 @@
     {
       "name": "no tools",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello"
       },
       "output": "plain answer",
@@ -2877,7 +2877,7 @@
     {
       "name": "tool call",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2925,7 +2925,7 @@
     {
       "name": "tool call natural",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -2973,7 +2973,7 @@
     {
       "name": "tool call drifted",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -3021,7 +3021,7 @@
     {
       "name": "two calls",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -3083,7 +3083,7 @@
     {
       "name": "undeclared call",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -3116,7 +3116,7 @@
     {
       "name": "empty output",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {
@@ -3156,7 +3156,7 @@
     {
       "name": "custom",
       "request": {
-        "model": "strata-local",
+        "model": "leleka-local",
         "input": "hello",
         "tools": [
           {

@@ -4,7 +4,7 @@ use super::room_fits;
 use super::{
     Context, DeviceBuffer, DeviceRef, EncodedWeight, Entry, Error, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole,
     MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result, WORKING_RESERVE, WeightCacheCounters, binding_error,
-    cache_profile, cache_strata_adaptive, driver_error,
+    cache_adaptive, cache_profile, driver_error,
 };
 #[cfg(test)]
 use cache_profile::ProfileWitness;
@@ -180,8 +180,8 @@ mod profile_window_spill;
 #[cfg(test)]
 use profile_window_spill::profile_window_spill;
 use profile_window_spill::profile_window_spill_with_floor;
+mod adaptive_shared_pool;
 mod learned_main_lru_profile;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod profile_build;
 mod shared_quartet_preload;
-mod strata_adaptive_shared_pool;

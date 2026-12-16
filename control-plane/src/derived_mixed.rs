@@ -154,7 +154,7 @@ mod tests {
         let mut iq3 = [0u8; iq3_s::BLOCK_BYTES];
         iq3[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
         let gguf = mixed_gguf(&iq3);
-        let path = std::env::temp_dir().join(format!("strata-mixed-identity-{}.gguf", std::process::id()));
+        let path = std::env::temp_dir().join(format!("leleka-mixed-identity-{}.gguf", std::process::id()));
         fs::write(&path, &gguf).unwrap();
         let identity = fingerprint(&path).unwrap();
         assert_eq!(identity.tensors.len(), 4);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn sharded_identity_sorts_verified_files_and_offsets_tensors() {
-        let directory = std::env::temp_dir().join(format!("strata-mixed-shards-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("leleka-mixed-shards-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir(&directory).unwrap();
         let (f32_payload, f32, iq3) = write_shard_fixtures(&directory);

@@ -13,7 +13,7 @@
     "os": "linux",
     "arch": "x86_64"
   },
-  "runtime": "/absolute/path/to/linux/strata-desktop",
+  "runtime": "/absolute/path/to/linux/leleka-desktop",
   "runtime_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "worker_profile": "/absolute/path/to/remote-worker.json"
 }

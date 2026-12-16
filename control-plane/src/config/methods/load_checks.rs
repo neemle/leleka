@@ -14,11 +14,11 @@ pub(super) fn read_checked_file(path: Option<&Path>) -> Result<(Option<PathBuf>,
     Ok((config_path, file))
 }
 
-/// The file named by the CLI path or `STRATA_CONFIG`, parsed; an absent path is an empty file.
+/// The file named by the CLI path or `LELEKA_CONFIG`, parsed; an absent path is an empty file.
 fn read_file(path: Option<&Path>) -> Result<(Option<PathBuf>, FileConfig), crate::BoxError> {
     let config_path = path
         .map(|p| p.as_os_str().to_owned())
-        .or_else(|| crate::env_settings::os_string("STRATA_CONFIG"))
+        .or_else(|| crate::env_settings::os_string("LELEKA_CONFIG"))
         .map(PathBuf::from);
     let file = match &config_path {
         Some(path) => serde_json::from_str::<FileConfig>(&fs::read_to_string(path)?)?,
@@ -30,9 +30,9 @@ fn owns_native_flag(arg: &str) -> bool {
     ["--pack", "--native", "--gguf"].iter().any(|key| arg == *key || arg.starts_with(&format!("{key}=")))
 }
 
-/// `STRATA_TOKENIZER_DIR` or the engine's `tokenizer_dir`, replaced by the native model's when there is one.
+/// `LELEKA_TOKENIZER_DIR` or the engine's `tokenizer_dir`, replaced by the native model's when there is one.
 fn tokenizer_setting(file: &FileConfig, worker: Option<&WorkerConfig>) -> Result<Option<PathBuf>, crate::BoxError> {
-    let mut tokenizer_dir = crate::env_settings::os_string("STRATA_TOKENIZER_DIR")
+    let mut tokenizer_dir = crate::env_settings::os_string("LELEKA_TOKENIZER_DIR")
         .map(PathBuf::from)
         .or_else(|| file.engine.as_ref().and_then(|engine| engine.tokenizer_dir.clone()));
     if let Some(native) = &file.native_model {
@@ -73,13 +73,13 @@ fn check_runtime_exclusive(file: &FileConfig, worker: Option<&WorkerConfig>) -> 
     Ok(())
 }
 
-/// The gpt-oss GGUF (`STRATA_GPTOSS_GGUF` or the engine's), checked against vision, the engine and the tokenizer.
+/// The gpt-oss GGUF (`LELEKA_GPTOSS_GGUF` or the engine's), checked against vision, the engine and the tokenizer.
 fn gptoss_setting(
     file: &FileConfig,
     worker: Option<&WorkerConfig>,
     tokenizer_dir: Option<&PathBuf>,
 ) -> Result<Option<PathBuf>, crate::BoxError> {
-    let gptoss_gguf = crate::env_settings::os_string("STRATA_GPTOSS_GGUF")
+    let gptoss_gguf = crate::env_settings::os_string("LELEKA_GPTOSS_GGUF")
         .map(PathBuf::from)
         .or_else(|| file.engine.as_ref().and_then(|engine| engine.gptoss_gguf.clone()));
     if gptoss_gguf.is_some() && file.vision.is_some() {
@@ -127,18 +127,18 @@ fn is_name_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
 }
 
-/// `STRATA_MODEL_ID` or the file's `model`: 1..180 ASCII letters, digits, dots, hyphens or underscores.
+/// `LELEKA_MODEL_ID` or the file's `model`: 1..180 ASCII letters, digits, dots, hyphens or underscores.
 fn model_id(from_file: Option<String>) -> Result<Option<String>, crate::BoxError> {
-    let model = crate::env_settings::text("STRATA_MODEL_ID")?.or(from_file);
+    let model = crate::env_settings::text("LELEKA_MODEL_ID")?.or(from_file);
     if model.as_ref().is_some_and(|id| id.is_empty() || id.len() > 180 || !id.bytes().all(is_name_byte)) {
         return Err("model ID requires 1..180 ASCII letters, digits, dots, hyphens or underscores".into());
     }
     Ok(model)
 }
 
-/// The API key read from `STRATA_API_KEY_FILE` or the file's `api_key_file`.
+/// The API key read from `LELEKA_API_KEY_FILE` or the file's `api_key_file`.
 fn api_key_setting(from_file: Option<PathBuf>) -> Result<Option<std::sync::Arc<crate::auth::ApiKey>>, crate::BoxError> {
-    let key = crate::env_settings::os_string("STRATA_API_KEY_FILE")
+    let key = crate::env_settings::os_string("LELEKA_API_KEY_FILE")
         .map(PathBuf::from)
         .or(from_file)
         .map(|path| crate::auth::ApiKey::from_file(&path).map(std::sync::Arc::new))
@@ -146,9 +146,9 @@ fn api_key_setting(from_file: Option<PathBuf>) -> Result<Option<std::sync::Arc<c
     Ok(key)
 }
 
-/// `STRATA_RESPONSE_HISTORY_DIR` or the file's: absolute, not the root, no `..`.
+/// `LELEKA_RESPONSE_HISTORY_DIR` or the file's: absolute, not the root, no `..`.
 fn history_dir_setting(from_file: Option<PathBuf>) -> Result<Option<PathBuf>, crate::BoxError> {
-    let dir = crate::env_settings::os_string("STRATA_RESPONSE_HISTORY_DIR").map(PathBuf::from).or(from_file);
+    let dir = crate::env_settings::os_string("LELEKA_RESPONSE_HISTORY_DIR").map(PathBuf::from).or(from_file);
     if dir.as_ref().is_some_and(|p| {
         !p.is_absolute()
             || p.file_name().is_none()
@@ -211,12 +211,12 @@ pub(super) fn check_vision(file: &FileConfig, worker: Option<&WorkerConfig>) -> 
     Ok(())
 }
 
-/// `STRATA_TOOL_CALL_RECOVERY` (1, true, 0, false) or the file's `tool_call_recovery`.
+/// `LELEKA_TOOL_CALL_RECOVERY` (1, true, 0, false) or the file's `tool_call_recovery`.
 pub(super) fn tool_call_recovery(from_file: Option<bool>) -> Result<bool, crate::BoxError> {
-    match crate::env_settings::text("STRATA_TOOL_CALL_RECOVERY")?.as_deref() {
+    match crate::env_settings::text("LELEKA_TOOL_CALL_RECOVERY")?.as_deref() {
         Some("1" | "true") => Ok(true),
         Some("0" | "false") => Ok(false),
-        Some(other) => Err(format!("STRATA_TOOL_CALL_RECOVERY must be 1, true, 0 or false, not {other:?}").into()),
+        Some(other) => Err(format!("LELEKA_TOOL_CALL_RECOVERY must be 1, true, 0 or false, not {other:?}").into()),
         None => Ok(from_file == Some(true)),
     }
 }

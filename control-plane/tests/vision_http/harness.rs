@@ -89,7 +89,7 @@ fn app_state(
             ..Default::default()
         },
         model: ModelView {
-            name: Some("strata-test".into()),
+            name: Some("leleka-test".into()),
             tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer))),
             vision: vision.map(|v| v as _),
             ..Default::default()

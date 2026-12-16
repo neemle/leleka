@@ -58,7 +58,7 @@ mod windows_tests {
 
     #[test]
     fn a_second_publication_onto_the_same_destination_is_refused() {
-        let root = std::env::temp_dir().join(format!("strata-publish-win-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("leleka-publish-win-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("a")).unwrap();
         std::fs::create_dir_all(root.join("b")).unwrap();
@@ -83,7 +83,7 @@ mod tests {
     impl Temporary {
         fn new() -> Self {
             let path = std::env::temp_dir().join(format!(
-                "strata-publish-{}-{}",
+                "leleka-publish-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
             ));

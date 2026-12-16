@@ -3,7 +3,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 internal static class Program
 {
@@ -56,7 +56,7 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = Environment.GetEnvironmentVariable("STRATA_NODE_ENDPOINT") != null
+            desktop.MainWindow = Environment.GetEnvironmentVariable("LELEKA_NODE_ENDPOINT") != null
                 ? new MainWindow() : new ConnectionWindow(desktop);
         base.OnFrameworkInitializationCompleted();
     }

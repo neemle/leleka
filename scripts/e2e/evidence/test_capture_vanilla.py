@@ -69,7 +69,7 @@ EXPECTED_FILE = [
     {"turn": 4, "ttft_s": 31.1, "prefill_tok_s": 1350.5, "decode_tok_s": 95.9, "windows": 291, "tokens_per_window": 2.4, "ms_per_window": 25.1},
     {"turn": 5, "ttft_s": 33.0, "prefill_tok_s": 1280.0, "decode_tok_s": 94.6, "windows": 295, "tokens_per_window": 2.37, "ms_per_window": 25.08},
 ]
-ROW_B = ["STRATA_ROUTE_TAIL_SKIP=0"]
+ROW_B = ["LELEKA_ROUTE_TAIL_SKIP=0"]
 
 
 def load_module():
@@ -142,7 +142,7 @@ class Run:
         if family:
             self.meta["vanilla_family"] = {
                 "control_printed": [V_3687],
-                "predicate": {"tool": "iq_avx2_parity built from pin 41cf05a0 (sample)", "output": "avx512 1 (STRATA_* scrubbed); avx512 0 (STRATA_FORCE_AVX2=1)"},
+                "predicate": {"tool": "iq_avx2_parity built from pin 41cf05a0 (sample)", "output": "avx512 1 (LELEKA_* scrubbed); avx512 0 (LELEKA_FORCE_AVX2=1)"},
                 "binary_identity": {"engine_version": "strata 0.1.50", "sha256": ENGINE_SHA},
             }
         if meta_edit:
@@ -172,7 +172,7 @@ class Run:
             with open(os.path.join(self.family_dir, "binary_identity.json"), "w", encoding="utf-8") as f:
                 json.dump({"engine_version": "strata 0.1.50", "sha256": ENGINE_SHA}, f)
             with open(os.path.join(self.family_dir, "predicate.json"), "w", encoding="utf-8") as f:
-                json.dump({"tool": "iq_avx2_parity (dir)", "output": "avx512 1; avx512 0 (STRATA_FORCE_AVX2=1)"}, f)
+                json.dump({"tool": "iq_avx2_parity (dir)", "output": "avx512 1; avx512 0 (LELEKA_FORCE_AVX2=1)"}, f)
         self.out = os.path.join(self.dir, "out", "rec.json")
         self.parsed = os.path.join(self.dir, "out", "parsed.json")
 
@@ -320,7 +320,7 @@ class TestFamilyBlock(Base):
         self.ok(r.run())
         block = r.record()["vanilla_cpu_family"]
         self.assertEqual(block["printed"], "none printed")
-        self.assertEqual(block["control"], {"env": "STRATA_FORCE_AVX2=1", "printed": [V_3687]})
+        self.assertEqual(block["control"], {"env": "LELEKA_FORCE_AVX2=1", "printed": [V_3687]})
         self.assertIsInstance(block["predicate"], dict)
         self.assertEqual(set(block), {"printed", "reading_rule", "control", "predicate", "binary_identity"})
         self.assertEqual(block["binary_identity"], {"engine_version": "strata 0.1.50", "sha256": ENGINE_SHA})
@@ -544,19 +544,19 @@ class TestCheckSet(Base):
 
     def test_differing_row_b_variable_names_the_variable(self):  # AC4
         d, row_b, _ = self.build_set()
-        self.rewrite(d, "vanilla_noskip", lambda rec: rec.__setitem__("vanilla_noskip_environment", ["STRATA_ROUTE_TAIL_SKIP=7"]))
+        self.rewrite(d, "vanilla_noskip", lambda rec: rec.__setitem__("vanilla_noskip_environment", ["LELEKA_ROUTE_TAIL_SKIP=7"]))
         res = self.check(d, row_b)
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        self.assertIn("STRATA_ROUTE_TAIL_SKIP", res.stdout)
+        self.assertIn("LELEKA_ROUTE_TAIL_SKIP", res.stdout)
         self.assertIn("arm vanilla_noskip", res.stdout)
-        self.rewrite(d, "vanilla_noskip", lambda rec: rec.__setitem__("vanilla_noskip_environment", ["STRATA_ROUTE_TAIL_SKIP=0", "STRATA_PREFILL_CPU_SHARE=0"]))
+        self.rewrite(d, "vanilla_noskip", lambda rec: rec.__setitem__("vanilla_noskip_environment", ["LELEKA_ROUTE_TAIL_SKIP=0", "LELEKA_PREFILL_CPU_SHARE=0"]))
         res = self.check(d, row_b)
         self.assertEqual(res.returncode, 1)
-        self.assertIn("STRATA_PREFILL_CPU_SHARE=0 is not in row (b)", res.stdout)
-        self.rewrite(d, "vanilla_noskip", lambda rec: rec.__setitem__("vanilla_noskip_environment", ["STRATA_DECODE_TIMING=1"]))
+        self.assertIn("LELEKA_PREFILL_CPU_SHARE=0 is not in row (b)", res.stdout)
+        self.rewrite(d, "vanilla_noskip", lambda rec: rec.__setitem__("vanilla_noskip_environment", ["LELEKA_DECODE_TIMING=1"]))
         res = self.check(d, row_b)
         self.assertEqual(res.returncode, 1)
-        self.assertIn("STRATA_ROUTE_TAIL_SKIP is missing", res.stdout)
+        self.assertIn("LELEKA_ROUTE_TAIL_SKIP is missing", res.stdout)
 
     def test_workload_machine_model_and_cache_differences_are_found(self):
         d, row_b, _ = self.build_set()

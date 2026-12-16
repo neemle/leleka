@@ -192,6 +192,6 @@ fn props_document(state: &AppState, worker: &WorkerStatus) -> Value {
         "modalities": {"vision": state.model.vision.is_some()},
         "models_autoload": state.engine.control.is_some(),
         "is_sleeping": !is_loaded(worker),
-        "build_info": format!("Strata Next {}", env!("CARGO_PKG_VERSION")),
+        "build_info": format!("Leleka {}", env!("CARGO_PKG_VERSION")),
     })
 }

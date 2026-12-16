@@ -1,7 +1,7 @@
 using Grpc.Core;
-using Strata.Node.V1;
+using Leleka.Node.V1;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 internal static partial class CoreClient
 {
@@ -33,7 +33,7 @@ internal static partial class CoreClient
     }
     public static async Task WorkerSelfCheck()
     {
-        if (Environment.GetEnvironmentVariable("STRATA_NODE_ENDPOINT") == null)
+        if (Environment.GetEnvironmentVariable("LELEKA_NODE_ENDPOINT") == null)
             throw new InvalidOperationException("Lifecycle check requires an isolated configured test node.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;

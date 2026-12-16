@@ -27,7 +27,7 @@ pub const KV_Q4: i32 = 2;
 /// Hybrid K8V4 exists only inside snapshots; it never reaches a block mover.
 pub const KV_HYBRID: i32 = 3;
 pub const KV_VALUE_INT8: i32 = 4;
-/// Added to the format of rotated INT8 K/V (`STRATA_KV_ROT=1`).
+/// Added to the format of rotated INT8 K/V (`LELEKA_KV_ROT=1`).
 pub const KV_ROTATED: i32 = 16;
 
 /// `ModelGeometry`: every field is a number a kernel depends on.

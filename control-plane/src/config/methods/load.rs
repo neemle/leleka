@@ -1,4 +1,4 @@
-//! `Config::load`: the entry point without an explicit file path; the file is then chosen by `STRATA_CONFIG`.
+//! `Config::load`: the entry point without an explicit file path; the file is then chosen by `LELEKA_CONFIG`.
 
 use super::Config;
 

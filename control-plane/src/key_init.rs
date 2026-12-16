@@ -89,7 +89,7 @@ mod windows_tests {
 
     #[test]
     fn init_creates_once_and_reuses_without_rotating() {
-        let dir = std::env::temp_dir().join(format!("strata-key-win-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("leleka-key-win-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let key = dir.join("api-key");

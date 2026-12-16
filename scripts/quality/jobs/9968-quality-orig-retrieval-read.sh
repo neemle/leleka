@@ -2,7 +2,7 @@ set -uo pipefail
 # Quality gate: phase 2 of the retrieval check (job 9964 gave the Original's answers: 83 tokens at 100k, 63 at 180k; the port's differ from token 61 / 30).
 # Per prompt two requests in one process: (1) the bare prompt (batched prefill chunk 8192; --turn-token = its last token, so a checkpoint is kept at
 # the last prompt token), (2) prompt + the Original's whole answer (<=120 tokens): it resumes from that checkpoint and the answer goes through the verify
-# windows (--short-read 128), where STRATA_LOGPOS logs top-16 per row. Writes long-force/answer<N>.ids (the whole answer) for the port's forced run.
+# windows (--short-read 128), where LELEKA_LOGPOS logs top-16 per row. Writes long-force/answer<N>.ids (the whole answer) for the port's forced run.
 source ~/work/gpu-runs/quality/q-common.sh
 mem_ok 60 || { echo "abort: MemAvailable < 60 GiB"; exit 3; }
 header

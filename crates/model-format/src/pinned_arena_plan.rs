@@ -1,6 +1,6 @@
 //! Host-only half of the Original `src/core/pinned.cu` ("the pinned host arena and the parallel expert load"): the
 //! shared-file arena header and its admission rules, the page-lock registration plan (whole arena, capped, or sliced
-//! registration with its `STRATA_ARENA_PIN_GIB` cap), `fnv1a64`, and the parallel `load_experts_ranges` reader with its
+//! registration with its `LELEKA_ARENA_PIN_GIB` cap), `fnv1a64`, and the parallel `load_experts_ranges` reader with its
 //! per-layer checksums. The OS/CUDA calls (`mmap`, `VirtualAlloc`, `cudaHostRegister`, `mlock`) are the driver's: they
 //! are expressed here as callbacks/outcomes so the control flow, notes and error texts are testable on any host.
 //!
@@ -15,7 +15,7 @@ const FNV_PRIME: u64 = 1_099_511_628_211;
 // -------------------------------------------------------------------------------- shared arena file
 
 pub const SHARED_ARENA_HEADER_BYTES: u64 = 4096;
-pub const SHARED_ARENA_MAGIC: [u8; 16] = *b"STRATA-ARENA-V1\0";
+pub const SHARED_ARENA_MAGIC: [u8; 16] = *b"LELEKA-ARENA-V1\0";
 
 /// `SharedArenaHeader` (72 bytes, host byte order = little endian on every supported target):
 /// `char magic[16]; u32 version; u32 header_bytes; u64 arena_bytes; u64 pack_hash; u64 reserved[4]`.

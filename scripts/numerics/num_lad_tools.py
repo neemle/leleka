@@ -27,10 +27,10 @@ def serve(casedir, outdir, nokar=False, cpu_experts=False, cpu_order=False):
     cases = sorted({f.split(".")[0] for f in os.listdir(casedir)})
     env = dict(os.environ)
     env["LD_LIBRARY_PATH"] = H + "/cuda-toolkits/13.2.2/lib64:" + H + "/cuda-toolkits/cublas-12.9.1.4/lib"
-    env["STRATA_LOGPOS_TOPK"] = "8"
-    env["STRATA_LOGPOS"] = outdir + "/serve.logpos"
-    env["STRATA_NUM_RESID_DIR"] = outdir
-    env["STRATA_NUM_LADDER"] = "1"
+    env["LELEKA_LOGPOS_TOPK"] = "8"
+    env["LELEKA_LOGPOS"] = outdir + "/serve.logpos"
+    env["LELEKA_NUM_RESID_DIR"] = outdir
+    env["LELEKA_NUM_LADDER"] = "1"
     os.makedirs(outdir, exist_ok=True)
     args = [exe, "--serve", "--pack", A + "/data/iq3_s", "--native", A + "/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
             "--ple-gguf", A + "/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf"]

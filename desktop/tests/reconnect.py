@@ -8,17 +8,17 @@ import secrets
 
 async def main():
     root = Path(__file__).resolve().parents[2]
-    binary = root / "desktop-core/target/debug" / ("strata-desktop.exe" if os.name == "nt" else "strata-desktop")
-    dll = root / "desktop/bin/Debug/net10.0/Strata.Desktop.dll"
+    binary = root / "desktop-core/target/debug" / ("leleka-desktop.exe" if os.name == "nt" else "leleka-desktop")
+    dll = root / "desktop/bin/Debug/net10.0/Leleka.Desktop.dll"
     env = os.environ.copy()
-    env.pop("STRATA_NODE_ENDPOINT", None)
-    env["STRATA_NODE_TOKEN"] = secrets.token_hex(32)
+    env.pop("LELEKA_NODE_ENDPOINT", None)
+    env["LELEKA_NODE_TOKEN"] = secrets.token_hex(32)
     nodes = []
     app = None
 
     async def launch(address):
         process = await asyncio.create_subprocess_exec(
-            str(binary), "node", "--listen", address, "--token-env", "STRATA_NODE_TOKEN",
+            str(binary), "node", "--listen", address, "--token-env", "LELEKA_NODE_TOKEN",
             env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         )
         nodes.append(process)
@@ -27,7 +27,7 @@ async def main():
 
     try:
         node, endpoint = await launch("127.0.0.1:0")
-        env["STRATA_NODE_ENDPOINT"] = endpoint
+        env["LELEKA_NODE_ENDPOINT"] = endpoint
         app = await asyncio.create_subprocess_exec(
             "dotnet", str(dll), "--self-check-reconnect", env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

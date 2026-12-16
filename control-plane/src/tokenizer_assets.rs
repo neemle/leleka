@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn exports_checked_tokenizer_assets() {
         let gguf = tiny_tokenizer_gguf();
-        let root = std::env::temp_dir().join(format!("strata-tokens-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("leleka-tokens-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();
         let source = root.join("tiny.gguf");

@@ -15,13 +15,13 @@ header() { date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version
 # orig_run LABEL READS FREE FREEKEYS ORIGINAL-FLAGS...
 #   READS: comma list of case names (q_mkreqs.py SPEC); FREE: number of free 128-token requests; FREEKEYS: request keys for them.
 #   Flags: everything after the four arguments is appended to the common Original flags (put --ple-kar/--ple-kar-level
-#   choices and the expert tier there). STRATA_LOGPOS rows land in runs/LABEL/logpos (top-16 per row).
+#   choices and the expert tier there). LELEKA_LOGPOS rows land in runs/LABEL/logpos (top-16 per row).
 orig_run() {
   local label=$1 reads=$2 free=$3 keys=$4; shift 4
   local d=$Q/runs/$label; rm -rf $d; mkdir -p $d
   python3 $Q/q_mkreqs.py $Q/cases $d/reqs.txt --read "$reads" --free $free --free-keys "$keys" > /dev/null || return 1
   echo "=== original $label: $* | reads=$reads free=$free keys=$keys bin=$(basename $(dirname $(dirname $ORIG_BIN)))/$(basename $(dirname $ORIG_BIN))"; date -u +%FT%TZ
-  STRATA_LOGPOS=$d/logpos STRATA_LOGPOS_TOPK=16 $ORIG_BIN \
+  LELEKA_LOGPOS=$d/logpos LELEKA_LOGPOS_TOPK=16 $ORIG_BIN \
     --pack $A/data/iq3_s --native $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \
     --ple-gguf $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf \
     --serve --mtp $A/data/mtp-rt --kv int8 --spec 4 --suffix-draft 3 --spec-min-p 0.5 --expert-profile $PH --pcie-frac 0.55 \
@@ -78,7 +78,7 @@ orig_serve() {
   local label=$1 reqs=$2; shift 2
   local d=$Q/runs/$label; rm -rf $d; mkdir -p $d; cp $reqs $d/reqs.txt
   echo "=== original $label: $*"; date -u +%FT%TZ
-  STRATA_LOGPOS=$d/logpos STRATA_LOGPOS_TOPK=16 $ORIG_BIN \
+  LELEKA_LOGPOS=$d/logpos LELEKA_LOGPOS_TOPK=16 $ORIG_BIN \
     --pack $A/data/iq3_s --native $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \
     --ple-gguf $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf \
     --serve --mtp $A/data/mtp-rt --kv int8 --spec 4 --suffix-draft 3 --spec-min-p 0.5 --expert-profile $PH --pcie-frac 0.55 \

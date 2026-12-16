@@ -154,7 +154,7 @@ impl RequestSampling {
 
     /// The `GEN` sampling keys exactly as `StrataEngine.sampling_keys` prints
     /// them (leading space per key, `repr(float)` formatting, same order),
-    /// after [`validate`](Self::validate). Does not emit `strata_tune` or `cvec`.
+    /// after [`validate`](Self::validate). Does not emit `engine_tune` or `cvec`.
     pub fn gen_keys(&self) -> Result<String, SamplingError> {
         self.validate()?;
         let mut keys = String::new();

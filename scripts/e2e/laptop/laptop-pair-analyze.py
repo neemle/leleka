@@ -188,7 +188,7 @@ def parse_run(d):
             eng_pf.append(1000.0 * t / ms if ms else None)
         r["engine_ok"] = len(outs) >= want
     else:
-        skip_on = re.search(r"STRATA_ROUTE_TAIL_SKIP=\d+ is ON", log) is not None
+        skip_on = re.search(r"LELEKA_ROUTE_TAIL_SKIP=\d+ is ON", log) is not None
         share_on = "the CPU share is ON by default" in log
         r["tail_skip_on"], r["cpu_share_on"] = skip_on, share_on
         if not log:

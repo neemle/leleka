@@ -163,9 +163,9 @@ fn expert_head_args(b: &[DeviceBuffer<'_>]) -> BenchResult<Vec<Arg>> {
     ])
 }
 
-/// `STRATA_OLD_IQ_MMVQ` selects the pre-split kernels; any value not starting with `0` enables it.
+/// `LELEKA_OLD_IQ_MMVQ` selects the pre-split kernels; any value not starting with `0` enables it.
 fn old_iq_mmvq() -> bool {
-    crate::settings::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|x| {
+    crate::settings::var_os("LELEKA_OLD_IQ_MMVQ").is_some_and(|x| {
         #[cfg(unix)]
         use std::os::unix::ffi::OsStrExt;
         #[cfg(unix)]

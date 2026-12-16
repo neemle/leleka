@@ -186,8 +186,8 @@ class ParityTests(unittest.TestCase):
     def test_only_declared_bind_and_executable_environment_deltas_are_allowed(self):
         context = json.loads(json.dumps(self.context))
         context['candidate']['environment'] = {
-            'STRATA_BIND': '127.0.0.1:18081',
-            'STRATA_ENGINE_EXE': self.candidate_executable,
+            'LELEKA_BIND': '127.0.0.1:18081',
+            'LELEKA_ENGINE_EXE': self.candidate_executable,
         }
         self.assertEqual(self.run_compare(context=context)['mismatches'], [])
         context['candidate']['environment']['CUDA_VISIBLE_DEVICES'] = '1'

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "listen": "127.0.0.1:18765",
-  "token_env": "STRATA_POOL_TOKEN",
+  "token_env": "LELEKA_POOL_TOKEN",
   "queue_limit": 8,
   "queue_timeout_ms": 120000,
   "request_timeout_ms": 900000,
@@ -11,9 +11,9 @@
     {"id": "server-b", "slots": 1, "available_bytes": 1073741824}
   ],
   "deployments": [
-    {"id": "local-model", "model": "replace-with-local-model-id", "endpoint": "http://127.0.0.1:19001", "token_env": "STRATA_LOCAL_TOKEN", "group": "local", "slots": 1, "request_bytes": 1073741824, "capabilities": ["responses", "tools"]},
-    {"id": "remote-a", "model": "replace-with-server-a-model-id", "endpoint": "http://127.0.0.1:19002", "token_env": "STRATA_REMOTE_A_TOKEN", "group": "server-a", "slots": 1, "request_bytes": 1073741824, "capabilities": ["responses", "tools"]},
-    {"id": "remote-b", "model": "replace-with-server-b-model-id", "endpoint": "http://127.0.0.1:19003", "token_env": "STRATA_REMOTE_B_TOKEN", "group": "server-b", "slots": 1, "request_bytes": 1073741824, "capabilities": ["responses", "tools"]}
+    {"id": "local-model", "model": "replace-with-local-model-id", "endpoint": "http://127.0.0.1:19001", "token_env": "LELEKA_LOCAL_TOKEN", "group": "local", "slots": 1, "request_bytes": 1073741824, "capabilities": ["responses", "tools"]},
+    {"id": "remote-a", "model": "replace-with-server-a-model-id", "endpoint": "http://127.0.0.1:19002", "token_env": "LELEKA_REMOTE_A_TOKEN", "group": "server-a", "slots": 1, "request_bytes": 1073741824, "capabilities": ["responses", "tools"]},
+    {"id": "remote-b", "model": "replace-with-server-b-model-id", "endpoint": "http://127.0.0.1:19003", "token_env": "LELEKA_REMOTE_B_TOKEN", "group": "server-b", "slots": 1, "request_bytes": 1073741824, "capabilities": ["responses", "tools"]}
   ],
   "aliases": {"coding-pool": ["local-model", "remote-a", "remote-b"]}
 }

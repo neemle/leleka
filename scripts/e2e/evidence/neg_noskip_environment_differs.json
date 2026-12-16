@@ -181,7 +181,7 @@
     "printed": "none printed",
     "reading_rule": "native pack: absence of the no-AVX-512 note means cpu_avx512_ok() was true; negative indicator only",
     "control": {
-      "env": "STRATA_FORCE_AVX2=1",
+      "env": "LELEKA_FORCE_AVX2=1",
       "printed": [
         "sample: this CPU has no AVX-512 note, text is a placeholder"
       ]
@@ -193,6 +193,6 @@
     }
   },
   "vanilla_noskip_environment": [
-    "STRATA_ROUTE_TAIL_SKIP=0"
+    "LELEKA_ROUTE_TAIL_SKIP=0"
   ]
 }

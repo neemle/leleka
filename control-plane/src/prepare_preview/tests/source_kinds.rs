@@ -33,7 +33,7 @@ fn assert_changed_provenance_is_refused(
 }
 
 fn assert_reserved_provenance_blocks_output(base: &Path, source_path: &Path) {
-    let blocked_output = base.with_file_name(format!("strata-preview-iq3-blocked-{}.kar", std::process::id()));
+    let blocked_output = base.with_file_name(format!("leleka-preview-iq3-blocked-{}.kar", std::process::id()));
     let blocked_provenance = provenance_path(&blocked_output).unwrap();
     let _ = fs::remove_file(&blocked_output);
     fs::write(&blocked_provenance, b"reserved").unwrap();
@@ -46,7 +46,7 @@ fn assert_reserved_provenance_blocks_output(base: &Path, source_path: &Path) {
 
 #[test]
 fn prepares_iq3_preview_with_virtual_f32_source_and_provenance() {
-    let base = std::env::temp_dir().join(format!("strata-preview-iq3-good-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("leleka-preview-iq3-good-{}", std::process::id()));
     let source_path = base.with_extension("gguf");
     let output = base.with_extension("kar");
     let provenance = provenance_path(&output).unwrap();
@@ -100,7 +100,7 @@ fn mixed_payload() -> Vec<u8> {
 
 #[test]
 fn prepares_and_verifies_mixed_preview_with_each_source_kind() {
-    let base = std::env::temp_dir().join(format!("strata-preview-mixed-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("leleka-preview-mixed-{}", std::process::id()));
     let source_path = base.with_extension("gguf");
     let output = base.with_extension("kar");
     let provenance = provenance_path(&output).unwrap();

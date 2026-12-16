@@ -24,13 +24,13 @@ impl NativeHeadDispatch {
     /// Original's read-once old IQ switch. Multi-exact remains its true default.
     pub fn from_original_environment() -> Self {
         #[cfg(unix)]
-        let old_iq = crate::settings::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|v| {
+        let old_iq = crate::settings::var_os("LELEKA_OLD_IQ_MMVQ").is_some_and(|v| {
             use std::os::unix::ffi::OsStrExt;
             let b = v.as_bytes();
             !b.is_empty() && b[0] != b'0'
         });
         #[cfg(not(unix))]
-        let old_iq = crate::settings::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|v| {
+        let old_iq = crate::settings::var_os("LELEKA_OLD_IQ_MMVQ").is_some_and(|v| {
             let b = v.to_string_lossy();
             !b.is_empty() && !b.starts_with('0')
         });

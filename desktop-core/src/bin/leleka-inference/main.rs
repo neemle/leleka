@@ -47,7 +47,7 @@ use std::{net::SocketAddr, path::PathBuf};
 const PUBLIC_EVALUATION_OUTPUT_FLAG: &str = "--public-evaluation-output";
 const INTEGER_WINDOWED_FLAG: &str = "--experimental-native-integer-iq3-windowed256-retained-gr";
 const OPTIMIZED_FLAG: &str = "--experimental-optimized-windowed256-mtp";
-const ADAPTIVE_SLOTS_FLAG: &str = "--experimental-optimized-windowed256-mtp-strata-adaptive-slots";
+const ADAPTIVE_SLOTS_FLAG: &str = "--experimental-optimized-windowed256-mtp-adaptive-slots";
 const RESIDENT_OWNERS_FLAG: &str = "--experimental-optimized-windowed256-mtp-resident-owners";
 const RETAINED_SCRATCH_FLAG: &str = "--experimental-optimized-windowed256-mtp-retained-scratch";
 const STREAMED_SPILL_FLAG: &str = "--experimental-optimized-windowed256-mtp-streamed-spill";
