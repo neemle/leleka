@@ -2,7 +2,7 @@
 
 Leleka is a Rust/CUDA inference runtime for coding agents. Release **0.1** serves one model, **Qwen3.8-Flash-Next IQ3_S** (KAR level-2 PLE, MTP speculative
 decode), on **one RTX 5090 (32 GB)** at **262,144 tokens of context**, to Codex CLI and other clients over the Responses, Chat Completions and Messages APIs.
-Provenance: Leleka is its own product. It began as a Rust/CUDA port of the mode17 serve path of [Strata](https://github.com/Niko1221/Strata), called the Original below, and has since diverged from it; only ideas are taken from upstream.
+Provenance: Leleka is its own product. It began as a Rust/CUDA port of the mode17 serve path of the Original, a separate project, and has since diverged from it; only ideas are taken from upstream.
 MIT attribution and the upstream pin (`41cf05a0`) are recorded in [third_party/strata/UPSTREAM.md](third_party/strata/UPSTREAM.md) and [third_party/strata/LICENSE](third_party/strata/LICENSE).
 Serving needs no Python and no CUDA toolkit on the host.
 
