@@ -174,7 +174,7 @@ if command -v timeout >/dev/null; then timeout_cmd=(timeout --signal=TERM --kill
 first_errors() {
   if grep -q -m1 'panicked at' "$1"; then grep -m1 -A8 'panicked at' "$1"
   else grep -m8 -E '^(error|Error)|error(\[E[0-9]+\])?:|CUDA_ERROR|FAILED|no test target' "$1" || tail -n 8 "$1"
-  fi | cut -c1-600 | sed 's/^/      | /'
+  fi | cut -c1-4000 | sed 's/^/      | /'
 }
 
 any_fail=0

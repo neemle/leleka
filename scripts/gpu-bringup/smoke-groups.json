@@ -119,9 +119,19 @@
         "routed_[a-z_]*\\.rs::",
         "routed_[a-z_]*/[a-z_]*gpu\\.rs::",
         "mmq_[a-z_]*gpu\\.rs::",
-        "original_group/stress_gpu\\.rs::",
         "head_greedy(_gpu|/gpu)\\.rs::",
         "qwen_shared_tail(_gpu|/shared_tail_gpu)\\.rs::"
+      ]
+    },
+    {
+      "name": "mmq-stress",
+      "kind": "device",
+      "depends_on": [
+        "transport"
+      ],
+      "desc": "randomised stress of the grouped resident path; still running after 400 s on the laptop RTX 3080, so it needs a job of its own",
+      "match": [
+        "original_group/stress_gpu\\.rs::"
       ]
     },
     {
