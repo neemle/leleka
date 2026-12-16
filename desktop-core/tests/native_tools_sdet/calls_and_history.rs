@@ -80,7 +80,9 @@ fn parallel_history_resolves_ids_and_renders_results_in_call_order() {
 
 #[test]
 fn unknown_incomplete_duplicate_or_late_invalid_call_refuses_entire_output() {
-    let plan = prepare(&request(vec![function("read")])).unwrap();
+    let mut strict_read = function("read");
+    strict_read["strict"] = json!(true);
+    let plan = prepare(&request(vec![strict_read])).unwrap();
     let valid = call("read", &[("path", "fixture")]);
     for invalid in [
         "<tool_call><function=read><parameter=path>half".to_owned(),

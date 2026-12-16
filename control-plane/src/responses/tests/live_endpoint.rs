@@ -67,7 +67,7 @@ fn nullable_payload(stream: bool, thinking: bool, valid: bool) -> Value {
     json!({
         "model":"strata-local", "input":"Lookup", "stream":stream,
         "reasoning":{"effort":if thinking { "low" } else { "none" }},
-        "tools":[{"type":"function","name":"lookup","parameters":parameters}],"store":false
+        "tools":[{"type":"function","name":"lookup","strict":true,"parameters":parameters}],"store":false
     })
 }
 

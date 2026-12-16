@@ -1938,7 +1938,80 @@
       },
       "incomplete": false,
       "expected": {
-        "error": "function call names an undeclared tool: code__edit"
+        "response": {
+          "id": "resp_golden_1",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "completed",
+          "error": null,
+          "incomplete_details": null,
+          "instructions": null,
+          "max_output_tokens": null,
+          "model": "strata-local",
+          "output": [
+            {
+              "id": "fc_golden_1_0",
+              "type": "function_call",
+              "status": "completed",
+              "call_id": "call_n",
+              "name": "edit",
+              "arguments": "{\"path\":\"a\"}",
+              "namespace": "code"
+            }
+          ],
+          "parallel_tool_calls": true,
+          "previous_response_id": null,
+          "reasoning": {
+            "effort": null,
+            "summary": null
+          },
+          "store": true,
+          "temperature": 0.0,
+          "text": {
+            "format": {
+              "type": "text"
+            }
+          },
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "type": "namespace",
+              "name": "code",
+              "tools": [
+                {
+                  "type": "function",
+                  "name": "edit",
+                  "description": "edit a file",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "top_p": 1.0,
+          "truncation": "disabled",
+          "usage": {
+            "input_tokens": 120,
+            "input_tokens_details": {
+              "cached_tokens": 64
+            },
+            "output_tokens": 40,
+            "output_tokens_details": {
+              "reasoning_tokens": 10
+            },
+            "total_tokens": 160
+          },
+          "user": null,
+          "metadata": {},
+          "completed_at": 1700000007
+        },
+        "frames": "event: response.created\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.created\",\"sequence_number\":0}\n\nevent: response.in_progress\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"type\":\"response.in_progress\",\"sequence_number\":1}\n\nevent: response.output_item.added\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"\",\"namespace\":\"code\"},\"type\":\"response.output_item.added\",\"sequence_number\":2}\n\nevent: response.function_call_arguments.delta\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_0\",\"output_index\":0,\"delta\":\"{\\\"path\\\":\\\"a\\\"}\",\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3}\n\nevent: response.function_call_arguments.done\ndata: {\"response_id\":\"resp_golden_1\",\"item_id\":\"fc_golden_1_0\",\"output_index\":0,\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"type\":\"response.function_call_arguments.done\",\"sequence_number\":4}\n\nevent: response.output_item.done\ndata: {\"response_id\":\"resp_golden_1\",\"output_index\":0,\"item\":{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"namespace\":\"code\"},\"type\":\"response.output_item.done\",\"sequence_number\":5}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_golden_1\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"model\":\"strata-local\",\"output\":[{\"id\":\"fc_golden_1_0\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_n\",\"name\":\"edit\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\",\"namespace\":\"code\"}],\"parallel_tool_calls\":true,\"previous_response_id\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"store\":true,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"}},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"namespace\",\"name\":\"code\",\"tools\":[{\"type\":\"function\",\"name\":\"edit\",\"description\":\"edit a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}]}],\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":64},\"output_tokens\":40,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":160},\"user\":null,\"metadata\":{},\"completed_at\":1700000007},\"type\":\"response.completed\",\"sequence_number\":6}\n\n"
       }
     },
     {
@@ -2261,6 +2334,7 @@
           {
             "type": "function",
             "name": "lookup",
+            "strict": true,
             "description": "Find a thing",
             "parameters": {
               "type": "object",

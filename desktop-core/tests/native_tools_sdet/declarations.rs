@@ -113,7 +113,7 @@ fn assert_nullable_path_values(plan: &leleka_engine_host::runtime_tools::ToolPla
 }
 
 fn assert_integer_minimum_is_enforced() {
-    let count = json!({"type":"function","name":"count","parameters":{
+    let count = json!({"type":"function","name":"count","strict":true,"parameters":{
         "type":"object","properties":{"n":{"type":"integer","minimum":1}},
         "required":["n"],"additionalProperties":false}});
     let typed = prepare(&request(vec![count])).unwrap();
@@ -125,7 +125,7 @@ fn assert_integer_minimum_is_enforced() {
 
 #[test]
 fn schema_required_additional_and_nullable_values_are_independent() {
-    let tool = json!({"type":"function","name":"read","parameters":{
+    let tool = json!({"type":"function","name":"read","strict":true,"parameters":{
         "type":"object","properties":{"path":{"type":["string","null"]}},
         "required":["path"],"additionalProperties":false}});
     let plan = prepare(&request(vec![tool])).unwrap();

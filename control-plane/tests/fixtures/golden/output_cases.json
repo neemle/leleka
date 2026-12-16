@@ -245,6 +245,7 @@
     {
      "type": "function",
      "name": "lookup",
+     "strict": true,
      "parameters": {
       "type": "object",
       "properties": {
@@ -1198,6 +1199,7 @@
     {
      "type": "function",
      "name": "lookup",
+     "strict": true,
      "parameters": {
       "type": "object",
       "properties": {
@@ -1346,6 +1348,7 @@
     {
      "type": "function",
      "name": "lookup",
+     "strict": true,
      "parameters": {
       "type": "object",
       "properties": {
