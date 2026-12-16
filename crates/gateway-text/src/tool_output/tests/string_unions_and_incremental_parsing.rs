@@ -51,6 +51,20 @@ fn string_type_unions_preserve_raw_text_and_decode_declared_json_types() {
 }
 
 #[test]
+fn python_literals_are_read_for_parameters_that_cannot_be_strings() {
+    for (types, raw, expected) in [
+        (json!("boolean"), "True", json!(true)),
+        (json!("boolean"), "False", json!(false)),
+        (json!(["boolean", "null"]), "None", Value::Null),
+        (json!(["string", "boolean"]), "True", json!("True")),
+        (json!("string"), "None", json!("None")),
+        (json!("integer"), "True", json!("True")),
+    ] {
+        assert_union_case(types, raw, expected);
+    }
+}
+
+#[test]
 fn incomplete_or_undeclared_calls_are_never_published() {
     let tools = [json!({"name":"write","parameters":{"properties":{}}})];
     assert!(parse_complete("<tool_call><function=write><parameter=path>half", &tools).is_err());

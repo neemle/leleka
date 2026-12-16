@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """CPU HTTP tool-choice and single-call policy acceptance."""
 import copy
-import hashlib
 import http.client
 import importlib.util
 import json
@@ -58,7 +57,7 @@ done
             {'type': 'custom', 'name': 'patch', 'format': {'type': 'text'}},
             {'type': 'namespace', 'name': 'code', 'tools': [{'type': 'custom', 'name': 'run'}]},
         ]
-        alias = 'ns_' + hashlib.sha256(b'code/run').hexdigest()[:24]
+        alias = 'code__run'
         source = "print('Привіт 🌍')\n  # exact spacing"
         function_call = '<tool_call>\n<function=lookup>\n<parameter=key>\nvalue\n</parameter>\n</function>\n</tool_call>'
         custom_call = f'<tool_call>\n<function={alias}>\n<parameter=input>\n{source}\n</parameter>\n</function>\n</tool_call>'

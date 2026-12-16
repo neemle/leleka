@@ -8,7 +8,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-hex = "0.4"
 regex = "=1.13.1"
 regex-syntax = "=0.8.11"
 minijinja = { version = "=2.24.0", default-features = false, features = ["builtins", "macros", "multi_template", "adjacent_loop_items", "serde", "preserve_order", "loop_controls"] }
@@ -17,7 +16,6 @@ serde = { version = "1", features = ["derive"] }
 # `preserve_order`: tool-call arguments and schemas reach the model in the order the client wrote them (see prompt.rs).
 # `float_roundtrip` is what both consumers already get through leleka-runtime / leleka-control-plane.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
-sha2 = "0.11"
 
 [lints]
 workspace = true

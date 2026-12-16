@@ -244,9 +244,13 @@ fn check_function_tools(catalog: &Catalog) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// The longest name a tool can have for the model: a 64-byte namespace, `__` and a 64-byte name. The declared parts
+/// are bounded one by one when the catalog is built.
+const MODEL_TOOL_NAME_LIMIT: usize = 64 + 2 + 64;
+
 fn valid_function_name(name: &str) -> bool {
     !name.is_empty()
-        && name.len() <= 64
+        && name.len() <= MODEL_TOOL_NAME_LIMIT
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')

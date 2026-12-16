@@ -210,7 +210,8 @@ impl<'a> ItemWriter<'a> {
         self.call_ids.insert(call_id.to_owned());
     }
 
-    /// The arguments must be a JSON object that satisfies the declared parameter schema.
+    /// The arguments must be a JSON object. The declared parameter schema is enforced only for a tool that says
+    /// `strict: true`: otherwise the client gets the call and answers the model with the error, so the turn goes on.
     fn check_arguments(&self, name: &str, arguments: &str) -> Result<(), String> {
         let parsed_arguments: Value = serde_json::from_str(arguments)
             .map_err(|_| "function call arguments must be a JSON object")?;
@@ -219,6 +220,7 @@ impl<'a> ItemWriter<'a> {
         }
         if let Some(schema) = self
             .declared_tool(name)
+            .filter(|tool| self.catalog.is_custom(name) || tool.get("strict") == Some(&Value::Bool(true)))
             .and_then(|tool| tool.get("parameters"))
         {
             reject_remote_refs(schema)?;

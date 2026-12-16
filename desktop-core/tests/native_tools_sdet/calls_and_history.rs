@@ -13,8 +13,8 @@ fn assert_regex_input_is_gated(plan: &leleka_engine_host::runtime_tools::ToolPla
 
 #[test]
 fn namespaced_custom_regex_restores_exact_identity_and_input() {
-    // Independently frozen SHA256("ops/run")[0..24], not obtained from Catalog.
-    const ALIAS: &str = "ns_7d2bb0bfd31e620d6d5c9097";
+    // Frozen here, not obtained from Catalog.
+    const ALIAS: &str = "ops__run";
     let req = request(vec![json!({"type":"namespace","name":"ops","tools":[{
         "type":"custom","name":"run","format":{"type":"grammar","syntax":"regex","definition":"[A-Z]+ [0-9]+"}}]})]);
     let plan = prepare(&req).unwrap();

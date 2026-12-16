@@ -18,7 +18,11 @@ pub(super) fn parameter_value(
     let kinds = Kinds::of(declared);
     let parsed = match serde_json::from_str::<Value>(raw) {
         Ok(parsed) => parsed,
-        Err(_) => return repair_damaged(raw, &kinds, lossy, found).unwrap_or_else(text),
+        Err(_) => {
+            return python_literal(raw, declared, found)
+                .or_else(|| repair_damaged(raw, &kinds, lossy, found))
+                .unwrap_or_else(text);
+        }
     };
     if let Some(value) = repair_quoted(&parsed, &kinds, lossy, found) {
         return value;
@@ -27,6 +31,24 @@ pub(super) fn parameter_value(
         return text();
     }
     parsed
+}
+
+/// Python's `True`, `False` and `None` for a boolean or nullable parameter. A parameter that may be a string keeps
+/// its text.
+fn python_literal(raw: &str, declared: Option<&Value>, found: &mut Notes) -> Option<Value> {
+    let value = match raw.trim() {
+        "True" => Value::Bool(true),
+        "False" => Value::Bool(false),
+        "None" => Value::Null,
+        _ => return None,
+    };
+    let declared = declared?;
+    let kinds = declared.as_array().map_or(std::slice::from_ref(declared), Vec::as_slice);
+    let fits = kinds.iter().any(|kind| declares_kind(kind, &value)) && !kinds.iter().any(|kind| kind == "string");
+    fits.then(|| {
+        found.repaired_arguments += 1;
+        value
+    })
 }
 
 /// A slightly damaged array or object (a trailing comma, single quotes, Python's True/None) is read as written.
