@@ -69,11 +69,11 @@ pub fn extents_overlap(extents: &[Extent], offset: u64, len: u64) -> u64 {
 /// The pinned hash of a sparse copy: SHA-256 over the domain tag, the number of extents, `(offset, len)` of each, and
 /// then the bytes of each extent in order. `read(offset, buffer)` must fill the buffer from the archive (or its sparse
 /// copy); `progress(bytes)` is called after each chunk and may sleep to throttle the pass.
-pub fn digest_extents_with(
-    extents: &[Extent],
-    mut read: impl FnMut(u64, &mut [u8]) -> Result<(), KarError>,
-    mut progress: impl FnMut(u64),
-) -> Result<[u8; 32], KarError> {
+/// The SHA-256 state [digest_extents_with] hashes from before any extent byte: the domain tag, the number of
+/// extents, and the (offset, len) of each. A caller already streaming the archive in increasing offset order can
+/// feed the bytes of each extent itself, in that same order, and finalize the same digest without reading the extents
+/// a second time.
+pub fn extents_digest_state(extents: &[Extent]) -> Sha256 {
     let mut hash = Sha256::new();
     hash.update(DOMAIN);
     hash.update((extents.len() as u64).to_le_bytes());
@@ -81,6 +81,16 @@ pub fn digest_extents_with(
         hash.update(e.offset.to_le_bytes());
         hash.update(e.len.to_le_bytes());
     }
+    hash
+}
+
+/// [extents_digest_state] followed by the bytes of every extent, in list order.
+pub fn digest_extents_with(
+    extents: &[Extent],
+    mut read: impl FnMut(u64, &mut [u8]) -> Result<(), KarError>,
+    mut progress: impl FnMut(u64),
+) -> Result<[u8; 32], KarError> {
+    let mut hash = extents_digest_state(extents);
     let mut buffer = Vec::new();
     buffer.try_reserve_exact(HASH_CHUNK).map_err(|_| KarError::Allocation)?;
     buffer.resize(HASH_CHUNK, 0);
