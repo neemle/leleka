@@ -2,6 +2,9 @@
 # text=auto leaves files that already carry CRLF in the index untouched (no mass renormalization)
 # and skips binary-looking files; it only stops CRLF from entering LF files at commit time.
 crates/**/*.rs text=auto eol=lf
+# The converter's kernel source and shell scripts run on Linux.
+crates/kar-convert/**/*.sh text eol=lf
+crates/kar-convert/**/*.cu text eol=lf
 scripts/gpu-bringup/**/*.py text=auto eol=lf
 
 # Codex lossy-delta study: task files are hashed byte for byte (no EOL conversion); the runner scripts are LF.

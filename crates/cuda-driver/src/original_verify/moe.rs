@@ -371,9 +371,11 @@ pub(crate) use plan_f32_to_bf16::plan_router;
 pub(crate) use plan_f32_to_bf16::plan_shared_expert;
 mod lowbit_down;
 mod plan_expert_groups;
+mod trellis_experts;
 pub(crate) use plan_expert_groups::ExpertGroupSite;
 #[cfg(test)]
 pub(crate) use plan_expert_groups::plan_combine;
 pub(crate) use plan_expert_groups::plan_combine_from;
 pub(crate) use plan_expert_groups::plan_expert_groups;
 pub(crate) use plan_expert_groups::plan_hit_add;
+pub(crate) use trellis_experts::assets as trellis_assets;

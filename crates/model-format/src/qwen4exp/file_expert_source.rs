@@ -69,8 +69,12 @@ impl FileExpertSourceLease {
 }
 impl Qwen4ExpArtifact {
     pub fn file_expert_source_lease(&self) -> Result<FileExpertSourceLease, BindingError> {
+        // One descriptor and offsets into it: experts that are files of their own have no such form.
+        if self.expert_file().has_external_tensors() {
+            return Err(BindingError::Role("file_expert_weight_files"));
+        }
         let members = self.file_expert_extents()?;
-        let file = self.shards[0].expert_file_owner().map_err(BindingError::Io)?;
+        let file = self.expert_file().expert_file_owner().map_err(BindingError::Io)?;
         let metadata_bytes = members
             .capacity()
             .checked_mul(size_of::<FileExpertExtent>())
@@ -110,7 +114,7 @@ impl Qwen4ExpArtifact {
             return Err(BindingError::Geometry("file_expert_bank"));
         }
         let length = expert_stride(tensor, named)?;
-        self.shards[0].validate_empty_tensor_source(tensor.tensor_number).map_err(BindingError::Io)?;
+        self.expert_file().validate_empty_tensor_source(tensor.tensor_number).map_err(BindingError::Io)?;
         Ok(FileExpertExtent {
             role: named,
             absolute: tensor.absolute_start,
@@ -122,13 +126,13 @@ impl Qwen4ExpArtifact {
 
     pub fn validate_file_expert_source(&self, lease: &FileExpertSourceLease) -> Result<(), BindingError> {
         lease.validate_current()?;
-        if self.shards[0].artifact_sha256() != lease.digest()
-            || self.shards[0].index().summary.file_size != lease.indexed_bytes()
+        if self.expert_file().artifact_sha256() != lease.digest()
+            || self.expert_file().index().summary.file_size != lease.indexed_bytes()
         {
             return Err(BindingError::Identity(0));
         }
         // Two dup'd file descriptors of the same actual admitted FD, not pathname identity.
-        let current = self.shards[0].expert_file_owner().map_err(BindingError::Io)?;
+        let current = self.expert_file().expert_file_owner().map_err(BindingError::Io)?;
         check_same_file(&current, lease)?;
         self.check_lease_members(lease)
     }

@@ -25,6 +25,9 @@ use crate::{OriginalGpuStream, OriginalStreamKind};
 mod probe_geometry;
 pub use probe_geometry::expert_probe_geometry;
 
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod weight_file_kernels_gpu;
+
 struct ProbeArena<'p, 'ctx>(&'p Physical<'ctx>);
 impl ArenaMap for ProbeArena<'_, '_> {
     fn span(&self, name: &str, offset: usize, bytes: usize) -> Result<u64> {
@@ -47,10 +50,21 @@ impl<'ctx> Context<'ctx> {
         max_expert_blob: usize,
         formats: OriginalVerifyExpertFormats,
     ) -> Result<OriginalExpertTierProbe<'ctx>> {
-        let bank = self.original_verify_bank(expert_probe_geometry(max_t, max_expert_blob))?;
+        self.expert_tier_probe_over(expert_probe_geometry(max_t, max_expert_blob), formats)
+    }
+
+    /// The probe over a window of `geometry`.
+    fn expert_tier_probe_over(
+        &'ctx self,
+        geometry: OriginalVerifyGeometry,
+        formats: OriginalVerifyExpertFormats,
+    ) -> Result<OriginalExpertTierProbe<'ctx>> {
+        let bank = self.original_verify_bank(geometry)?;
         let mut probe = OriginalExpertTierProbe { bank: Some(bank), compute: None, copy: None, formats };
         let opened = (|| {
-            probe.bank()?.physical.ensure_window_assets(&moe::assets())?;
+            let mut assets = moe::assets();
+            assets.extend(moe::trellis_assets(&probe.formats));
+            probe.bank()?.physical.ensure_window_assets(&assets)?;
             probe.copy = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
             probe.compute = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
             Ok(())

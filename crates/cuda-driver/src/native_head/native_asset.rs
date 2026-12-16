@@ -44,7 +44,7 @@ pub fn native_embed_supported(kind: u32) -> bool {
     matches!(kind, 7 | 8 | 11 | 12 | 13 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 30 | 42)
 }
 /// `(kind, elements per block, bytes per block)` of every quantisation kind the native head reads.
-const ROW_FORMATS: [(u32, usize, usize); 17] = [
+const ROW_FORMATS: [(u32, usize, usize); 18] = [
     (2, 32, 18),
     (20, 32, 18),
     (6, 32, 22),
@@ -62,6 +62,9 @@ const ROW_FORMATS: [(u32, usize, usize); 17] = [
     (23, 256, 136),
     (29, 256, 56),
     (42, 64, 18),
+    // trellis experts: 96 code bytes and a scale a block; a matrix is all its code blocks, then all its scales, so
+    // only its whole size (never a row range) follows from these numbers
+    (200, 256, 98),
 ];
 fn row_format(kind: u32) -> Option<(usize, usize)> {
     if kind == 30 {

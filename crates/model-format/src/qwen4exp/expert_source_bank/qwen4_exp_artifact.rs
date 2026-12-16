@@ -76,7 +76,8 @@ impl Qwen4ExpArtifact {
                 SOURCE_CAP.checked_sub(charged as u64).ok_or(ResidentExpertSourceError::MemoryAdmission)?,
             )
             .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
-            let tensor = self.shards[0]
+            let tensor = self
+                .expert_file_mut()
                 .load_resident_tensor(descriptor.tensor_number, ceiling)
                 .map_err(load_error_to_source_error)?;
             charged = charged.checked_add(tensor.charged_bytes()).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
@@ -97,7 +98,7 @@ impl Qwen4ExpArtifact {
         remaining: usize,
     ) -> Result<(), ResidentExpertSourceError> {
         let last = banks.last().ok_or(ResidentExpertSourceError::Geometry)?;
-        self.shards[0]
+        self.expert_file_mut()
             .stream_tensor(last.descriptor.tensor_number, 0, 0, |_| Ok(()))
             .map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))?;
         admit(0, memory_available()?)?;
@@ -122,7 +123,7 @@ impl Qwen4ExpArtifact {
             source_cap_bytes: SOURCE_CAP,
             observed_mem_available_bytes: observed as u64,
             future_headroom_bytes: headroom,
-            shard0_sha256: self.shards[0].artifact_sha256(),
+            shard0_sha256: self.expert_file().artifact_sha256(),
             copied_spans: 0,
             copied_bytes: 0,
             file_mapped,
@@ -176,7 +177,7 @@ impl Qwen4ExpArtifact {
     #[cfg(any(target_os = "linux", windows))]
     fn map_bank(&mut self, descriptor: BankDescriptor) -> Result<Bank, ResidentExpertSourceError> {
         let mapped =
-            self.shards[0].map_resident_tensor(descriptor.tensor_number).map_err(load_error_to_source_error)?;
+            self.expert_file_mut().map_resident_tensor(descriptor.tensor_number).map_err(load_error_to_source_error)?;
         if mapped.len() != descriptor.bytes {
             return Err(ResidentExpertSourceError::Geometry);
         }

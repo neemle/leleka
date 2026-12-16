@@ -7,6 +7,7 @@ use super::{
     QwenStepTxn, ResidualStreams, Result, Stage, StagedInput, TokenId, VOCABULARY, binding_error, gather_rows, hash,
     kar_cache,
 };
+use crate::qwen_forward::prefill_profile::{Stage as Profiled, timed};
 
 /// A prompt token with the position it occupies in the transaction.
 #[derive(Clone, Copy)]
@@ -157,8 +158,9 @@ impl InputStage {
         // The 16 rows depend only on the token and its predecessors: start the
         // SSD reads now so they overlap the embedding read.
         let pending = binding.ple_issue(&rows).map_err(InputError::Binding)?;
-        let embedding = binding.embedding_row(token.get()).map_err(InputError::Binding)?;
-        let ple = gather_ple(binding, &rows, pending)?;
+        let embedding = timed(Profiled::InputEmbedding, || binding.embedding_row(token.get()));
+        let embedding = embedding.map_err(InputError::Binding)?;
+        let ple = timed(Profiled::InputPle, || gather_ple(binding, &rows, pending))?;
         let streams = ResidualStreams::broadcast(&embedding, binding.dims().n).map_err(InputError::Validation)?;
         Ok(InputReady {
             binding: binding.identity(),

@@ -1,6 +1,14 @@
 //! KAR scalar calibration, bit-plane encoding, and CPU decoding (moved from `control-plane/src/kar_codec.rs`,
 //! whose archive tests still cover it). Experimental: the caller selects samples and lossy rates; serving does not
 //! enable this path.
+//!
+//! The expert weight files of the four comparison arms (reference, its lossless coding, trellis, trellis plus
+//! correction) are `expert_file`, `int8_reference`, `rans` and `trellis`; none of them depends on a model's sizes.
+
+pub mod expert_file;
+pub mod int8_reference;
+pub mod rans;
+pub mod trellis;
 
 pub struct EncodedPlanes {
     pub scales: Vec<u16>,
@@ -27,11 +35,7 @@ pub fn normalize_for_calibration(weights: &[f32], group: u16) -> Result<Normaliz
     {
         return Err("invalid KAR normalization input".into());
     }
-    let padded = weights
-        .len()
-        .div_ceil(group)
-        .checked_mul(group)
-        .ok_or("KAR encoder padded size overflow")?;
+    let padded = weights.len().div_ceil(group).checked_mul(group).ok_or("KAR encoder padded size overflow")?;
     let mut scales = Vec::with_capacity(padded / group);
     let mut values = Vec::with_capacity(padded);
     let mut normalized = vec![0.0f32; group];
@@ -69,11 +73,7 @@ fn group_scale(weights: &[f32]) -> Result<(u16, f32), String> {
     if maximum > 65504.0 || (maximum != 0.0 && maximum < f32::from_bits(0x3380_0000)) {
         return Err("KAR scale overflows or underflows f16".into());
     }
-    let scale = if maximum == 0.0 {
-        f32::from_bits(0x3380_0000)
-    } else {
-        maximum
-    };
+    let scale = if maximum == 0.0 { f32::from_bits(0x3380_0000) } else { maximum };
     let scale_bits = f32_to_f16_bits(scale);
     let rounded_scale = f16_bits_to_f32(scale_bits);
     if !rounded_scale.is_finite() || rounded_scale == 0.0 {
@@ -211,17 +211,8 @@ pub struct KarPrefix<'a> {
 }
 
 /// Decode a bounded range from a selected KAR prefix; `start` is a flat element index.
-pub fn decode_range(
-    prefix: &KarPrefix<'_>,
-    start: usize,
-    output: &mut [f32],
-) -> Result<(), String> {
-    let KarPrefix {
-        scales,
-        book,
-        planes,
-        group,
-    } = *prefix;
+pub fn decode_range(prefix: &KarPrefix<'_>, start: usize, output: &mut [f32]) -> Result<(), String> {
+    let KarPrefix { scales, book, planes, group } = *prefix;
     let group = usize::from(group);
     check_decoder_input(prefix, start, output.len())?;
     for (relative, value) in output.iter_mut().enumerate() {
@@ -238,20 +229,12 @@ pub fn decode_range(
 
 /// The geometry, range and finiteness checks of `decode_range`, in its order.
 fn check_decoder_input(prefix: &KarPrefix<'_>, start: usize, len: usize) -> Result<(), String> {
-    let KarPrefix {
-        scales,
-        book,
-        planes,
-        group,
-    } = *prefix;
+    let KarPrefix { scales, book, planes, group } = *prefix;
     let group = usize::from(group);
     if !decoder_geometry_ok(book, planes, group) {
         return Err("invalid KAR decoder geometry or book".into());
     }
-    let padded = scales
-        .len()
-        .checked_mul(group)
-        .ok_or("KAR decoder padded size overflow")?;
+    let padded = scales.len().checked_mul(group).ok_or("KAR decoder padded size overflow")?;
     let end = start.checked_add(len).ok_or("KAR decoder range overflow")?;
     if end > padded || planes.iter().any(|plane| plane.len() != padded / 32) {
         return Err("KAR decoder range or plane length is invalid".into());
@@ -290,11 +273,7 @@ pub fn encode_with_boundaries(
     let normalized = normalize_for_calibration(weights, group)?;
     let padded = normalized.values.len();
     let planes = quantize_planes(&normalized.values, boundaries, levels);
-    Ok(EncodedPlanes {
-        scales: normalized.scales,
-        planes,
-        padded_elements: padded,
-    })
+    Ok(EncodedPlanes { scales: normalized.scales, planes, padded_elements: padded })
 }
 
 /// One bit plane per level: the cell index of every value, most significant level first.

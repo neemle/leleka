@@ -36,7 +36,7 @@ fn open_with_capture(
     ensure_size(&file, size, "GGUF source size changed during verification")?;
     let index = read_index_file(&mut file, size, true)?;
     ensure_size(&file, size, "GGUF source size changed during indexing")?;
-    let mut verified = VerifiedGgufFile { file, index, artifact_sha256: actual_digest, resident_source_id: None };
+    let mut verified = VerifiedGgufFile::admitted(file, index, actual_digest);
     capture.bind_verified(&mut verified);
     Ok((verified, capture))
 }

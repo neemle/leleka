@@ -57,6 +57,9 @@ const BLOCK_GEOMETRY: &[(u32, u64, u64)] = &[
     (144, 128, 34),
     (145, 128, 26),
     (146, 128, 30),
+    // Trellis experts in rows (TRELLIS_EXPERT_KIND): this engine's own kind, met only in the image it builds in
+    // memory from trellis weight files; no published file holds it.
+    (200, 256, 98),
 ];
 
 pub fn block_geometry(kind: u32) -> Option<(u64, u64)> {

@@ -10,6 +10,7 @@ use super::{
 };
 use super::{MoeWidths, route_plan::route_plan};
 
+pub mod calibration_rows;
 mod original_moe_prompt_device_new_run;
 mod original_moe_prompt_device_prepare;
 mod original_moe_prompt_device_release;

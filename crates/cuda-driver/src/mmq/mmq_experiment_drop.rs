@@ -46,7 +46,11 @@ impl<'ctx> MmqWeights<'ctx> {
             | MmqFormat::Iq3XxsDown
             | MmqFormat::Iq3SDown
             | MmqFormat::Iq2SDown
-            | MmqFormat::Iq1MGateUp => unreachable!("a grouped-path format has no native dual owner"),
+            | MmqFormat::Iq1MGateUp
+            | MmqFormat::Q8GateUp
+            | MmqFormat::Q8Down
+            | MmqFormat::TrellisGateUp
+            | MmqFormat::TrellisDown => unreachable!("a grouped-path format has no native dual owner"),
         };
         ProjectionSpec { kind: ProjectionKind::Routed(format), rows, columns }
     }

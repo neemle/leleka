@@ -51,12 +51,11 @@ impl VerifiedGgufFile {
     }
 
     pub(super) fn validate_empty_tensor_span(&self, tensor_number: usize) -> Result<()> {
-        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
-        if tensor.bytes == 0 {
+        let place = self.place(tensor_number)?;
+        if place.bytes == 0 {
             return Err("GGUF tensor byte range is out of bounds".into());
         }
-        let absolute = self.index.summary.data_start.checked_add(tensor.offset).ok_or("GGUF tensor offset overflow")?;
-        if absolute > self.index.summary.file_size {
+        if place.start > place.file_size {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         Ok(())

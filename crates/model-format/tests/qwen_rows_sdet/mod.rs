@@ -63,6 +63,8 @@ fn tiny_tiles() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
             tokenizer: metadata.into_iter().next().unwrap().tokenizer.unwrap(),
             roles,
             resident_experts: None,
+            expert_override: None,
+            expert_form: None,
         },
         [first, second],
     )

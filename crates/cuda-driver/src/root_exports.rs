@@ -23,7 +23,8 @@ pub use crate::original_gpu_schedule::{
     OriginalWait,
 };
 pub use crate::original_moe_prompt_device::{
-    ExpertStreamLayer, OriginalLayerExpertSources, OriginalMoePromptDevice, OriginalMoePromptLayer, SharedExpertLayout,
+    ExpertStreamLayer, MoeCalibrationRows, OriginalLayerExpertSources, OriginalMoePromptDevice, OriginalMoePromptLayer,
+    SharedExpertLayout,
 };
 pub use crate::original_mtp_actor::{
     ActorRefusal as OriginalMtpActorRefusal, DraftSettings as OriginalMtpDraftSettings,

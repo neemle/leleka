@@ -3,8 +3,27 @@
 
 use super::{
     Context, DeviceBuffer, Error, FORMATS, GroupWidths, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS,
-    combine, kind, served, shared,
+    combine, ffi, kind, served, shared,
 };
+use leleka_model_format::qwen4exp::{ServedExpertForm, TRELLIS_EXPERT_KIND};
+
+/// The module of the kernels of weight-file experts served in `form`.
+const fn weight_file_module(form: ServedExpertForm) -> usize {
+    match form {
+        ServedExpertForm::Q8 => 6,
+        ServedExpertForm::Trellis => 7,
+    }
+}
+
+/// The indices of the projection and fixup modules of a format kind.
+const fn format_modules(kind: u32) -> (usize, usize) {
+    match kind {
+        8 => (6, 6),
+        TRELLIS_EXPERT_KIND => (7, 7),
+        16 | 17 => (3, 4),
+        _ => (1, 2),
+    }
+}
 
 pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
     let bytes: &[u8] = match kind {
@@ -12,6 +31,8 @@ pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
         1 => include_bytes!("../../../mmq_original_group_mul.ptx"),
         2 => include_bytes!("../../../mmq_original_group_fixup.ptx"),
         3..=5 => return lowbit_image(LOWBIT_MODULES[kind as usize - 3]),
+        6 => return super::q8_module::image(),
+        7 => return super::trellis_module::image(),
         _ => return Err(Error::InvalidProjectionShape),
     };
     let (size, sha) = SEALED[kind as usize].ok_or(Error::InvalidDriverValue("unsealed Original MMQ group"))?;
@@ -33,14 +54,15 @@ const LOWBIT_MODULES: [&str; 3] =
 fn lowbit_image(name: &str) -> Result<&'static [u8]> {
     crate::arch_ptx::added_image(name).ok_or(Error::InvalidDriverValue("Original MMQ low-bit group module"))
 }
-pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
+pub(super) fn sizes(capacity: u32, sms: u32, weight_files: Option<ServedExpertForm>) -> Result<[usize; 12]> {
     if !(1..=8192).contains(&capacity) || !(1..=4096).contains(&sms) {
         return Err(Error::InvalidProjectionShape);
     }
     let t = capacity as usize;
     let w = GroupWidths::active();
     let pairs = t.checked_mul(w.used() as usize).ok_or(Error::BudgetExceeded)?;
-    let (gate_up, down) = (largest_expert_matrix(false)?, largest_expert_matrix(true)?);
+    let gate_up = largest_expert_matrix(false, weight_files)?;
+    let down = largest_expert_matrix(true, weight_files)?;
     Ok([
         w.hidden_bytes(t),
         pairs * 4,
@@ -57,10 +79,11 @@ pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
     ])
 }
 /// The raw bytes of the largest Gate/Up (or Down) matrix of the formats the active kernel set serves.
-fn largest_expert_matrix(down: bool) -> Result<usize> {
+fn largest_expert_matrix(down: bool, weight_files: Option<ServedExpertForm>) -> Result<usize> {
     let mut largest = 0;
-    let dequantized = (!down && served(MmqFormat::Iq1MGateUp)).then_some(MmqFormat::Iq1MGateUp);
-    for format in FORMATS.into_iter().chain(dequantized).filter(|f| served(*f) && f.is_down() == down) {
+    let dequantized = (!down && served(MmqFormat::Iq1MGateUp, weight_files)).then_some(MmqFormat::Iq1MGateUp);
+    let formats = FORMATS.into_iter().chain(dequantized);
+    for format in formats.filter(|f| served(*f, weight_files) && f.is_down() == down) {
         largest = largest.max(format.layout(1)?.raw_weight);
     }
     Ok(largest)
@@ -68,35 +91,55 @@ fn largest_expert_matrix(down: bool) -> Result<usize> {
 /// Actual eager group-bank charge; scratch depends on the real SM count, not a
 /// guessed device. This excludes unchanged existing workspace/native owners.
 pub fn original_mmq_group_bank_bytes(capacity: u32, sms: u32) -> Result<usize> {
-    sizes(capacity, sms)?.into_iter().try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
+    total(sizes(capacity, sms, None)?)
+}
+fn total(sizes: [usize; 12]) -> Result<usize> {
+    sizes.into_iter().try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
 }
 impl<'ctx> OriginalGroupBank<'ctx> {
-    pub(super) fn new(context: &'ctx Context<'ctx>, sms: u32, capacity: u32, arena_only: bool) -> Result<Self> {
+    pub(super) fn new(
+        context: &'ctx Context<'ctx>,
+        sms: u32,
+        capacity: u32,
+        arena_only: bool,
+        weight_files: Option<ServedExpertForm>,
+    ) -> Result<Self> {
         for k in 0..3 {
             asset(k)?;
         }
         crate::bringup_trace!("PROBE group bank new: sms={sms} capacity={capacity}");
-        let sizes = sizes(capacity, sms)?;
-        let charge = if arena_only { sizes[TMP] } else { original_mmq_group_bank_bytes(capacity, sms)? };
+        let sizes = sizes(capacity, sms, weight_files)?;
+        let charge = if arena_only { sizes[TMP] } else { total(sizes)? };
         Self::admit_charge(context, charge)?;
-        let mut bank = Self {
-            context,
-            capacity,
-            arena_only,
-            buffers: std::array::from_fn(|_| None),
-            modules: [None; 6],
-            swiglu: None,
-            iq1m_gate_up: None,
-            gather: None,
-            gu_finite: None,
-            functions: [[None; 11]; FORMATS.len()],
-            fixups: [[None; 11]; FORMATS.len()],
-            failed: false,
-        };
+        let mut bank = Self::unloaded(context, capacity, (arena_only, weight_files));
         if let Err(e) = bank.init(sizes, charge) {
             return combine(Err(e), bank.close());
         }
         Ok(bank)
+    }
+
+    /// A bank with no module, function or buffer yet.
+    fn unloaded(
+        context: &'ctx Context<'ctx>,
+        capacity: u32,
+        (arena_only, weight_files): (bool, Option<ServedExpertForm>),
+    ) -> Self {
+        Self {
+            context,
+            capacity,
+            arena_only,
+            weight_files,
+            buffers: std::array::from_fn(|_| None),
+            modules: [None; 8],
+            swiglu: None,
+            iq1m_gate_up: None,
+            gather: None,
+            trellis_gather: None,
+            gu_finite: None,
+            functions: [[None; 11]; FORMATS.len()],
+            fixups: [[None; 11]; FORMATS.len()],
+            failed: false,
+        }
     }
 
     /// The charge plus a 128 MiB reserve must fit the context budget and the physical free memory.
@@ -158,7 +201,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
     fn load_functions(&mut self) -> Result<()> {
         let limit = self.load_helpers()?;
         for (i, format) in FORMATS.into_iter().enumerate() {
-            if !served(format) {
+            if !served(format, self.weight_files) {
                 continue;
             }
             for (j, width) in WIDTHS.into_iter().enumerate() {
@@ -171,20 +214,46 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         Ok(())
     }
 
-    /// Loads the three modules and the helper kernels; returns the shared-memory limit.
-    fn load_helpers(&mut self) -> Result<u32> {
+    /// The modules of the formats this bank serves.
+    fn load_modules(&mut self) -> Result<()> {
         let context = self.context;
-        let limit = context.driver.api.mmq_original_group_shared_limit()?;
-        let loaded = if served(MmqFormat::Iq2XxsGateUp) { 6 } else { 3 };
+        let loaded = if served(MmqFormat::Iq2XxsGateUp, self.weight_files) { 6 } else { 3 };
         for k in 0..loaded {
             self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
         }
+        if let Some(k) = self.weight_files.map(weight_file_module) {
+            self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
+        }
+        Ok(())
+    }
+
+    /// Loads the modules and the helper kernels; returns the shared-memory limit.
+    fn load_helpers(&mut self) -> Result<u32> {
+        let context = self.context;
+        let limit = context.driver.api.mmq_original_group_shared_limit()?;
+        self.load_modules()?;
         let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
         self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
         self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
         self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
         self.load_iq1m_gate_up()?;
+        self.load_trellis_gather()?;
         Ok(limit)
+    }
+
+    /// Trellis experts reach the bank in the planes of their weight files and the tile loader reads block pairs, so
+    /// their module brings its own gather.
+    fn load_trellis_gather(&mut self) -> Result<()> {
+        if let Some(form @ ServedExpertForm::Trellis) = self.weight_files {
+            self.trellis_gather = Some(self.group_function(weight_file_module(form), (7, 0), false)?);
+        }
+        Ok(())
+    }
+
+    /// The kernel that copies an expert of `format` into the bank.
+    pub(super) fn gather_kernel(&self, format: MmqFormat) -> Result<ffi::FunctionHandle> {
+        let trellis = format.weight_file_form() == Some(ServedExpertForm::Trellis);
+        if trellis { self.trellis_gather } else { self.gather }.ok_or(Error::ContextPoisoned)
     }
 
     /// The IQ1_M Gate/Up entry, present only where the module is (the Qwen4-35B kernel set).
@@ -208,22 +277,18 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         }
         let kind = kind(format);
         crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
-        let lowbit = matches!(kind, 16 | 17);
-        let f = context.driver.api.mmq_original_group_function(
-            self.modules[if lowbit { 3 } else { 1 }].ok_or(Error::ContextPoisoned)?,
-            kind,
-            width,
-            false,
-        )?;
+        let (project, fix) = format_modules(kind);
+        let f = self.group_function(project, (kind, width), false)?;
         context.driver.api.mmq_shared(f, shared)?;
         self.functions[i][j] = Some(f);
-        self.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
-            self.modules[if lowbit { 4 } else { 2 }].ok_or(Error::ContextPoisoned)?,
-            kind,
-            width,
-            true,
-        )?);
+        self.fixups[i][j] = Some(self.group_function(fix, (kind, width), true)?);
         Ok(())
+    }
+
+    /// The entry of a format and tile width in the module at `module`.
+    fn group_function(&self, module: usize, (kind, width): (u32, u32), fixup: bool) -> Result<ffi::FunctionHandle> {
+        let module = self.modules[module].ok_or(Error::ContextPoisoned)?;
+        self.context.driver.api.mmq_original_group_function(module, kind, width, fixup)
     }
     pub(super) fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
         if self.failed || self.context.is_poisoned() {

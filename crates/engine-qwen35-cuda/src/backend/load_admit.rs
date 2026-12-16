@@ -195,6 +195,7 @@ fn governor_args(
 ) -> crate::memory_governor::StartArgs {
     let config = env.config;
     let inherited = config.kar_ple_inherited.as_ref();
+    let weights = weight_bank(env);
     crate::memory_governor::StartArgs {
         geometry: env.serving.geometry,
         kv_resident: options.kv_resident.unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
@@ -204,11 +205,22 @@ fn governor_args(
         kar_sparse_bytes: inherited
             .and_then(InheritedKarArchive::sparse_extents)
             .map(|spans| leleka_memory::lock::spans_bytes(&spans)),
-        expert_source_mapped: options.expert_source == original_serve::ExpertSource::Mapped,
-        expert_bank_bytes: served_bank_bytes(env),
+        // A bank converted from expert weight files is anonymous memory: planned as a resident copy, not a mapping.
+        expert_source_mapped: options.expert_source == original_serve::ExpertSource::Mapped
+            && !weights.is_some_and(|bank| bank.anonymous),
+        expert_bank_bytes: weights.map_or_else(|| served_bank_bytes(env), |bank| bank.bytes),
         prefix: options.prefix_cache.as_ref().map(|p| p.budget_bytes),
         prompt_cache: options.prompt_cache,
     }
+}
+
+/// The bank the operator's expert weight files make; `None` without them. A request that cannot be read is refused at
+/// binding, so the plan falls back to the GGUF bank for it here.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn weight_bank(env: &LoadEnv<'_>) -> Option<crate::model_binding::expert_weights::PlannedBank> {
+    let request = crate::model_binding::expert_weights::request(env.settings).ok()??;
+    let trunk = env.serving.kernel_set.geometry.trunk_layers;
+    request.planned_bank(served_bank_bytes(env), trunk).ok()
 }
 
 /// The routed-expert bank of the model this load serves, as the header of its shard 0 declares it.

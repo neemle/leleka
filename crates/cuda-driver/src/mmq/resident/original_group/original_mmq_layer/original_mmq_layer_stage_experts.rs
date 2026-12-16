@@ -14,7 +14,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let (wh, dh) = self.stage_slots(b, raw, (gu.raw_weight, down.raw_weight))?;
         let mut commands = commands()?;
         commands.push(QueuedCommand::OriginalGather(
-            b.gather.ok_or(Error::ContextPoisoned)?,
+            b.gather_kernel(formats[0])?,
             ((gu.raw_weight * 2 + down.raw_weight) / 16) as u32,
             ffi::MmqOriginalGatherArguments::new(raw, wh, dh, gu.raw_weight, down.raw_weight),
         ));

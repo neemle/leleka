@@ -1,6 +1,9 @@
 //! Unit tests of this crate (moved out of `lib.rs` by STRA-338; the test ids are unchanged).
 
+use std::sync::atomic::AtomicBool;
+
 use super::*;
+use crate::device::release_unless_lost;
 
 #[test]
 fn q8_0_repacking_separates_quants_and_half_scales() {
@@ -98,4 +101,112 @@ fn threaded_repacking_equals_the_plain_definition() {
 fn empty_inputs_repack_to_nothing() {
     assert!(repack_q8_0(&[]).0.is_empty());
     assert!(repack_mxfp4(&[0u8; 16]).0.is_empty());
+}
+
+/// The buffer memory of the process device, in bytes.
+fn buffer_bytes(gpu: &Gpu) -> isize {
+    gpu.device.get_internal_counters().hal.buffer_memory.read()
+}
+
+/// The arguments of a test process that runs the test `name` and no other.
+fn own_process_args(name: &str) -> [&str; 3] {
+    [name, "--exact", "--nocapture"]
+}
+
+/// Whether this process was started to run the test `name` and no other.
+fn in_own_process(name: &str) -> bool {
+    std::env::args().skip(1).eq(own_process_args(name))
+}
+
+/// Runs the test `name` of this binary in a process of its own and fails when it does not pass there.
+fn run_in_own_process(name: &str) {
+    let this = std::env::current_exe().expect("the test binary has a path");
+    let child = std::process::Command::new(this)
+        .args(own_process_args(name))
+        .output()
+        .expect("the test binary starts");
+    let report = String::from_utf8_lossy(&child.stdout);
+    let messages = String::from_utf8_lossy(&child.stderr);
+    eprint!("{messages}");
+    assert!(
+        child.status.success() && report.contains("1 passed"),
+        "{name} in its own process: {}\n{report}{messages}",
+        child.status
+    );
+}
+
+/// Destroying the device stands in for a loss. It runs in a process of its own, because every other test of
+/// this binary shares the device.
+#[test]
+fn a_lost_device_is_reported_and_left_alone() {
+    const NAME: &str = "tests::a_lost_device_is_reported_and_left_alone";
+    if !in_own_process(NAME) {
+        return run_in_own_process(NAME);
+    }
+    let gpu = match Gpu::new() {
+        Ok(gpu) => gpu,
+        Err(e) => return eprintln!("skipped: {e}"),
+    };
+    let written = gpu.buf_u32(&[0; 1024]);
+    gpu.device.destroy();
+    let reopened = Gpu::new().map(drop);
+    assert!(
+        matches!(reopened, Err(GpuError::Unavailable(_))),
+        "{reopened:?}"
+    );
+    drop(gpu);
+    drop(written);
+}
+
+/// The flush and wait of a dropped `Gpu` runs on a device not marked lost, and on no other.
+#[test]
+fn a_drop_leaves_a_device_marked_lost_alone() {
+    for lost in [false, true] {
+        let mut released = false;
+        release_unless_lost(&AtomicBool::new(lost), || released = true);
+        assert_eq!(released, !lost, "marked lost: {lost}");
+    }
+}
+
+/// A device failure met while a `Gpu` is dropped is a panic of wgpu. It must stay inside, also while the
+/// caller is already unwinding, where an escaping one would abort the process.
+#[test]
+fn a_panic_of_the_device_never_unwinds_out_of_a_drop() {
+    struct Releasing;
+    impl Drop for Releasing {
+        fn drop(&mut self) {
+            release_unless_lost(&AtomicBool::new(false), || panic!("the device failed"));
+        }
+    }
+    drop(Releasing);
+    let unwound = std::panic::catch_unwind(|| {
+        let _releasing = Releasing;
+        panic!("the caller failed");
+    });
+    assert!(unwound.is_err());
+}
+
+/// The process device outlives every `Gpu`, so dropping one must free what was written but never submitted.
+/// Counted on Vulkan and DX12, the backends this crate runs on; the others do not count buffer memory.
+#[test]
+fn dropping_a_gpu_frees_an_upload_that_was_never_submitted() {
+    const WORDS: usize = 16 << 20;
+    let upload = (WORDS * 4) as isize;
+    let observer = match Gpu::new() {
+        Ok(gpu) => gpu,
+        Err(e) => return eprintln!("skipped: {e}"),
+    };
+    let backend = observer.info.backend;
+    if !matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12) {
+        return eprintln!("skipped: no buffer memory counter on {backend:?}");
+    }
+    let before = buffer_bytes(&observer);
+    let gpu = Gpu::new().expect("the process device is open");
+    let written = gpu.buf_u32(&vec![0; WORDS]);
+    let seen = buffer_bytes(&gpu) - before;
+    assert!(seen >= upload, "the counter does not see the upload");
+    drop(written);
+    drop(gpu);
+    let kept = buffer_bytes(&observer) - before;
+    assert!(kept < upload / 2, "{kept} bytes are still allocated");
 }

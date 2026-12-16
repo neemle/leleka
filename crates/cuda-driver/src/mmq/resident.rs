@@ -49,6 +49,8 @@ pub struct MmqWorkspace<'ctx> {
     native_activation: Option<native_activation::NativeActivation<'ctx>>,
     native_integer: Option<native_integer::NativeInteger<'ctx>>,
     original_group: Option<original_group::OriginalGroupBank<'ctx>>,
+    /// The form of the weight-file experts the group bank enabled on this workspace also multiplies.
+    weight_file_experts: Option<leleka_model_format::qwen4exp::ServedExpertForm>,
 }
 pub struct MmqChunkActivation<'lease, 'ctx> {
     workspace: &'lease mut MmqWorkspace<'ctx>,

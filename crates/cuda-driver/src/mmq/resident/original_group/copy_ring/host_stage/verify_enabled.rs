@@ -4,6 +4,7 @@
 #[cfg(windows)]
 use super::LOW_PRIORITY;
 use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
+use leleka_model_format::qwen4exp::{TRELLIS_BLOCK_BYTES, TRELLIS_EXPERT_KIND};
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.
@@ -62,6 +63,7 @@ pub(super) fn apply_priority(priority: u8) {
 /// is refused.
 pub(super) fn block_bytes(kind: u32) -> Option<usize> {
     match kind {
+        8 => Some(34),
         16 => Some(66),
         17 => Some(74),
         29 => Some(56),
@@ -84,8 +86,18 @@ fn scale_bits(kind: u32, block: &[u8]) -> u16 {
 }
 /// Every block's FP16 scale finite (exponent field not all ones), whole blocks only.
 pub(in super::super) fn scales_finite(kind: u32, bytes: &[u8]) -> bool {
+    if kind == TRELLIS_EXPERT_KIND {
+        return trellis_scales_finite(bytes);
+    }
     let Some(block) = block_bytes(kind) else { return false };
     bytes.len().is_multiple_of(block) && bytes.chunks_exact(block).all(|b| scale_bits(kind, b) & 0x7c00 != 0x7c00)
+}
+/// A whole trellis matrix ends with the scales of all its blocks, after all their code bytes.
+fn trellis_scales_finite(bytes: &[u8]) -> bool {
+    let blocks = bytes.len() / TRELLIS_BLOCK_BYTES;
+    let finite = |scales: &[u8; 2]| u16::from_le_bytes(*scales) & 0x7c00 != 0x7c00;
+    bytes.len().is_multiple_of(TRELLIS_BLOCK_BYTES)
+        && bytes[blocks * (TRELLIS_BLOCK_BYTES - 2)..].as_chunks::<2>().0.iter().all(finite)
 }
 
 impl Shared {

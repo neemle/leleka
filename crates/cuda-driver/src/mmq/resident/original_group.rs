@@ -6,6 +6,7 @@ use super::{
     Context, DeviceBuffer, Error, Layout, MmqFormat, MmqWorkspace, QueuedCommand, Result, STATUS, bytes, combine,
     commands, ffi,
 };
+use leleka_model_format::qwen4exp::ServedExpertForm;
 const X: usize = 0;
 const ROW_IDS: usize = 1;
 const IDENTITY: usize = 2;
@@ -20,7 +21,7 @@ const D: usize = 10;
 const TMP: usize = 11;
 const WIDTHS: [u32; 11] = [8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128];
 /// Every format of the grouped path; those of `MmqFormat::qwen4_only` are served by the Qwen4-35B kernel set alone.
-const FORMATS: [MmqFormat; 12] = [
+const FORMATS: [MmqFormat; 16] = [
     MmqFormat::Iq3XxsGateUp,
     MmqFormat::Iq2SGateUp,
     MmqFormat::Iq3SGateUp,
@@ -33,6 +34,10 @@ const FORMATS: [MmqFormat; 12] = [
     MmqFormat::Iq3XxsDown,
     MmqFormat::Iq3SDown,
     MmqFormat::Iq2SDown,
+    MmqFormat::Q8GateUp,
+    MmqFormat::Q8Down,
+    MmqFormat::TrellisGateUp,
+    MmqFormat::TrellisDown,
 ];
 // ROOT seals actual compiled bytes; None is an intentional fail-closed source donor.
 const SEALED: [Option<(usize, [u8; 32])>; 3] = [
@@ -62,12 +67,16 @@ pub(crate) struct OriginalGroupBank<'ctx> {
     context: &'ctx Context<'ctx>,
     capacity: u32,
     arena_only: bool,
+    /// The form of weight-file experts whose formats are among those this bank loads and sizes for.
+    weight_files: Option<ServedExpertForm>,
     buffers: [Option<DeviceBuffer<'ctx>>; 12],
-    modules: [Option<ffi::ModuleHandle>; 6],
+    modules: [Option<ffi::ModuleHandle>; 8],
     swiglu: Option<ffi::FunctionHandle>,
     /// The IQ1_M Gate/Up dot kernel, loaded only for the Qwen4-35B kernel set.
     iq1m_gate_up: Option<ffi::FunctionHandle>,
     gather: Option<ffi::FunctionHandle>,
+    /// The gather of trellis experts, loaded only for a bank that serves them.
+    trellis_gather: Option<ffi::FunctionHandle>,
     gu_finite: Option<ffi::FunctionHandle>,
     functions: [[Option<ffi::FunctionHandle>; 11]; FORMATS.len()],
     fixups: [[Option<ffi::FunctionHandle>; 11]; FORMATS.len()],
@@ -145,10 +154,15 @@ mod stream_all_mmq;
 #[allow(unsafe_code)]
 mod stress_gpu;
 
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod weight_file_reference_gpu;
+
 mod asset;
 pub(crate) use asset::asset;
 pub use asset::original_mmq_group_bank_bytes;
 mod iq1m_gate_up;
+mod q8_module;
+mod trellis_module;
 mod widths;
 pub(crate) use widths::GroupWidths;
 mod kind;

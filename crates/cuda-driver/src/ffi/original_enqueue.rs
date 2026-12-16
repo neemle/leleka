@@ -6,6 +6,9 @@ use super::{
 };
 use crate::mmq::Layout;
 use crate::{Error, Result};
+/// The most 16-byte words one gather copies: the three matrices of one expert. The largest is a Q8_0 expert of
+/// Qwen4-35B (3 x 1,114,112 bytes), served from expert weight files; the copy kernel takes any length.
+pub(crate) const GATHER_MAX_WORDS: u32 = 208_896;
 /// Each variant retains the same fixed owned ABI as the old synchronous entry.
 /// No public caller can supply an arbitrary function, raw parameter list or grid.
 pub(crate) enum Command {
@@ -134,7 +137,7 @@ mod platform {
     fn geometry(command: &mut Command) -> Result<Geometry> {
         let (function, grid, block, shared, admitted, parameters) = match command {
             Command::Gather(f, words, a) => {
-                (*f, (words.div_ceil(256), 1, 1), (256, 1), 0, (1..=172800).contains(words), a.parameters())
+                (*f, (words.div_ceil(256), 1, 1), (256, 1), 0, (1..=GATHER_MAX_WORDS).contains(words), a.parameters())
             }
             Command::Helper(f, words, a) => {
                 (*f, (words.div_ceil(256), 1, 1), (256, 1), 0, (1..=209715200).contains(words), a.parameters())

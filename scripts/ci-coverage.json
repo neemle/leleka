@@ -37,6 +37,7 @@
   "leleka-harmony",
   "leleka-igpu",
   "leleka-kar-codec",
+  "leleka-kar-convert",
   "leleka-igpu-worker",
   "leleka-shm",
   "leleka-openvino",
