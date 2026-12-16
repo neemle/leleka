@@ -181,3 +181,32 @@ async fn a_native_tool_call_delta_from_the_engine_is_a_protocol_violation() {
     assert!(text.contains("tool-call delta"));
     stack.finish().await;
 }
+
+/// Once the client has the engine-lost failure of its request, `/ready` must not answer 200 on the strength of
+/// that engine. The engine stays down here, so any Ready after the failure is the one the loss was to clear.
+#[tokio::test]
+async fn the_worker_stops_claiming_ready_before_the_client_is_told_the_engine_is_lost() {
+    for round in 0..20 {
+        // No health tick in this window: the request is the only way the worker learns about the loss.
+        let stack = Stack::start_with("bw-lost-order", |config| {
+            config.health_interval = Duration::from_secs(10);
+        })
+        .await;
+        stack.engine.push(Script::hanging_after(&["half"]));
+        let (response, started) = stream_until_first_delta(&stack).await;
+        // The engine process dies and stays down: the worker may not become ready again in this window.
+        stack.engine.restart_engine();
+        let text = started + &response.text().await.unwrap();
+        let events = sse_events(&text);
+        assert_stream_invariants(&events);
+        assert_eq!(events.last().unwrap()["type"], "response.failed");
+        let (ready, _) = stack.get("/ready").await;
+        assert_eq!(ready, 503, "round {round}: /ready answered for an engine the client was already told is lost");
+        assert_ne!(
+            stack.status.read().await.state,
+            WorkerState::Ready,
+            "round {round}: the worker still claimed Ready after telling the client the engine is lost"
+        );
+        stack.finish().await;
+    }
+}

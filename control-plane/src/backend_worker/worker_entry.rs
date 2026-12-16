@@ -3,8 +3,8 @@
 //! status endpoint reads, cancelling a running request, and failing a queued one.
 
 use super::{
-    Arc, AttachLoop, BackendWorkerConfig, Engine, GenerationCommand, Mutex, RwLock, WorkerInbox, WorkerStatus, api,
-    on_engine, send_failure, watch,
+    Arc, AttachLoop, BackendWorkerConfig, Engine, GenerationCommand, Mutex, RwLock, WorkerInbox, WorkerState,
+    WorkerStatus, api, on_engine, send_failure, update, watch,
 };
 
 pub async fn run_backend_worker(
@@ -41,4 +41,10 @@ pub(super) async fn trigger_cancel(engine: &Engine, request_id: &str) {
 pub(super) async fn fail_command(command: &mut GenerationCommand, message: String) {
     command.request.obs.error(&message);
     send_failure(command.result.take(), message).await;
+}
+
+/// The engine is gone: publish the loss before the client is told, so `/ready` never answers 200 for an
+/// engine the client has already been told is lost. Counts the generation still running as failed.
+pub(super) async fn publish_engine_lost(status: &RwLock<WorkerStatus>) {
+    update(status, WorkerState::Failed, None).await;
 }
