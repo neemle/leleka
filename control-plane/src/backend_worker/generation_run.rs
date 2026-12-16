@@ -3,8 +3,8 @@
 
 use super::{
     BackendWorkerConfig, Cancel, Conclusion, Duration, Engine, Event, GenerationCommand, Instant, RwLock,
-    STOP_LITERALS, Served, WorkerStatus, api, conclude, deliver, fail_command, mpsc, text_tokens, trigger_cancel,
-    watch,
+    STOP_LITERALS, Served, WorkerStatus, api, conclude, deliver, fail_command, mpsc, publish_engine_lost, text_tokens,
+    trigger_cancel, watch,
 };
 use crate::{adapters::SystemClock, ports::Clock};
 
@@ -200,7 +200,7 @@ impl<'a> Run<'a> {
 
     /// End the generation as a failure and report the engine as lost.
     async fn lose(&mut self, default_message: &str) -> Served {
-        self.ctx.status.write().await.metrics.fail();
+        publish_engine_lost(self.ctx.status).await;
         let message = match self.cancel.take() {
             Some(Cancel::Failure(message)) => message,
             _ => default_message.to_owned(),

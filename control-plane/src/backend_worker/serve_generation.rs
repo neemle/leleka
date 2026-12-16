@@ -3,7 +3,7 @@
 
 use super::{
     Context, Engine, GenerationCommand, Run, RwLock, Served, Started, WorkerStatus, api, fail_command, on_engine,
-    prepare, pump_events, watch,
+    prepare, publish_engine_lost, pump_events, watch,
 };
 
 /// One generation, from the contract request to the terminal event the HTTP layer sees, plus its record.
@@ -49,21 +49,20 @@ async fn answer_refused_start(
     error: &api::BackendError,
 ) -> Served {
     let message = format!("engine refused the generation: {error}");
+    if error.code == api::ErrorCode::BackendUnavailable {
+        return answer_lost_start(status, command, message).await;
+    }
     count_failed_start(status).await;
     fail_command(command, message.clone()).await;
-    served_after_refusal(error, message)
+    Served::Done
 }
 
-/// The engine could not be asked at all: fail the request; the engine is lost.
+/// The engine could not be asked at all, or refused because it is unavailable: fail the request, but only
+/// after the worker has stopped claiming it can serve.
 async fn answer_lost_start(status: &RwLock<WorkerStatus>, command: &mut GenerationCommand, message: String) -> Served {
-    count_failed_start(status).await;
+    publish_engine_lost(status).await;
     fail_command(command, message.clone()).await;
     Served::Lost(message)
-}
-
-/// How the worker goes on after the engine refused a generation: it is lost only when the engine itself is unavailable.
-fn served_after_refusal(error: &api::BackendError, message: String) -> Served {
-    if error.code == api::ErrorCode::BackendUnavailable { Served::Lost(message) } else { Served::Done }
 }
 
 fn log_generation_start(start_ms: u128, counted_input: u64, max_new: u32) {
