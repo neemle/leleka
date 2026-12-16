@@ -1461,14 +1461,12 @@ dependencies = [
 name = "leleka-gateway-text"
 version = "0.1.0"
 dependencies = [
- "hex",
  "minijinja",
  "minijinja-contrib",
  "regex",
  "regex-syntax",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]

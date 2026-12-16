@@ -68,7 +68,7 @@ fn malformed_tool_calls_never_produce_a_completed_trace() {
     let parameters = json!({
         "type":"object", "properties":{"n":{"type":"integer"}}, "required":["n"], "additionalProperties":false
     });
-    let tool = json!({"type": "function", "name": "lookup", "parameters": parameters});
+    let tool = json!({"type": "function", "name": "lookup", "strict": true, "parameters": parameters});
     let request = make_request(json!({"tools": [tool]}));
     let call = OutputItem::FunctionCall {
         name: "lookup".into(),
@@ -80,6 +80,25 @@ fn malformed_tool_calls_never_produce_a_completed_trace() {
             .unwrap_err()
             .contains("violate schema")
     );
+}
+
+#[test]
+fn a_tool_that_is_not_strict_gets_its_wrong_arguments_back() {
+    let parameters = json!({
+        "type":"object", "properties":{"n":{"type":"integer"}}, "required":["n"], "additionalProperties":false
+    });
+    for strict in [json!({}), json!({"strict": false})] {
+        let mut tool = json!({"type": "function", "name": "lookup", "parameters": parameters});
+        tool.as_object_mut().unwrap().extend(strict.as_object().unwrap().clone());
+        let request = make_request(json!({"tools": [tool]}));
+        let call = OutputItem::FunctionCall {
+            name: "lookup".into(),
+            call_id: "call_1".into(),
+            argument_deltas: vec!["{\"m\":1}".into()],
+        };
+        let trace = ResponseTrace::build(&request, &[call], usage(), test_identity("resp_lenient")).unwrap();
+        assert_eq!(trace.response["output"][0]["arguments"], "{\"m\":1}");
+    }
 }
 
 #[test]

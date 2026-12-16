@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """CPU HTTP custom-tool contract smoke; uses a synthetic byte-token engine."""
 import http.client
-import hashlib
 import importlib.util
 import json
 import os
@@ -111,7 +110,7 @@ done
                                 tool = {'type': 'custom', 'name': 'run', 'format': {
                                     'type': 'grammar', 'syntax': 'regex', 'definition': regex if valid else 'NEVER_MATCH'}}
                                 tools = [{'type': 'namespace', 'name': 'code', 'tools': [tool]}] if namespaced else [tool]
-                                name = 'ns_' + hashlib.sha256(b'code/run').hexdigest()[:24] if namespaced else 'run'
+                                name = 'code__run' if namespaced else 'run'
                                 output = markup.replace('<function=run>', f'<function={name}>')
                                 if effort == 'low':
                                     output = 'Think.</think>\n\n' + output

@@ -96,7 +96,7 @@ async fn live_tool_stream_rejects_schema_violation_before_call_events() {
     });
     let request = make_request(json!({
         "reasoning": {"effort": "none"},
-        "tools": [{"type":"function","name":"lookup","parameters":parameters}]
+        "tools": [{"type":"function","name":"lookup","strict":true,"parameters":parameters}]
     }));
     assert!(validate_live_subset(&request).is_ok());
     let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();

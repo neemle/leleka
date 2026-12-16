@@ -2,7 +2,6 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 pub struct Catalog {
     pub flat: Vec<Value>,
@@ -11,6 +10,8 @@ pub struct Catalog {
     grammar_bytes: usize,
 }
 
+/// The one name the model sees for a tool: `namespace__name`, readable so that it can tell its tools apart. The way
+/// back is the catalog's table, never a parse of this string.
 pub fn alias(name: &str, namespace: Option<&str>) -> Result<String, &'static str> {
     fn valid(value: &str) -> bool {
         !value.is_empty()
@@ -26,10 +27,8 @@ pub fn alias(name: &str, namespace: Option<&str>) -> Result<String, &'static str
     }
     Ok(match namespace {
         None => name.to_owned(),
-        Some(namespace) => format!(
-            "ns_{}",
-            hex::encode(Sha256::digest(format!("{namespace}/{name}")))[..24].to_owned()
-        ),
+        // Codex namespaces may already end in the separator.
+        Some(namespace) => format!("{}__{name}", namespace.trim_end_matches('_')),
     })
 }
 
@@ -330,6 +329,22 @@ mod tests {
                 assert_eq!(item["name"], "run");
             }
         }
+    }
+
+    #[test]
+    fn a_namespaced_tool_keeps_a_readable_name_and_its_way_back() {
+        assert_eq!(alias("task_read", Some("mcp__leasevibe__")).unwrap(), "mcp__leasevibe__task_read");
+        assert_eq!(alias("run", Some("code")).unwrap(), "code__run");
+        assert_eq!(alias("run", None).unwrap(), "run");
+        let function = json!({"type":"function","name":"run","parameters":{"type":"object"}});
+        let namespace = json!({"type":"namespace","name":"code","tools":[function.clone()]});
+        let catalog = Catalog::new(std::slice::from_ref(&namespace)).unwrap();
+        let mut item = json!({"name":"code__run","status":"completed","arguments":"{}"});
+        catalog.restore(&mut item).unwrap();
+        assert_eq!((&item["namespace"], &item["name"]), (&json!("code"), &json!("run")));
+        let mut clash = function;
+        clash["name"] = json!("code__run");
+        assert!(Catalog::new(&[namespace, clash]).is_err());
     }
 
     #[test]

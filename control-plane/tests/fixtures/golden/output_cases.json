@@ -245,6 +245,7 @@
     {
      "type": "function",
      "name": "lookup",
+     "strict": true,
      "parameters": {
       "type": "object",
       "properties": {
@@ -1198,6 +1199,7 @@
     {
      "type": "function",
      "name": "lookup",
+     "strict": true,
      "parameters": {
       "type": "object",
       "properties": {
@@ -1346,6 +1348,7 @@
     {
      "type": "function",
      "name": "lookup",
+     "strict": true,
      "parameters": {
       "type": "object",
       "properties": {
@@ -3643,7 +3646,7 @@
   },
   "script": [
    "Reading.\n",
-   "<tool_call>\n<function=ns_2b733164e15b550536182f4a>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
+   "<tool_call>\n<function=files__read>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
   ],
   "end": "stop"
  },
@@ -3681,7 +3684,7 @@
   },
   "script": [
    "r</think>\n\n",
-   "<tool_call>\n<function=ns_2b733164e15b550536182f4a>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
+   "<tool_call>\n<function=files__read>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
   ],
   "end": "stop"
  },
@@ -3721,7 +3724,7 @@
    "r",
    "@<|end|>",
    "@<|channel|>",
-   "commentary to=functions.ns_2b733164e15b550536182f4a ",
+   "commentary to=functions.files__read ",
    "@<|message|>",
    "{\"path\":\"answer.txt\"}",
    "@<|call|>"

@@ -195,13 +195,22 @@ fn add_namespace(tool: &Value, identities: &mut HashMap<String, Identity>) -> Re
     Ok(())
 }
 
+/// What the arguments of each tool are held to: the declared schema for a `strict: true` or custom tool, otherwise
+/// only that they are an object, so that the client can answer the model with the error.
 fn tool_schemas(catalog: &Catalog) -> Result<HashMap<String, jsonschema::Validator>, &'static str> {
     let mut schemas = HashMap::new();
     for tool in &catalog.flat {
+        let name = tool["name"].as_str().ok_or("tool_name_required")?;
         let schema = tool.get("parameters").cloned().unwrap_or_else(|| json!({"type":"object"}));
         local_refs(&schema)?;
-        let validator = jsonschema::options().offline().build(&schema).map_err(|_| "invalid_tool_schema")?;
-        schemas.insert(tool["name"].as_str().ok_or("tool_name_required")?.to_owned(), validator);
+        let declared = object_validator(&schema)?;
+        let enforced = catalog.is_custom(name) || tool["strict"] == true;
+        let validator = if enforced { declared } else { object_validator(&json!({"type":"object"}))? };
+        schemas.insert(name.to_owned(), validator);
     }
     Ok(schemas)
+}
+
+fn object_validator(schema: &Value) -> Result<jsonschema::Validator, &'static str> {
+    jsonschema::options().offline().build(schema).map_err(|_| "invalid_tool_schema")
 }
