@@ -188,7 +188,7 @@ fn available() -> Option<usize> {
             continue;
         }
         let kilo = parts.next()?.parse::<usize>().ok()?;
-        return Some(kilo.checked_mul(1024)?);
+        return kilo.checked_mul(1024);
     }
     None
 }
