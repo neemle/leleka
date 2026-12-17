@@ -27,9 +27,12 @@ pub enum GenerationResult {
     Finished,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkerState {
+    /// The state of a process that was never told which engine to run: what a sample that measured nothing
+    /// says.
+    #[default]
     Unconfigured,
     Starting,
     Restarting,

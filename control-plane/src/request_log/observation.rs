@@ -233,6 +233,8 @@ impl Record {
 
 impl RequestMetrics {
     pub(super) fn observe(&self, r: &Record) {
+        // The status page sees the same moment the line is written: numbers and fixed words only.
+        self.rows.push(super::rows::row_of(r));
         let outcome = OUTCOMES.iter().position(|o| *o == r.outcome).unwrap_or(OUTCOMES.len() - 1);
         self.requests[r.endpoint * OUTCOMES.len() + outcome].fetch_add(1, Ordering::Relaxed);
         if r.error_class != "none" {

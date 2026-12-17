@@ -82,6 +82,8 @@ pub struct Services {
     pub settings: Arc<crate::settings::Settings>,
     /// The request counters and histograms that `/metrics` renders: written by the request middleware and the worker.
     pub request_metrics: Arc<crate::request_log::RequestMetrics>,
+    /// The status page (`/ui-stats`): the last 30 minutes of samples and the sockets watching them.
+    pub stats: Arc<crate::status_page::StatusHub>,
     /// Wall and monotonic time: queue deadlines, uptime, response timestamps.
     pub clock: SharedClock,
     pub started_at: SystemTime,
@@ -138,6 +140,7 @@ impl Default for Services {
             mcp: None,
             settings: Arc::new(crate::settings::Settings::default()),
             request_metrics: Arc::default(),
+            stats: Arc::default(),
             started_at: clock.system_time(),
             clock,
         }

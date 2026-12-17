@@ -107,7 +107,7 @@ pub(crate) fn parse_token(bytes: &[u8]) -> Result<String, Box<dyn std::error::Er
 
 pub async fn authorize(State(key): State<Option<Arc<ApiKey>>>, request: Request, next: Next) -> Response {
     let messages = matches!(request.uri().path(), "/v1/messages" | "/v1/messages/count_tokens");
-    if !matches!(request.uri().path(), "/health" | "/api/health")
+    if !KEYLESS.contains(&request.uri().path())
         && key.as_ref().is_some_and(|key| {
             if messages { !key.accepts_messages(request.headers()) } else { !key.accepts(request.headers()) }
         })
@@ -117,6 +117,10 @@ pub async fn authorize(State(key): State<Option<Arc<ApiKey>>>, request: Request,
     }
     next.run(request).await
 }
+
+/// The paths that answer without a key, named exactly. A prefix would open other routes: `/ui-stats/stream`
+/// is the page's own socket and nothing under `/ui-stats/` is served at all.
+const KEYLESS: [&str; 4] = ["/health", "/api/health", crate::status_page::PAGE_PATH, crate::status_page::SOCKET_PATH];
 
 fn invalid_key_body(messages: bool) -> serde_json::Value {
     if messages {

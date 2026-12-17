@@ -42,6 +42,7 @@ pub use routes::*;
 mod admin_routes;
 use admin_routes::*;
 mod readiness;
+pub(crate) use readiness::inference_ready;
 use readiness::*;
 mod metrics_document;
 pub use metrics_document::*;

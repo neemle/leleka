@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>leleka status</title>
+<style>
+*{box-sizing:border-box}
+html{
+  --bg:#0e1116; --panel:#161b22; --panelAlt:#1b222b; --line:#2b333e; --fg:#e6edf3;
+  --dim:#8b98a5; --acc:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --grid:#242c36;
+}
+html[data-theme=light]{
+  --bg:#eceff3; --panel:#ffffff; --panelAlt:#f5f7fa; --line:#c9d2dc; --fg:#111820;
+  --dim:#5b6672; --acc:#0a5fbf; --ok:#137a37; --bad:#ad2318; --warn:#8a6100; --grid:#dde3ea;
+}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:13px/1.45 ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 14px;
+  background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar .name{font-weight:600;letter-spacing:.02em}
+.bar .meta{color:var(--dim)}
+.spacer{flex:1}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--dim);display:inline-block}
+.dot.live{background:var(--ok)}
+.dot.down{background:var(--bad)}
+.badge{border:1px solid var(--line);border-radius:3px;padding:2px 7px;background:var(--panelAlt)}
+.badge.ok{color:var(--ok)}
+.badge.bad{color:var(--bad)}
+button{font:inherit;color:inherit;background:var(--panelAlt);border:1px solid var(--line);
+  border-radius:3px;padding:3px 9px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+#down{display:none;padding:7px 14px;background:var(--bad);color:#fff}
+#down.on{display:block}
+main{padding:12px 14px 20px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin:16px 0 8px;font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px}
+.tile,.panel{background:var(--panel);border:1px solid var(--line);border-radius:4px}
+.tile{padding:8px 10px}
+.tile .k{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim)}
+.tile .v{font-size:26px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.tile .s{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(268px,1fr));gap:8px}
+.panel{padding:7px 9px 4px}
+.ph{display:flex;align-items:baseline;gap:8px}
+.ph .pt{font-size:11px;color:var(--dim)}
+.ph .pv{margin-left:auto;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.panel svg{display:block;width:100%;height:64px;margin-top:3px}
+.panel .axis{font-size:10px;color:var(--dim);font-variant-numeric:tabular-nums}
+.line{fill:none;stroke:var(--acc);stroke-width:1.4;vector-effect:non-scaling-stroke}
+.area{fill:var(--acc);opacity:.13;stroke:none}
+.gline{stroke:var(--grid);stroke-width:1;vector-effect:non-scaling-stroke}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);
+  border-radius:4px;overflow:hidden}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+th{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);background:var(--panelAlt)}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:none}
+td.err{color:var(--bad)}
+td.stop{color:var(--ok)}
+footer{padding:10px 14px;color:var(--dim);font-size:11px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <span class="dot" id="dot"></span>
+  <span class="name" id="service">leleka</span>
+  <span class="meta" id="model"></span>
+  <span class="meta" id="version"></span>
+  <span class="badge" id="ready">unknown</span>
+  <span class="meta" id="uptime"></span>
+  <span class="spacer"></span>
+  <span class="meta" id="state">connecting</span>
+  <button id="theme" type="button" title="light or dark">theme</button>
+</div>
+<div id="down">service down - reconnecting; the charts refill from the new history when it answers</div>
+<main>
+  <h2>now</h2>
+  <div class="tiles" id="tiles"></div>
+  <h2>last 30 minutes</h2>
+  <div class="charts" id="charts"></div>
+  <h2>recent requests</h2>
+  <table id="requests"><thead></thead><tbody></tbody></table>
+</main>
+<footer id="foot"></footer>
+<script>
+'use strict';
+var WINDOW_MS = 1800000;
+var samples = [];
+var rows = [];
+var socket = null;
+var retryAt = 0;
+var tries = 0;
+var lastHeard = 0;
+var queued = false;
+
+var TILES = [
+  {k: 'decode_tps', label: 'decode tok/s', digits: 1},
+  {k: 'prefill_tps', label: 'prefill tok/s', digits: 0},
+  {k: 'queued', label: 'requests queued', digits: 0},
+  {k: 'queue_used', label: 'queue used', digits: 0, of: 'queue_capacity'},
+  {k: 'context_tokens', label: 'context tokens', digits: 0, of: 'context_max'},
+  {k: 'reuse_rate', label: 'cache reuse', digits: 1, times: 100, unit: '%'},
+  {k: 'cache_used_mib', label: 'cache MiB', digits: 0, of: 'cache_budget_mib'},
+  {k: 'ram_free_mib', label: 'RAM free MiB', digits: 0},
+  {k: 'gpu_power_w', label: 'GPU power W', digits: 0},
+  {k: 'gpu_temp_c', label: 'GPU temp C', digits: 0},
+  {k: 'gpu_clock_mhz', label: 'GPU clock MHz', digits: 0},
+  {k: 'generating_ms', label: 'generation ms', digits: 0, only: 'generating'}
+];
+
+var CHARTS = [
+  {k: 'decode_tps', t: 'decode tokens per second'},
+  {k: 'prefill_tps', t: 'prefill tokens per second'},
+  {k: 'queue_used', t: 'queue used'},
+  {k: 'queued', t: 'requests queued'},
+  {k: 'context_tokens', t: 'live context tokens'},
+  {k: 'gpu_power_w', t: 'GPU power W'},
+  {k: 'gpu_temp_c', t: 'GPU temperature C'},
+  {k: 'ram_free_mib', t: 'host RAM free MiB'},
+  {k: 'cache_used_mib', t: 'prefix cache MiB'},
+  {k: 'reuse_rate', t: 'cache reuse rate'}
+];
+
+var COLS = [
+  ['at_ms', 'time'], ['outcome', 'finish'], ['error_class', 'error'],
+  ['prompt_tokens', 'prompt'], ['cached_tokens', 'cached'], ['output_tokens', 'output'],
+  ['ttft_ms', 'ttft ms'], ['prefill_tps', 'pre tok/s'], ['decode_tps', 'dec tok/s'],
+  ['total_ms', 'total ms']
+];
+
+function node(id) { return document.getElementById(id); }
+
+function savedTheme() {
+  try {
+    var stored = localStorage.getItem('leleka-ui-stats-theme');
+    if (stored === 'light' || stored === 'dark') { return stored; }
+  } catch (e) {}
+  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) { return 'light'; }
+  return 'dark';
+}
+
+function applyTheme(name) {
+  document.documentElement.setAttribute('data-theme', name);
+  node('theme').textContent = name === 'dark' ? 'dark' : 'light';
+}
+
+function rememberTheme(name) {
+  try { localStorage.setItem('leleka-ui-stats-theme', name); } catch (e) {}
+}
+
+function clock(ms) {
+  var d = new Date(ms);
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+}
+
+function number(value, digits, times) {
+  if (typeof value !== 'number' || !isFinite(value)) { return '-'; }
+  var shown = value * (times || 1);
+  return shown.toFixed(digits);
+}
+
+function build() {
+  var tiles = node('tiles');
+  var charts = node('charts');
+  var head = document.querySelector('#requests thead');
+  var line = document.createElement('tr');
+  COLS.forEach(function (c) {
+    var th = document.createElement('th');
+    th.textContent = c[1];
+    line.appendChild(th);
+  });
+  head.appendChild(line);
+  TILES.forEach(function (d) {
+    var box = document.createElement('div');
+    box.className = 'tile';
+    box.innerHTML = '<div class="k"></div><div class="v">-</div><div class="s"></div>';
+    box.firstChild.textContent = d.label;
+    tiles.appendChild(box);
+    d.value = box.children[1];
+    d.sub = box.children[2];
+  });
+  CHARTS.forEach(function (d) {
+    var box = document.createElement('div');
+    box.className = 'panel';
+    box.innerHTML = '<div class="ph"><span class="pt"></span><span class="pv">-</span></div>' +
+      '<div class="plot"></div><div class="axis"></div>';
+    box.querySelector('.pt').textContent = d.t;
+    charts.appendChild(box);
+    d.value = box.querySelector('.pv');
+    d.plot = box.querySelector('.plot');
+    d.axis = box.querySelector('.axis');
+  });
+}
+
+function renderTiles() {
+  var last = samples.length ? samples[samples.length - 1] : null;
+  TILES.forEach(function (d) {
+    var value = last ? last[d.k] : null;
+    if (d.only && !(last && last[d.only])) { value = null; }
+    d.value.textContent = number(value, d.digits, d.times);
+    var of = d.of ? (last ? last[d.of] : null) : null;
+    d.sub.textContent = typeof of === 'number' && isFinite(of) ? 'of ' + number(of, 0) : '';
+  });
+}
+
+function points(d, right) {
+  var out = [];
+  for (var i = 0; i < samples.length; i += 1) {
+    var s = samples[i];
+    if (s.at_ms < right - WINDOW_MS) { continue; }
+    var v = s[d.k];
+    out.push([s.at_ms, typeof v === 'number' && isFinite(v) ? v : null]);
+  }
+  return out;
+}
+
+function areaOf(seg) {
+  var first = seg[0];
+  var last = seg[seg.length - 1];
+  return seg.concat([[last[0], 61], [first[0], 61]]);
+}
+
+function svgOf(pts, right) {
+  var low = null;
+  var high = null;
+  pts.forEach(function (p) {
+    if (p[1] === null) { return; }
+    if (low === null || p[1] < low) { low = p[1]; }
+    if (high === null || p[1] > high) { high = p[1]; }
+  });
+  if (low === null) { return '<svg viewBox="0 0 300 64" preserveAspectRatio="none"></svg>'; }
+  if (high - low < 1e-9) { high = low + 1; }
+  var left = right - WINDOW_MS;
+  function x(t) { return (t - left) / WINDOW_MS * 300; }
+  function y(v) { return 61 - (v - low) / (high - low) * 55; }
+  var segs = [];
+  var run = [];
+  pts.forEach(function (p) {
+    if (p[1] === null) { if (run.length) { segs.push(run); run = []; } } else { run.push([x(p[0]), y(p[1])]); }
+  });
+  if (run.length) { segs.push(run); }
+  var body = '<line class="gline" x1="0" y1="33" x2="300" y2="33"/>';
+  segs.forEach(function (seg) {
+    var at = seg.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+    if (seg.length > 1) {
+      body += '<polygon class="area" points="' + areaOf(seg).map(function (p) {
+        return p[0].toFixed(1) + ',' + p[1].toFixed(1);
+      }).join(' ') + '"/>';
+    }
+    body += '<polyline class="line" points="' + at + '"/>';
+  });
+  return '<svg viewBox="0 0 300 64" preserveAspectRatio="none">' + body + '</svg>';
+}
+
+function drawCharts() {
+  var right = samples.length ? samples[samples.length - 1].at_ms : Date.now();
+  CHARTS.forEach(function (d) {
+    var pts = points(d, right);
+    var newest = null;
+    for (var i = pts.length - 1; i >= 0; i -= 1) {
+      if (pts[i][1] !== null) { newest = pts[i][1]; break; }
+    }
+    d.value.textContent = number(newest, 1);
+    d.plot.innerHTML = svgOf(pts, right);
+    d.axis.textContent = 'last 30 min';
+  });
+}
+
+function draw() {
+  renderTiles();
+  drawCharts();
+  renderRows();
+}
+
+function requestDraw() {
+  if (queued) { return; }
+  queued = true;
+  var run = function () { queued = false; draw(); };
+  if (window.requestAnimationFrame) { window.requestAnimationFrame(run); } else { setTimeout(run, 60); }
+}
+
+function cell(row, key) {
+  var value = row[key];
+  if (key === 'at_ms') { return clock(value); }
+  if (typeof value === 'number') { return number(value, key.indexOf('_tps') > 0 ? 1 : 0); }
+  return value === null || value === undefined ? '' : String(value);
+}
+
+function renderRows() {
+  var body = document.querySelector('#requests tbody');
+  var html = '';
+  for (var i = rows.length - 1; i >= 0 && i >= rows.length - 40; i -= 1) {
+    var row = rows[i];
+    html += '<tr>';
+    COLS.forEach(function (c) {
+      var cls = c[0] === 'error_class' && row.error_class !== 'none' ? ' class="err"' : '';
+      if (c[0] === 'outcome') { cls = ' class="' + (row.outcome === 'stop' ? 'stop' : '') + '"'; }
+      html += '<td' + cls + '>' + cell(row, c[0]) + '</td>';
+    });
+    html += '</tr>';
+  }
+  body.innerHTML = html;
+}
+
+function setStatus(text, live) {
+  node('state').textContent = text;
+  node('dot').className = 'dot ' + (live ? 'live' : (text === 'down' ? 'down' : ''));
+  node('down').className = text === 'down' ? 'on' : '';
+}
+
+function renderHead() {
+  if (!socket || !socket.info) { return; }
+  var h = socket.info;
+  node('service').textContent = h.service;
+  node('model').textContent = h.model;
+  node('version').textContent = 'v' + h.version;
+  node('ready').textContent = h.ready ? 'ready' : 'not ready';
+  node('ready').className = 'badge ' + (h.ready ? 'ok' : 'bad');
+  node('uptime').textContent = 'up ' + h.uptime_s + ' s';
+}
+
+function trim() {
+  var right = samples.length ? samples[samples.length - 1].at_ms : 0;
+  var cut = right - WINDOW_MS;
+  while (samples.length && samples[0].at_ms < cut) { samples.shift(); }
+  while (rows.length > 200) { rows.shift(); }
+}
+
+function receive(message) {
+  lastHeard = Date.now();
+  if (message.t === 'hello') {
+    socket.info = message.h;
+    renderHead();
+  } else if (message.t === 'history') {
+    WINDOW_MS = (message.window_s || 1800) * 1000;
+    samples = message.samples || [];
+    rows = message.requests || [];
+    draw();
+  } else if (message.t === 'sample') {
+    samples.push(message.s);
+    trim();
+    requestDraw();
+  } else if (message.t === 'request') {
+    rows.push(message.r);
+    trim();
+    requestDraw();
+  }
+}
+
+function connect() {
+  if (socket && (socket.readyState === 0 || socket.readyState === 1)) { return; }
+  var secure = window.location.protocol === 'https:';
+  var socketUrl = (secure ? 'wss://' : 'ws://') + window.location.host + '/ui-stats/stream';
+  setStatus('connecting', false);
+  socket = new WebSocket(socketUrl);
+  socket.onopen = function () {
+    tries = 0;
+    setStatus('live', true);
+  };
+  socket.onmessage = function (event) {
+    var message = null;
+    try { message = JSON.parse(event.data); } catch (e) {}
+    if (message) { receive(message); }
+  };
+  socket.onclose = function () { setStatus('down', false); schedule(); };
+  socket.onerror = function () { setStatus('down', false); };
+}
+
+function schedule() {
+  tries += 1;
+  var wait = Math.min(1000 * (1 << Math.min(tries, 4)), 10000);
+  setTimeout(connect, wait);
+}
+
+function keepalive() {
+  if (socket && socket.readyState === 1) {
+    if (Date.now() - lastHeard > 20000) { socket.close(); } else { socket.send('ping'); }
+  } else {
+    connect();
+  }
+}
+
+build();
+applyTheme(savedTheme());
+node('theme').onclick = function () {
+  var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  rememberTheme(next);
+};
+node('foot').textContent = 'leleka control plane - /ui-stats - no key, read only';
+connect();
+setInterval(keepalive, 5000);
+</script>
+</body>
+</html>

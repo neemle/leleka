@@ -108,6 +108,7 @@ pub mod request_log;
 pub mod server_api;
 
 pub mod stage_trace;
+pub mod status_page;
 
 pub mod settings;
 
