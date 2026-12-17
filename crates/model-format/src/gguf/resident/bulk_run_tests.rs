@@ -213,6 +213,7 @@ fn drift(before: usize) -> usize {
 /// The memory a run commits is its banks plus the read blocks the reader holds, never its banks a second time.
 /// The peak is measured against the machine, not against what the loader says it allocated.
 #[cfg(any(target_os = "linux", windows))]
+#[ignore = "the peak is measured against the machine, so the other tests of this crate running beside it on a shared CI machine are counted as if this run committed them; run it alone: cargo test -p leleka-model-format --lib the_memory_a_run_commits_is_its_banks_plus_its_read_blocks -- --ignored --test-threads=1"]
 #[test]
 fn the_memory_a_run_commits_is_its_banks_plus_its_read_blocks() {
     let sizes = [32 * MIB + 1, 32 * MIB + 1, 32 * MIB + 1];
