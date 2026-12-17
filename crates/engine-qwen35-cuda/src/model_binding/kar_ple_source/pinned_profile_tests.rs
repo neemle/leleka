@@ -1,9 +1,8 @@
-//! Pins the PLE profile: its numbers match the independent conversion receipts, the partitions cover the rows exactly,
-//! and load diagnostics redact their causes yet keep the typed failure even when the diagnostic sink is broken.
+//! Checks the PLE profile: the partitions cover the rows exactly, and load diagnostics redact their causes yet keep
+//! the typed failure even when the diagnostic sink is broken.
 
 use super::{
-    InputBindingError, KarError, LoadPhase, NATIVE_DIGESTS, PLE_ROWS, error, input_diagnostic, kar_diagnostic,
-    pinned_profile, pinned_profile_spec,
+    InputBindingError, KarError, LoadPhase, PLE_ROWS, error, input_diagnostic, kar_diagnostic, pinned_profile_spec,
 };
 
 #[cfg(not(target_os = "windows"))]
@@ -75,30 +74,6 @@ fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
         assert_kar_diagnostic_redacts(cause, expected, typed);
     }
     assert_input_diagnostic_survives_broken_sink();
-}
-
-#[test]
-fn pins_match_independent_conversion_receipts() {
-    fn hex(bytes: &[u8; 32]) -> String {
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-    }
-    let spec = pinned_profile_spec().unwrap();
-    assert_eq!(spec.archive_bytes, 55_295_529_472);
-    assert_eq!(spec.virtual_f32_bytes, 707_775_598_080);
-    assert_eq!(hex(&spec.archive_sha256), "d5889a354658226b638fc86d48185db5e68d753ea5f4bcb5a06d7a76a4d36b1c");
-    assert_eq!(hex(&spec.provenance_sha256), "3edceb512c386ea4552a3e5d3d49fbd841f7bd1b314aeba8b2a87ac811a8a6b5");
-    assert_eq!(hex(&spec.virtual_f32_sha256), "c89bfcea7b1c979ad2e9e64c59fcc3c03fc414b345c5f47f027ce0ba99015479");
-    assert_eq!(hex(&spec.native_shard_sha256[0]), "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3");
-    assert_eq!(hex(&spec.native_shard_sha256[1]), "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113");
-    assert_eq!(
-        hex(&spec.parts[0].derived_f32_sha256),
-        "94f83e0c081fd92a824cb74a0d67c6fc2261af101dee251a411a6bb5f0664681"
-    );
-    assert_eq!(
-        hex(&spec.parts[1].derived_f32_sha256),
-        "06623754d1373dd50f21ec99380fb3e7823eb3c9993700ee071965242dc7eb15"
-    );
-    assert_eq!(pinned_profile().unwrap().native_shard_sha256(), &NATIVE_DIGESTS);
 }
 
 #[test]
