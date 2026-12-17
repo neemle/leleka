@@ -113,7 +113,7 @@ unsafe fn kq_gu_row(
         }
     }
 }
-/// Original explicit KQ gate/up entry, independent of STRATA_KQ256.
+/// Original explicit KQ gate/up entry, independent of LELEKA_KQ256.
 pub fn kq_gu_rows(
     f: &NativeFormat,
     blob: &[u8],

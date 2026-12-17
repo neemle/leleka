@@ -19,7 +19,7 @@ def main():
     spec = importlib.util.spec_from_file_location('fixture', Path(__file__).with_name('smoke-worker-cancel.py'))
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    with tempfile.TemporaryDirectory(prefix='strata-queue-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-queue-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         engine = root / 'engine.sh'
@@ -43,10 +43,10 @@ done
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_STARTUP_TIMEOUT_S': '5',
-               'STRATA_MAX_WORKER_RESTARTS': '0', 'STRATA_QUEUE_TIMEOUT_S': '1'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_STARTUP_TIMEOUT_S': '5',
+               'LELEKA_MAX_WORKER_RESTARTS': '0', 'LELEKA_QUEUE_TIMEOUT_S': '1'}
 
         def request(path, payload=None):
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=15)
@@ -59,8 +59,8 @@ done
             finally:
                 connection.close()
 
-        response_payload = {'model': 'strata-local', 'input': 'Hello', 'reasoning': {'effort': 'none'}}
-        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
+        response_payload = {'model': 'leleka-local', 'input': 'Hello', 'reasoning': {'effort': 'none'}}
+        env = fixture.runtime_stack(env, root)  # no-op unless LELEKA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             runtime = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             try:
@@ -81,8 +81,8 @@ done
                             time.sleep(0.01)
                         for path, payload in [
                             ('/v1/responses', response_payload),
-                            ('/v1/chat/completions', {'model': 'strata-local', 'messages': [{'role':'user','content':'Hello'}]}),
-                            ('/v1/messages', {'model': 'strata-local', 'max_tokens': 16, 'messages': [{'role':'user','content':'Hello'}]}),
+                            ('/v1/chat/completions', {'model': 'leleka-local', 'messages': [{'role':'user','content':'Hello'}]}),
+                            ('/v1/messages', {'model': 'leleka-local', 'max_tokens': 16, 'messages': [{'role':'user','content':'Hello'}]}),
                         ]:
                             for stream in [False, True]:
                                 start = time.monotonic()

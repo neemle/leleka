@@ -102,7 +102,7 @@ pub fn render_configs(ctx: &Context) -> Vec<(PathBuf, String)> {
     vec![
         (ctx.paths.run_config(), to_file_text(config)),
         (ctx.paths.daemon_config(), to_file_text(&config.daemon_json())),
-        (ctx.paths.strata_config(), to_file_text(&config.strata_json())),
+        (ctx.paths.api_config(), to_file_text(&config.api_json())),
         (ctx.paths.profile_file(), to_file_text(&config.profile)),
     ]
 }

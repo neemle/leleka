@@ -199,5 +199,5 @@ pub fn clean_shared_defaults(defaults: &Value) -> Result<SharedDefaults, String>
 }
 
 pub(super) fn config_error(key: &str, value: &Value, expected: &str) -> String {
-    format!("[strata] config sampling.{key}={}: {expected}", py_repr(value))
+    format!("[leleka] config sampling.{key}={}: {expected}", py_repr(value))
 }

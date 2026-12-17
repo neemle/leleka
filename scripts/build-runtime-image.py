@@ -166,7 +166,7 @@ def _diagnose_owned_container(name):
 
 
 def isolated_run(image, arguments, *, entrypoint=None):
-    name = 'strata-image-probe-' + uuid.uuid4().hex
+    name = 'leleka-image-probe-' + uuid.uuid4().hex
     args = ['create', '--name', name, '--platform', 'linux/amd64', '--network', 'none',
             '--read-only', '--user', '65532:65532', '--cap-drop', 'ALL',
             '--security-opt', 'no-new-privileges', '-e', 'CUDA_VISIBLE_DEVICES=',
@@ -236,7 +236,7 @@ def assemble(args):
         raise ValueError('base must be an explicit lowercase repository@sha256 digest')
     image = None
     success = False
-    with tempfile.TemporaryDirectory(prefix='strata-oci-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-oci-') as tmp:
         stage = Path(tmp)
         p = freeze(args.package, stage, args.receipt_sha256, args.cpu_fixture)
         shutil.copyfile(REPO / 'deploy/Dockerfile.runtime', stage / 'Dockerfile')

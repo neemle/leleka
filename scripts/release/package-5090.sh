@@ -36,7 +36,7 @@ set -eu
 
 # --- the release identity: change these only with the checklist ------------------------------------------------------------------
 RELEASE_TAG=leleka-5090-v0.1
-RELEASE_STRATA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # third_party/strata/UPSTREAM.md; upstream 0.2.8 exists, the pin is NOT moved for this release
+RELEASE_LELEKA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # third_party/strata/UPSTREAM.md; upstream 0.2.8 exists, the pin is NOT moved for this release
 BINARIES="leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec"
 DOCS="third_party/strata/UPSTREAM.md"
 UNATTENDED_DEFAULTS="scripts/ops/README.md scripts/ops/install-leleka-service.sh scripts/ops/leleka.service scripts/ops/owner-wifi-stability.sh"
@@ -162,7 +162,7 @@ gate_toolchain() {
 
 gate_pin() {
   pin=$(upstream_pin)
-  if [ "$pin" = "$RELEASE_STRATA_PIN" ]; then ok "Strata pin is $RELEASE_STRATA_PIN (third_party/strata/UPSTREAM.md)"; else bad "third_party/strata/UPSTREAM.md pins '${pin:-nothing}', this release is defined for $RELEASE_STRATA_PIN: moving the pin needs the checklist section 3"; fi
+  if [ "$pin" = "$RELEASE_LELEKA_PIN" ]; then ok "Strata pin is $RELEASE_LELEKA_PIN (third_party/strata/UPSTREAM.md)"; else bad "third_party/strata/UPSTREAM.md pins '${pin:-nothing}', this release is defined for $RELEASE_LELEKA_PIN: moving the pin needs the checklist section 3"; fi
 }
 
 gate_ptx() {
@@ -345,7 +345,7 @@ run_package() {
     done
     printf '\n  },\n'
     printf '  "target": "x86_64-unknown-linux-gnu, RTX 5090 (sm_120) serve path; the sm_86 companion PTX and the sm86 feature are NOT in this package",\n'
-    printf '  "strata_upstream_pin": "%s",\n' "$RELEASE_STRATA_PIN"
+    printf '  "upstream_pin": "%s",\n' "$RELEASE_LELEKA_PIN"
     printf '  "built_with": {"rustc": "%s", "cargo": "%s", "glibc": "%s"},\n' "$(json_escape "$rustc_v")" "$(json_escape "$cargo_v")" "$(json_escape "$glibc_v")"
     printf '  "runtime_requirements": {"os": "linux x86_64, glibc 2.39 or newer", "nvidia_driver_min": 595, "gpu": "RTX 5090 class, sm_120, 32 GB", "ram": "100 GiB total, 113 GB available at start (rtx5090-32g profile)", "cublas": "libcublas.so.12 and libcublasLt.so.12 (CUDA 12; leleka up downloads the pinned 12.9.1.4 redistributable unless the host has them)"},\n'
     printf '  "ptx_sm120_files": %s,\n  "created_utc": "%s"\n}\n' "$(ptx_sm120_list | wc -l | tr -d ' ')" "$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)"
@@ -418,7 +418,7 @@ run_verify() {
     printf '%s\n' "$ver" | sed 's/^/      /'
     mc=$(sed -n 's/.*"git_commit": *"\([0-9a-f]*\)".*/\1/p' "$root/MANIFEST.json" | head -1)
     case "$ver" in *"$mc"*"(clean)"*) ok "leleka version names the commit of MANIFEST.json and says clean" ;; *) bad "leleka version does not name the commit $mc of MANIFEST.json with (clean)" ;; esac
-    case "$ver" in *"$RELEASE_STRATA_PIN"*) ok "leleka version names the Strata pin $RELEASE_STRATA_PIN" ;; *) bad "leleka version does not name the Strata pin" ;; esac
+    case "$ver" in *"$RELEASE_LELEKA_PIN"*) ok "leleka version names the Strata pin $RELEASE_LELEKA_PIN" ;; *) bad "leleka version does not name the Strata pin" ;; esac
   else
     note "not Linux x86_64: leleka version was not executed"
   fi

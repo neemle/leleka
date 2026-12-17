@@ -8,7 +8,7 @@ use std::fs;
 use std::sync::Arc;
 
 pub(in super::super) fn make_request(extra: Value) -> CreateRequest {
-    let mut value = json!({"model": "strata-local", "input": "test", "stream": true});
+    let mut value = json!({"model": "leleka-local", "input": "test", "stream": true});
     value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     serde_json::from_value(value).unwrap()
 }
@@ -54,7 +54,7 @@ fn write_tokenizer_assets(root: &std::path::Path) {
 
 pub(in super::super) fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!(
-        "strata-response-preview-{}-{}",
+        "leleka-response-preview-{}-{}",
         std::process::id(),
         NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
     ));

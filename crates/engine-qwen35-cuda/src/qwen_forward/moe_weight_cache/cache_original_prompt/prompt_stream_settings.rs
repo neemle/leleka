@@ -4,7 +4,7 @@
 
 use super::{Error, GdnNativeFormat, MoeWeightDescriptor, PREFILL_STREAM_OVERRIDE, Result, SPAN_CACHE_OVERRIDE};
 
-/// prefill.cpp `stream_all` order (`begin_prompt_stream`): for chunks of at least `STRATA_PREFILL_STREAM_MIN` rows
+/// prefill.cpp `stream_all` order (`begin_prompt_stream`): for chunks of at least `LELEKA_PREFILL_STREAM_MIN` rows
 /// (default 4096: it copies every expert of every layer, while the per-layer ring copies only the routed ones, about
 /// 60% of them at 2048 rows, so a 2048-row chunk is DMA-bound and 20% slower with the stream; ~100% at 8192) over a
 /// registered bank every layer's experts are copied by an issuer thread with a bounded copy queue, overlapped with the

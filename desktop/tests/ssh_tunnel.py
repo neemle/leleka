@@ -20,14 +20,14 @@ async def main():
     ssh = shutil.which("ssh")
     if os.name == "nt" or not ssh or not Path(sshd).is_file():
         raise RuntimeError("This optional integration requires a disposable Unix sshd")
-    binary = root / "desktop-core/target/debug/strata-desktop"
-    dll = root / "desktop/bin/Debug/net10.0/Strata.Desktop.dll"
+    binary = root / "desktop-core/target/debug/leleka-desktop"
+    dll = root / "desktop/bin/Debug/net10.0/Leleka.Desktop.dll"
     processes = []
-    with tempfile.TemporaryDirectory(prefix="strata-ssh-integration-") as folder:
+    with tempfile.TemporaryDirectory(prefix="leleka-ssh-integration-") as folder:
         p = Path(folder)
         env = os.environ.copy()
-        env["STRATA_NODE_TOKEN"] = secrets.token_hex(32)
-        env.pop("STRATA_NODE_ENDPOINT", None)
+        env["LELEKA_NODE_TOKEN"] = secrets.token_hex(32)
+        env.pop("LELEKA_NODE_ENDPOINT", None)
 
         async def launch(*args, **kwargs):
             process = await asyncio.create_subprocess_exec(*args, **kwargs)
@@ -67,7 +67,7 @@ async def main():
             wrapper.write_text("#!/bin/sh\nprintf '%s\\n' \"$$\" > " + shlex.quote(str(p / "ssh.pid")) + "\nexec " + shlex.quote(ssh) + " -F " + shlex.quote(str(p / "ssh.conf")) + ' "$@"\n')
             wrapper.chmod(0o700)
             env["PATH"] = str(bindir) + os.pathsep + env["PATH"]
-            node = await launch(str(binary), "node", "--listen", "127.0.0.1:0", "--token-env", "STRATA_NODE_TOKEN",
+            node = await launch(str(binary), "node", "--listen", "127.0.0.1:0", "--token-env", "LELEKA_NODE_TOKEN",
                                 env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             node_endpoint = json.loads(await asyncio.wait_for(node.stdout.readline(), 5))["endpoint"]
             profile = p / "tunnel.json"
@@ -85,7 +85,7 @@ async def main():
             tunnel = await launch(str(binary), "ssh-tunnel", str(profile), env=env,
                                   stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             endpoint = json.loads(await asyncio.wait_for(tunnel.stdout.readline(), 5))["endpoint"]
-            env["STRATA_NODE_ENDPOINT"] = endpoint
+            env["LELEKA_NODE_ENDPOINT"] = endpoint
             for _ in range(2):
                 app = await launch("dotnet", str(dll), "--self-check", env=env,
                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

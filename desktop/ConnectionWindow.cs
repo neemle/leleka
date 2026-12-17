@@ -5,7 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Grpc.Core;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 public sealed class ConnectionWindow : Window
 {
@@ -23,11 +23,11 @@ public sealed class ConnectionWindow : Window
 
     public ConnectionWindow(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        Title = "Strata · Підключення";
+        Title = "Leleka· Підключення";
         Width = 650; Height = 730; MinWidth = 540; MinHeight = 600;
         Background = Brush.Parse("#10151C");
         var content = new StackPanel { Margin = new Thickness(32), Spacing = 14 };
-        content.Children.Add(new TextBlock { Text = "Де працюватиме Strata?", FontSize = 27, Foreground = Brushes.White });
+        content.Children.Add(new TextBlock { Text = "Де працюватиме Leleka?", FontSize = 27, Foreground = Brushes.White });
         content.Children.Add(new TextBlock { Text = "Переглядайте обладнання цього комп’ютера або підключіть віддалений вузол.", TextWrapping = TextWrapping.Wrap });
         content.Children.Add(local);
         content.Children.Add(new Separator());

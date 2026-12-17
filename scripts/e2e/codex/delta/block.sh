@@ -94,7 +94,7 @@ else
   S=$HOME/work/vanilla-strata/control/bin/strata
   { echo "variant=$V tag=$TAG"; date -u +%FT%TZ; free -g | sed -n 2p; uptime
     sha256sum "$HOME/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata"; cat "$HOME/work/vanilla-strata/control/VERSION" "$HOME/work/vanilla-strata/control/COMMIT" 2>/dev/null
-    env | grep -E '^(STRATA_|LELEKA_)' | sort; } >"$STACK/env-arm.txt"
+    env | grep -E '^(LELEKA_|STRATA_)' | sort; } >"$STACK/env-arm.txt"
   cd "$HOME/work/vanilla-strata/control"
   T0=$(date +%s)
   timeout 2400 "$S" launch --model iq3_s --family qwen --model-path "$A/model" --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-api-key --no-tui --yes >"$STACK/launch.out" 2>&1

@@ -69,7 +69,7 @@ def init_key(binary, root):
 
 def main():
     binary = Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix='strata-auth-smoke-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-auth-smoke-') as directory:
         root = Path(directory)
         key, token = init_key(binary, root)
         with socket.socket() as probe:
@@ -169,11 +169,11 @@ def main():
         fifo = root / 'not-a-file'
         os.mkfifo(fifo, 0o600)
         result = subprocess.run([binary, 'serve', '--config', config],
-                                env={**env, 'STRATA_API_KEY_FILE': str(fifo)}, capture_output=True, timeout=8)
+                                env={**env, 'LELEKA_API_KEY_FILE': str(fifo)}, capture_output=True, timeout=8)
         assert result.returncode != 0 and b'regular file' in result.stderr
         # An environment override is authoritative, including invalid paths.
         result = subprocess.run([binary, 'serve', '--config', config],
-                                env={**env, 'STRATA_API_KEY_FILE': str(root/'missing')}, capture_output=True, timeout=8)
+                                env={**env, 'LELEKA_API_KEY_FILE': str(root/'missing')}, capture_output=True, timeout=8)
         assert result.returncode != 0
         config.write_text(json.dumps({'bind': f'127.0.0.1:{port}', 'model': 'auth-off-fixture'}))
         with tempfile.TemporaryFile() as logs:

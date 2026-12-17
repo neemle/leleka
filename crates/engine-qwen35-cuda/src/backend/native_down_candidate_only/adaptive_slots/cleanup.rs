@@ -108,7 +108,7 @@ impl CleanupArtifacts<'_> {
         json!({"oracle_disabled":closed.disabled,"moe_closed":closed.moe_closed,"dense_closed":closed.dense_closed,
             "synchronized":synchronized,"allocated":allocated,"context_closed":context_closed,
             "generation_succeeded":self.candidate.is_ok(),
-            "actual_strata_adaptive":moe.adaptive.0,"actual_shared_permanent":moe.shared.0,
+            "actual_adaptive":moe.adaptive.0,"actual_shared_permanent":moe.shared.0,
             "actual_retained_scratch":dense.retained_scratch,
             "actual_routed_resident_queue_completions":moe.resident_queue.json,
             "actual_reused_output_completions":moe.output_reuse.json,

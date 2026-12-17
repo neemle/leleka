@@ -12,7 +12,7 @@ pub fn sampling_defaults_from_config(block: &Value) -> Result<ConfigSampling, St
     let map = match block {
         Value::Null => return Ok(ConfigSampling::default()),
         Value::Object(map) => map,
-        _ => return Err("[strata] config sampling: expected an object".into()),
+        _ => return Err("[leleka] config sampling: expected an object".into()),
     };
     let mut out = ConfigSampling::default();
     for (key, value) in map {
@@ -26,7 +26,7 @@ pub fn sampling_defaults_from_config(block: &Value) -> Result<ConfigSampling, St
     // The request boundary of this port refuses temperatures above 2; a default must be usable.
     out.sampling
         .validate_config_defaults()
-        .map_err(|e| format!("[strata] config sampling.{}: {}", e.field, e.expected))?;
+        .map_err(|e| format!("[leleka] config sampling.{}: {}", e.field, e.expected))?;
     Ok(out)
 }
 

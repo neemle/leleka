@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Strata Next native picker profile v1
+# Leleka native picker profile v1
 """Attach an existing launcher to an explicit ready native deployment."""
 import json
 import os
@@ -61,14 +61,14 @@ def attach(profile, *, validate, discover, configure, atomic):
     config = load(profile / 'native-picker.json')
     if config is None:
         return False
-    target = dict(backend='strata-native', url=config['url'],
+    target = dict(backend='leleka-native', url=config['url'],
                   key_file=config['key_file'], managed=False)
     validate(target)
     try:
         state = discover(target)
     except (OSError, ValueError, KeyError, RuntimeError):
         raise RuntimeError('Configured native deployment is unavailable; connection unchanged') from None
-    if (state.get('backend') != 'strata-native' or state.get('model') != config['model']
+    if (state.get('backend') != 'leleka-native' or state.get('model') != config['model']
             or type(state.get('context')) is not int or state['context'] != 262144
             or type(state.get('parallel')) is not int or state['parallel'] != 1):
         raise RuntimeError('Configured native deployment has a different model or layout; connection unchanged')

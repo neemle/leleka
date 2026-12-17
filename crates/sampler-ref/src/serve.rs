@@ -61,7 +61,7 @@ pub struct WindowStage {
 impl ServeSampling {
     /// `request` carries the request's `GEN` keys; its `seed` is `0` for "no seed". `steady_tick` is the steady
     /// clock reading the Original takes in that case (read once per request, never per draft or row).
-    /// `coupled_ready`: coupled draft sampling is enabled (`STRATA_SPEC_COUPLED`) and its device setup succeeded.
+    /// `coupled_ready`: coupled draft sampling is enabled (`LELEKA_SPEC_COUPLED`) and its device setup succeeded.
     pub fn new(request: &SamplerParams, steady_tick: u64, coupled_ready: bool) -> Self {
         let mut params = *request;
         params.greedy = params.temperature <= 0.0;

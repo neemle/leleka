@@ -59,7 +59,7 @@ async fn supervisor_exchanges_one_generation_and_stays_ready() {
 
 #[tokio::test]
 async fn dropped_generation_receiver_sends_stop_and_preserves_worker() {
-    let (config, marker) = marker_config("cancel", "strata-cancel-drop");
+    let (config, marker) = marker_config("cancel", "leleka-cancel-drop");
     let rig = start_rig(config, 1).await;
     let (result_tx, result_rx) = oneshot::channel();
     rig.send(generate_command(vec![10, 20], 3, GenerationResult::Buffered(result_tx))).await;
@@ -76,7 +76,7 @@ async fn dropped_generation_receiver_sends_stop_and_preserves_worker() {
 
 #[tokio::test]
 async fn dropped_stream_receiver_stops_generation_and_preserves_worker() {
-    let (config, marker) = marker_config("cancel", "strata-stream-cancel");
+    let (config, marker) = marker_config("cancel", "leleka-stream-cancel");
     let rig = start_rig(config, 1).await;
     let (events_tx, mut events_rx) = mpsc::channel(2);
     rig.send(generate_command(vec![10, 20], 3, GenerationResult::Streaming(events_tx))).await;
@@ -92,7 +92,7 @@ async fn dropped_stream_receiver_stops_generation_and_preserves_worker() {
 
 #[tokio::test]
 async fn shutdown_interrupts_active_generation() {
-    let (config, marker) = marker_config("cancel", "strata-cancel-shutdown");
+    let (config, marker) = marker_config("cancel", "leleka-cancel-shutdown");
     let rig = start_rig(config, 1).await;
     let (result_tx, result_rx) = oneshot::channel();
     rig.send(generate_command(vec![10, 20], 3, GenerationResult::Buffered(result_tx))).await;
@@ -109,7 +109,7 @@ async fn shutdown_interrupts_active_generation() {
 
 #[tokio::test]
 async fn uncooperative_stop_revokes_readiness_and_releases_queued_request() {
-    let (config, marker) = marker_config("cancel-stall", "strata-stalled-cancel");
+    let (config, marker) = marker_config("cancel-stall", "leleka-stalled-cancel");
     let rig = start_rig(config, 1).await;
     let (events_tx, mut events_rx) = mpsc::channel(1);
     rig.send(generate_command(vec![10, 20], 3, GenerationResult::Streaming(events_tx))).await;

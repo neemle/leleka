@@ -111,7 +111,7 @@ fn settle_served<'a, 'ctx, P: OriginalServePool<'ctx>>(
     result: &std::result::Result<ServeOutcome, SpecError>,
     env: &mut ServeEnv<'_, 'ctx>,
 ) {
-    // STRATA_VERIFY_PROFILE=1: the GPU stage times of the request's windows (empty otherwise)
+    // LELEKA_VERIFY_PROFILE=1: the GPU stage times of the request's windows (empty otherwise)
     let gpu_profile = verifier.profile_report();
     if !gpu_profile.is_empty() {
         eprintln!("DBG verify-profile:{gpu_profile}");

@@ -182,7 +182,7 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let bank = self.plan.weight_bank();
         let mib = |n: u64| n as f64 / 1_048_576.0;
         let mut line = format!(
-            "strata mtp: draft layer loaded, {:.0} MiB of VRAM (experts {:.0}, dense {:.0})",
+            "leleka mtp: draft layer loaded, {:.0} MiB of VRAM (experts {:.0}, dense {:.0})",
             mib(self.vram),
             mib(bank.expert_device_bytes),
             mib(bank.dense_file_bytes)

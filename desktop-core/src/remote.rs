@@ -214,7 +214,7 @@ mod tests {
     #[cfg(unix)]
     fn probe_script() -> Temp {
         use std::{io::Write, os::unix::fs::PermissionsExt};
-        let path = Temp(std::env::temp_dir().join(format!("strata-ssh-test-{}", std::process::id())));
+        let path = Temp(std::env::temp_dir().join(format!("leleka-ssh-test-{}", std::process::id())));
         let script = concat!(
             "#!/bin/sh\ncat >/dev/null\n",
             "printf 'os\\tLinux\\narch\\tx86_64\\ncpus\\t1\\ntotal_kib\\t1024\\nend\\tok\\n'\n"

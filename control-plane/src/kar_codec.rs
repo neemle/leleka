@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(encoded.padded_elements, 32);
         let planes = encoded.planes.iter().map(Vec::as_slice).collect::<Vec<_>>();
         assert_planes_decode_in_koference_order(&encoded, &planes);
-        let path = std::env::temp_dir().join(format!("strata-codec-{}.kar", std::process::id()));
+        let path = std::env::temp_dir().join(format!("leleka-codec-{}.kar", std::process::id()));
         let _ = fs::remove_file(&path);
         write_synthetic_archive(&encoded, &planes, &path);
         assert_archive_previews_match(&path);

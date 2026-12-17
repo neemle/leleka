@@ -265,7 +265,7 @@
    "max_new": 16,
    "embeddings": null,
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.0
     }
    },
@@ -280,7 +280,7 @@
    "max_new": 16,
    "embeddings": null,
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.35,
      "spec_min_p": 0.2
     }
@@ -296,7 +296,7 @@
    "max_new": 16,
    "embeddings": null,
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "spec_min_p": 1.0
     }
    },
@@ -338,7 +338,7 @@
    "embeddings": null,
    "sampling": {
     "temperature": 0.5,
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.5
     },
     "experimental_speed_projection": false
@@ -628,7 +628,7 @@
    "max_new": 4096,
    "embeddings": null,
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.0
     }
    },
@@ -644,7 +644,7 @@
    "max_new": 4096,
    "embeddings": null,
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.35,
      "spec_min_p": 0.2
     }
@@ -661,7 +661,7 @@
    "max_new": 4096,
    "embeddings": null,
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "spec_min_p": 1.0
     }
    },
@@ -706,7 +706,7 @@
    "embeddings": null,
    "sampling": {
     "temperature": 0.5,
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.5
     },
     "experimental_speed_projection": false
@@ -996,7 +996,7 @@
    "max_new": 32,
    "embeddings": "/tmp/req-abc123.sve",
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.0
     }
    },
@@ -1012,7 +1012,7 @@
    "max_new": 32,
    "embeddings": "/tmp/req-abc123.sve",
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.35,
      "spec_min_p": 0.2
     }
@@ -1029,7 +1029,7 @@
    "max_new": 32,
    "embeddings": "/tmp/req-abc123.sve",
    "sampling": {
-    "strata_tune": {
+    "engine_tune": {
      "spec_min_p": 1.0
     }
    },
@@ -1074,7 +1074,7 @@
    "embeddings": "/tmp/req-abc123.sve",
    "sampling": {
     "temperature": 0.5,
-    "strata_tune": {
+    "engine_tune": {
      "pcie_frac": 0.5
     },
     "experimental_speed_projection": false

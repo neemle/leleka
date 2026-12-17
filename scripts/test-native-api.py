@@ -24,7 +24,7 @@ def load(name):
 
 installer = load('install-qwen-native-api')
 service_installer = load('install-qwen-native-service')
-TARGET = {'backend': 'strata-native', 'url': 'http://127.0.0.1:18084'}
+TARGET = {'backend': 'leleka-native', 'url': 'http://127.0.0.1:18084'}
 
 
 def state(draining=False, jobs=0):
@@ -264,8 +264,8 @@ def ctl_main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('status')
-# Strata Next native Responses integration v1
-# Strata Next native bearer file integration v1
+# Leleka native Responses integration v1
+# Leleka native bearer file integration v1
 '''
 
     def test_install_coexists_both_orders_is_idempotent_and_preserves_connection(self):

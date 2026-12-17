@@ -53,7 +53,7 @@ for line in sys.stdin:
 
 
 def run_case(binary, fixture, signum, grace, complete):
-    with tempfile.TemporaryDirectory(prefix='strata-signal-drain-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-signal-drain-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         engine = root / 'engine'
@@ -62,11 +62,11 @@ def run_case(binary, fixture, signum, grace, complete):
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_MAX_WORKER_RESTARTS': '0'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_MAX_WORKER_RESTARTS': '0'}
         if grace is not None:
-            env['STRATA_SHUTDOWN_GRACE_S'] = str(grace)
+            env['LELEKA_SHUTDOWN_GRACE_S'] = str(grace)
 
         def open_request(path, payload=None):
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=8)

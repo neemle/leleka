@@ -5,7 +5,7 @@ usage: q_mkreqs.py CASES_DIR OUT --read SPEC[,SPEC...] [--free N] [--free-keys S
 
 SPEC is a case name (CASES_DIR/<name>.ids) optionally followed by `:key=value[:key=value]` request keys of the Original's
 serve protocol (e.g. `O0:pcie_frac=0`). Each becomes `GEN 1 <ids>`: the whole sequence (prompt and the tokens another
-run produced) is read once and, with STRATA_LOGPOS set, every row's log-probabilities are logged (teacher forcing).
+run produced) is read once and, with LELEKA_LOGPOS set, every row's log-probabilities are logged (teacher forcing).
 `--free N` then adds a free greedy request of 128 tokens for each of the first N corpus prompts (O0..O<N-1> prompts,
 cut to n_prompt); --free-keys gives one SET of request keys (`k=v,k=v`) per pass over the N prompts, passes separated
 by '/' (e.g. `spec_min_p=0.5/spec_min_p=0`).

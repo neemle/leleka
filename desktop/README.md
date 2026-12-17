@@ -1,4 +1,4 @@
-# Strata desktop preview
+# Leleka desktop preview
 
 Shared Avalonia 12.1.3 / .NET 10 UI with an independent Rust 1.99 core.
 The preview reads local hardware and evaluates explicit memory requirements.
@@ -10,26 +10,26 @@ From the repository root:
 
 ```sh
 cargo build --locked --manifest-path desktop-core/Cargo.toml
-dotnet restore desktop/Strata.Desktop.csproj --locked-mode
-dotnet build desktop/Strata.Desktop.csproj --no-restore
-dotnet desktop/bin/Debug/net10.0/Strata.Desktop.dll --self-check
-dotnet run --project desktop/Strata.Desktop.csproj --no-build
+dotnet restore desktop/Leleka.Desktop.csproj --locked-mode
+dotnet build desktop/Leleka.Desktop.csproj --no-restore
+dotnet desktop/bin/Debug/net10.0/Leleka.Desktop.dll --self-check
+dotnet run --project desktop/Leleka.Desktop.csproj --no-build
 ```
 
 The headless integration check boots the actual app-local Rust node and uses
 generated C# protobuf clients over authenticated gRPC/HTTP2 for handshake,
 hardware, memory planning and state subscription. The node is a persistent
 process for the lifetime of the preview; it only provides inventory/planning.
-`STRATA_DESKTOP_CORE` may override it with an absolute trusted executable path.
+`LELEKA_DESKTOP_CORE` may override it with an absolute trusted executable path.
 CLI users do not need .NET:
 
 ```sh
-desktop-core/target/debug/strata-desktop hardware
-desktop-core/target/debug/strata-desktop plan desktop-core/examples/requirements.json
+desktop-core/target/debug/leleka-desktop hardware
+desktop-core/target/debug/leleka-desktop plan desktop-core/examples/requirements.json
 ```
 
 For a local macOS application bundle, run `sh desktop/package-macos.sh`.
-The result is `artifacts/desktop/Strata Preview.app`. This is a developer build,
+The result is `artifacts/desktop/Leleka Preview.app`. This is a developer build,
 not a signed/notarized release. It includes the .NET runtime and Rust helper.
 Windows and Linux have a CI build/headless integration job; their GUI and
 packaging still require native verification. Hosted CI has not run yet.
@@ -57,8 +57,8 @@ closes stdin of its owned inventory-only node. An external node is never stopped
 The credential is generated in memory and passed via a private child environment;
 it is never placed in command arguments or bootstrap output.
 
-To use an existing local node or SSH-forwarded node, set `STRATA_NODE_ENDPOINT`
-to its loopback HTTP URL and `STRATA_NODE_TOKEN` from your credential store. The
+To use an existing local node or SSH-forwarded node, set `LELEKA_NODE_ENDPOINT`
+to its loopback HTTP URL and `LELEKA_NODE_TOKEN` from your credential store. The
 same gRPC contract is used; there is no automatic SSH provisioning yet. These
 environment values are not persisted. Do not place credentials in Git.
 
@@ -101,8 +101,8 @@ it never sends model requests or contacts the user's remote endpoint.
 ## Managed model controls
 
 For an operator-configured persistent node started with `--worker-profile`, set
-`STRATA_NODE_ENDPOINT` to its loopback address (or existing SSH forward) and
-`STRATA_NODE_TOKEN` to its private credential before launching the desktop.
+`LELEKA_NODE_ENDPOINT` to its loopback address (or existing SSH forward) and
+`LELEKA_NODE_TOKEN` to its private credential before launching the desktop.
 See the [node commands/profile format](../desktop-core/GRPC.md). The window shows
 the model’s phase and provides **Запустити модель** / **Зупинити модель**. Neither
 opening nor closing the window changes the model’s running state. With the default
@@ -132,8 +132,8 @@ operation is still in memory; restoring it after closing the app remains pending
 ## Existing remote node via managed SSH
 
 The Rust core now owns a loopback SSH transport:
-`strata-desktop ssh-tunnel /absolute/private/ssh-tunnel.json`.
-Point `STRATA_NODE_ENDPOINT` at its printed endpoint and use the remote node's
+`leleka-desktop ssh-tunnel /absolute/private/ssh-tunnel.json`.
+Point `LELEKA_NODE_ENDPOINT` at its printed endpoint and use the remote node's
 credential. The same desktop lifecycle works through this connection.
 See [profile and verification](../desktop-core/REMOTE.md). A real isolated
 OpenSSH/gRPC integration and forced SSH-disconnect recovery passed on macOS.

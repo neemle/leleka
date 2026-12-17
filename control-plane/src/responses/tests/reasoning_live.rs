@@ -33,7 +33,7 @@ const REASONING_CASES: [(&str, Finish, &str, bool); 6] = [
 
 fn reasoning_payload(stream: bool, answer: &str, structured: bool) -> Value {
     let mut payload = json!({
-        "model": "strata-local", "input": "Compute", "stream": stream,
+        "model": "leleka-local", "input": "Compute", "stream": stream,
         "reasoning": {"effort": "low", "summary": "auto"},
         "tools": [super::live::lookup_city_tool()]
     });
@@ -158,12 +158,12 @@ fn stored_tool_transcript() -> Vec<Value> {
     history
         .insert(
             "resp_checked",
-            "strata-local",
+            "leleka-local",
             &json!("Check the code"),
-            &json!({"id":"resp_checked","model":"strata-local","output":output}),
+            &json!({"id":"resp_checked","model":"leleka-local","output":output}),
         )
         .unwrap();
-    let mut transcript = history.get("resp_checked", "strata-local").unwrap().to_vec();
+    let mut transcript = history.get("resp_checked", "leleka-local").unwrap().to_vec();
     transcript.push(json!({"type":"function_call_output","call_id":"call_1","output":"731"}));
     transcript
 }
@@ -184,7 +184,7 @@ fn assert_unfinished_reasoning_is_not_replayed() {
     ]}));
     // Strata 0.1.50 `ChatTemplate.render` (#843) does not render a completed empty assistant turn, and a reasoning
     // content does not keep one: the unfinished thinking between the two user turns is not part of the prompt. (It
-    // was, before the sync to 41cf05a0; `STRATA_KEEP_EMPTY_TURNS=1` restores it in the Original and here.)
+    // was, before the sync to 41cf05a0; `LELEKA_KEEP_EMPTY_TURNS=1` restores it in the Original and here.)
     let prompt = render_request_prompt(&truncated).unwrap();
     assert!(!prompt.contains("Unfinished"), "{prompt}");
     assert!(prompt.contains("<|im_start|>user\nCheck<|im_end|>\n<|im_start|>user\nContinue<|im_end|>\n"));

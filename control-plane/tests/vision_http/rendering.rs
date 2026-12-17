@@ -60,7 +60,7 @@ fn tags_of(sources: &Value) -> Vec<String> {
 /// Returns the number of lines the encoder log has afterwards.
 async fn check_case(h: &Harness, index: usize, case: &Value, encoded: usize) -> usize {
     let mut body = case["request"].clone();
-    body["model"] = json!("strata-test");
+    body["model"] = json!("leleka-test");
     body["max_tokens"] = json!(20);
     let path = match case["dialect"].as_str().unwrap() {
         "chat" => "/v1/chat/completions",

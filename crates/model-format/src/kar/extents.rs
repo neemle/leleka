@@ -24,7 +24,7 @@ pub const EXTENT_ALIGN: u64 = 4096;
 
 /// The two partitions of the pinned `per_layer_token_embd.weight` (order = row order).
 pub const PLE_PART_NAMES: [&str; 2] =
-    ["per_layer_token_embd.weight#strata-part-001-of-002", "per_layer_token_embd.weight#strata-part-002-of-002"];
+    ["per_layer_token_embd.weight#leleka-part-001-of-002", "per_layer_token_embd.weight#leleka-part-002-of-002"];
 
 /// Bytes the serve path reads per PLE row: scales (5 f16 words) and two bit-plane rows (5 words each).
 pub const PLE_ROW_SCALE_BYTES: u64 = 10;
@@ -34,15 +34,18 @@ pub const PLE_PLANES: u64 = 2;
 
 /// SHA-256 of the extents of the pinned archive (see [`digest_extents_with`]): 2 extents, 16,000,348,672 bytes,
 /// measured on the
-/// real archive file on the 5090 server (2026-11-02, `kar_census ARCHIVE --hash-extents`, 161.9 s at <= 300 MiB/s) --
-/// the file
+/// real archive file on the 5090 server after the `#leleka-part-` rename (2026-12-16, `kar_rename_parts` dry run;
+/// the rename rewrites 136 bytes inside the metadata extent and moves no extent, so the extent list itself is
+/// unchanged) -- the file
 /// that every holder job copies and whose full SHA-256 the engine checks on each of those copies. Hex:
-/// 7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143. While it is all zero a sparse copy is refused
+/// ba8cdbeee42d9249352f6264291ecb7e4fb12722e71b87c81d8680e05dd2089b. While it is all zero a sparse copy is refused
 /// unless the
-/// operator supplies the digest explicitly.
+/// operator supplies the digest explicitly. Before the rename it was
+/// 7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143 (2026-11-02, `kar_census ARCHIVE
+/// --hash-extents`, 161.9 s at <= 300 MiB/s).
 pub const PLE_EXTENTS_SHA256: [u8; 32] = [
-    117, 104, 177, 33, 20, 25, 167, 193, 10, 155, 57, 168, 98, 48, 247, 91, 127, 169, 192, 40, 57, 227, 108, 155, 95,
-    36, 148, 236, 122, 247, 33, 67,
+    186, 140, 219, 238, 228, 45, 146, 73, 53, 47, 98, 100, 41, 30, 203, 126, 79, 177, 39, 34, 231, 27, 135, 200, 29,
+    134, 128, 224, 93, 210, 8, 155,
 ];
 
 const DOMAIN: &[u8] = b"leleka-kar-extents-v1\0";

@@ -100,7 +100,7 @@ impl Shared {
             if spins == 1024 {
                 t = stall_clock();
             } else if t.elapsed() > Duration::from_secs(60) {
-                eprintln!("strata: the CPU expert pool stalled waiting for workers to park");
+                eprintln!("leleka: the CPU expert pool stalled waiting for workers to park");
                 std::process::abort();
             }
         }
@@ -123,7 +123,7 @@ impl Shared {
                 t = stall_clock();
                 seen = d;
             } else if t.elapsed() > Duration::from_secs(60) {
-                eprintln!("strata: the CPU expert pool stalled waiting for jobs");
+                eprintln!("leleka: the CPU expert pool stalled waiting for jobs");
                 std::process::abort();
             }
         }

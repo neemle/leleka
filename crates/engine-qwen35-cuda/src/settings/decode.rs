@@ -20,7 +20,7 @@ pub(crate) enum PleOnChain {
 /// What the operator chose for the speculative decode loop.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DecodeSettings {
-    /// `STRATA_SPEC_COUPLED`: set, non-empty and not `0`.
+    /// `LELEKA_SPEC_COUPLED`: set, non-empty and not `0`.
     pub(crate) coupled: bool,
     /// `LELEKA_SERVE_OVERLAP`: on unless `off` or `0` (the draft is enqueued while the commit runs).
     pub(crate) overlap: bool,
@@ -49,7 +49,7 @@ pub(crate) struct DecodeSettings {
 impl DecodeSettings {
     pub(crate) fn from_source(env: &impl EnvSource) -> Self {
         Self {
-            coupled: set_and_not_zero(env, "STRATA_SPEC_COUPLED"),
+            coupled: set_and_not_zero(env, "LELEKA_SPEC_COUPLED"),
             overlap: on_unless_off(env, "LELEKA_SERVE_OVERLAP"),
             draft_after_commit: text_is_one_of(
                 env.get("LELEKA_SERVE_DRAFT_AFTER_COMMIT").as_deref(),

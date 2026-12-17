@@ -126,7 +126,7 @@ fn scenario_hub(log: &std::path::PathBuf) -> Hub {
             ("fake", stdio(&[], Some(log))),
             ("paged", stdio(&["--page", "4"], None)),
             ("broken", stdio(&["--crash-at-start"], None)),
-            ("missing", json!({"command": "strata-no-such-program"}).as_object().unwrap().clone()),
+            ("missing", json!({"command": "leleka-no-such-program"}).as_object().unwrap().clone()),
         ],
         settings,
     )
@@ -138,7 +138,7 @@ async fn stdio_servers_list_call_and_fail_like_the_python_hub() {
         eprintln!("python3 not found: skipped");
         return;
     }
-    let log = std::env::temp_dir().join(format!("strata-mcp-{}.jsonl", std::process::id()));
+    let log = std::env::temp_dir().join(format!("leleka-mcp-{}.jsonl", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let hub = scenario_hub(&log);
     hub.start().await;

@@ -141,7 +141,7 @@ const KEYS_WITHOUT_AN_SM86_COMPANION: [&str; 2] = ["LELEKA_DRAFT_CHECK_MERGE", "
 /// kernel switches, LELEKA_DRAFT_* the draft-round ones, LELEKA_PLE_* the
 /// GGUF PLE row reader (`kar_source: none`), LELEKA_PREFILL_* the prompt-prefill switches (the loan ladder),
 /// LELEKA_PREFIX_* the prefix-cache parking and LELEKA_DECODE_* the decode graph reuse,
-/// STRATA_PREFILL_STREAM_MIN the chunk size from which the prompt
+/// LELEKA_PREFILL_STREAM_MIN the chunk size from which the prompt
 /// streams every non-resident expert (row Q5); every other switch is a serve-stack one.
 /// The name prefixes a profile `engine_env` key may start with.
 const ENGINE_ENV_PREFIXES: [&str; 9] = [
@@ -153,7 +153,7 @@ const ENGINE_ENV_PREFIXES: [&str; 9] = [
     "LELEKA_PREFIX_",
     "LELEKA_DECODE_",
     "LELEKA_CHAIN",
-    "STRATA_PREFILL_STREAM_",
+    "LELEKA_PREFILL_STREAM_",
 ];
 
 /// Exact engine_env keys let through besides the prefixes. Only the two switches of the LOSSY route tail skip: the

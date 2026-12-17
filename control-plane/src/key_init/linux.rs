@@ -89,7 +89,7 @@ fn open_private_parent(path: &Path) -> Result<File, String> {
 
 /// The private temporary inode next to the target, and the guard that unlinks its name again.
 fn create_temporary(directory: &File) -> Result<(Temporary<'_>, File), String> {
-    let temporary = CString::new(format!(".strata-key-{}", hex::encode(random()?))).unwrap();
+    let temporary = CString::new(format!(".leleka-key-{}", hex::encode(random()?))).unwrap();
     let fd = unsafe {
         libc::openat(
             directory.as_raw_fd(),

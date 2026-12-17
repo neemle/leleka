@@ -23,7 +23,7 @@ fn fetch_client() -> Result<reqwest::Client, VisionError> {
     reqwest::Client::builder()
         .tls_certs_only(roots)
         .timeout(FETCH_TIMEOUT)
-        .user_agent("strata")
+        .user_agent("leleka")
         .build()
         .map_err(|e| fail(&e))
 }

@@ -1,7 +1,7 @@
 //! The plan steps that bring the model in: the shards, the KAR archive, the MTP pack, the tokenizer and the configs.
 
 use super::{
-    ARCHIVE_BYTES, Context, FsState, KarSource, MANIFEST, MTP_FILES, Step, StepState, gib_text, step, strata_next,
+    ARCHIVE_BYTES, Context, FsState, KarSource, MANIFEST, MTP_FILES, Step, StepState, api_binary, gib_text, step,
     windows_shards_present,
 };
 
@@ -14,7 +14,7 @@ pub(super) fn model_step(ctx: &Context, fs: &FsState, kar_runs_tool: bool) -> St
     let windows = ctx.facts.os == "windows";
     let paths = &ctx.paths;
     let manifest = MANIFEST;
-    let sn = strata_next(ctx);
+    let sn = api_binary(ctx);
     let commands = if windows {
         Vec::new()
     } else {
@@ -122,7 +122,7 @@ pub(super) fn kar_step(ctx: &Context, state: StepState) -> Step {
     } else {
         vec![format!(
             "{} model ensure-sharded-streamed {MANIFEST} --source-dir {} --output {} --levels 2",
-            strata_next(ctx),
+            api_binary(ctx),
             paths.model_dir().display(),
             paths.kar().display()
         )]
@@ -162,7 +162,7 @@ pub(super) fn tokenizer_step(ctx: &Context, fs: &FsState) -> Step {
         state,
         vec![format!(
             "{} model extract-tokenizer {} --output {}",
-            strata_next(ctx),
+            api_binary(ctx),
             ctx.paths.shard(0).display(),
             ctx.paths.tokenizer_root().display()
         )],
@@ -173,12 +173,12 @@ pub(super) fn config_step(ctx: &Context, fs: &FsState) -> Step {
     let state = if fs.configs_current {
         StepState::Done("up to date".into())
     } else {
-        StepState::Todo("write leleka.json, daemon.json, strata.json, profile.json, runtime.env".into())
+        StepState::Todo("write leleka.json, daemon.json, api.json, profile.json, runtime.env".into())
     };
     step(
         "config",
         "run configuration, gateway and API configs, environment file",
         state,
-        vec![format!("write {}/{{leleka,daemon,strata,profile}}.json runtime.env", ctx.opts.dirs.state.display())],
+        vec![format!("write {}/{{leleka,daemon,api,profile}}.json runtime.env", ctx.opts.dirs.state.display())],
     )
 }

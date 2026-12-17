@@ -39,7 +39,7 @@ fn worker_command(profile: &Profile, gateway: &Gateway) -> Command {
             }
         }
     }
-    command.env("STRATA_WORKER_ENDPOINT", profile.endpoint.to_string()).env("STRATA_WORKER_MODEL", &profile.model);
+    command.env("LELEKA_WORKER_ENDPOINT", profile.endpoint.to_string()).env("LELEKA_WORKER_MODEL", &profile.model);
     command
 }
 

@@ -19,7 +19,7 @@ def main():
     fixture = importlib.util.module_from_spec(spec); spec.loader.exec_module(fixture)
     expected = {'block_count': 48, 'embedding_length': 2560, 'attention.head_count': 24,
                 'attention.head_count_kv': 2, 'expert_count': 512, 'expert_used_count': 10}
-    with tempfile.TemporaryDirectory(prefix='strata-runtime-profile-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-runtime-profile-') as tmp:
         root = Path(tmp).resolve(); source = root / 'http'; source.mkdir()
         requests = []
         class Source(http.server.SimpleHTTPRequestHandler):

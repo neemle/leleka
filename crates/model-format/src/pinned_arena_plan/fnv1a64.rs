@@ -144,7 +144,7 @@ fn open_arena_file(path: &std::path::Path, shown: &str) -> Result<std::fs::File,
 }
 // -------------------------------------------------------------------------------- registration plan
 
-/// `STRATA_ARENA_PIN_GIB`: -1 unset/invalid (the engine decides), 0 no cap, N > 0 GiB, -2 "auto".
+/// `LELEKA_ARENA_PIN_GIB`: -1 unset/invalid (the engine decides), 0 no cap, N > 0 GiB, -2 "auto".
 pub fn arena_pin_cap_gib(value: Option<&str>) -> i32 {
     match value {
         None | Some("") => -1,
@@ -184,14 +184,14 @@ pub fn uniform_bounds(bytes: u64, slice: u64) -> Vec<u64> {
     }
     b
 }
-/// The start of the registration branch: `max_pinned_bytes` from the caller wins, else `STRATA_ARENA_PIN_GIB=N`;
+/// The start of the registration branch: `max_pinned_bytes` from the caller wins, else `LELEKA_ARENA_PIN_GIB=N`;
 /// capped only when `cap > 0 && cap < bytes && bounds.len() >= 2`.
 pub fn decide_pin(bytes: u64, bounds_len: usize, max_pinned_bytes: u64, env_gib: i32) -> PinDecision {
     let mut cap = max_pinned_bytes;
     let mut cap_why = "by the engine (multi-GPU under WDDM, or remote experts)";
     if cap == 0 && env_gib > 0 {
         cap = (env_gib as u64) << 30;
-        cap_why = "by STRATA_ARENA_PIN_GIB";
+        cap_why = "by LELEKA_ARENA_PIN_GIB";
     }
     PinDecision { cap, cap_why, capped: cap > 0 && cap < bytes && bounds_len >= 2 }
 }
@@ -230,7 +230,7 @@ pub fn sliced_note(
         if is_limited {
             let _ = write!(
                 note,
-                "slices capped at {:.1} GiB ({limit_why}; STRATA_ARENA_PIN_GIB=auto; N sets a cap; #243); ",
+                "slices capped at {:.1} GiB ({limit_why}; LELEKA_ARENA_PIN_GIB=auto; N sets a cap; #243); ",
                 limit as f64 / (1u64 << 30) as f64
             );
         }
@@ -243,7 +243,7 @@ pub fn sliced_note(
     );
     note
 }
-/// Whether `STRATA_ARENA_LOCK=0` disables the working-set lock of the unpinned remainder.
+/// Whether `LELEKA_ARENA_LOCK=0` disables the working-set lock of the unpinned remainder.
 pub fn arena_lock_enabled(value: Option<&str>) -> bool {
     value != Some("0")
 }

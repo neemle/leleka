@@ -6,7 +6,7 @@
 //! STATE/leleka.json             run configuration (no secrets)      0600
 //! STATE/runtime.env             tokens + LD_LIBRARY_PATH            0600
 //! STATE/api-key                 bearer key of the public API        0600
-//! STATE/daemon.json strata.json profile.json   generated configs
+//! STATE/daemon.json api.json profile.json   generated configs
 //! STATE/logs/*.log  STATE/run/status.json  STATE/stamps/*.json  STATE/mtp-staging/
 //! ASSETS/model/*.gguf  ASSETS/qwen-iq3-s-l2-v4.kar(+.provenance.json)  ASSETS/data/mtp-rt/  ASSETS/tokenizer-assets/
 //! ```
@@ -121,8 +121,8 @@ impl Paths {
     pub fn daemon_config(&self) -> PathBuf {
         self.dirs.state.join("daemon.json")
     }
-    pub fn strata_config(&self) -> PathBuf {
-        self.dirs.state.join("strata.json")
+    pub fn api_config(&self) -> PathBuf {
+        self.dirs.state.join("api.json")
     }
     pub fn profile_file(&self) -> PathBuf {
         self.dirs.state.join("profile.json")

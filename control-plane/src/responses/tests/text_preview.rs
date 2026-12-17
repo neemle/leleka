@@ -16,7 +16,7 @@ async fn error_code(response: Response) -> Value {
 #[tokio::test]
 async fn endpoint_reports_unavailable_and_missing_adapter_truthfully() {
     let state = AppState::default();
-    let payload = json!({"model": "strata-local", "input": "Hello"});
+    let payload = json!({"model": "leleka-local", "input": "Hello"});
     let response = create(State(state.clone()), Ok(Json(payload.clone()))).await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(error_code(response).await, "worker_not_ready");
@@ -62,7 +62,7 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     let (tokenizer, root) = test_tokenizer();
     let (state, receiver) = ready_state(&tokenizer).await;
     let worker = spawn_ok_worker(receiver, hello_prompt_ids(&state));
-    let payload = json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}});
+    let payload = json!({"model": "leleka-local", "input": "Hello", "reasoning": {"effort": "none"}});
     let response = create(State(state.clone()), Ok(Json(payload))).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response = read_json(response).await;
@@ -70,7 +70,7 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     assert_eq!(response["output"][0]["content"][0]["text"], "OK");
     assert_eq!(response["usage"]["output_tokens"], 3);
     let id = response["id"].as_str().unwrap();
-    assert!(state.services.responses.transcript(id, "strata-local").await.is_some());
+    assert!(state.services.responses.transcript(id, "leleka-local").await.is_some());
     worker.await.unwrap();
     fs::remove_dir_all(root).unwrap();
 }

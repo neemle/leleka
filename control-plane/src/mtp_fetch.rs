@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 type Result<T> = std::result::Result<T, crate::BoxError>;
 
 /// A fixed commit of the checkpoint (its `sha` on 2026-09-30), so every install reads the same tensors;
-/// `STRATA_MTP_REVISION` overrides it (e.g. `main`).
+/// `LELEKA_MTP_REVISION` overrides it (e.g. `main`).
 pub const PINNED_REVISION: &str = "de4b8e4d43b917e7706784d8bb445c9af86a3540";
 /// `verify`'s exit code: a tensor is missing or corrupt.
 pub const BAD: i32 = 3;

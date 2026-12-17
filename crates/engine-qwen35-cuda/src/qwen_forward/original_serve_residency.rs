@@ -54,7 +54,7 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 /// generate.cpp: a loan keeps at least this many slots for the decode tier.
 const LOAN_FLOOR: usize = 128;
 
-/// **EXPERIMENTAL, changes the output** (upstream `STRATA_ROUTE_TAIL_SKIP`):
+/// **EXPERIMENTAL, changes the output** (upstream `LELEKA_ROUTE_TAIL_SKIP`):
 /// `LELEKA_ROUTE_TAIL_SKIP=N` (1..=9, unset or 0 = off): a missed expert that every token of the window routes at rank
 /// `N` or
 /// lower (the rank of the router's descending top-10, 0 = the heaviest) is neither copied over PCIe nor computed on
@@ -109,8 +109,8 @@ pub(crate) struct ExpertTierConfig {
     /// EXPERIMENTAL, opt-in (`LELEKA_ORIGINAL_SERVE_PCIE_AUTO=on`, default `None` = off; placement class): Strata's
     /// `PcieAuto` moves the PCIe share from the CPU pool's measured speed after the first decode windows, with
     /// `pcie_frac` as its start value. `Some(link GB/s)` (`_PCIE_LINK_GBPS`, default 47.5) is the host-to-device
-    /// bandwidth it balances the pool against. See `strata_pcie_auto`.
-    pub(crate) strata_pcie_auto: Option<f64>,
+    /// bandwidth it balances the pool against. See `pcie_auto_policy`.
+    pub(crate) pcie_auto_policy: Option<f64>,
     /// `--adapt-every` (4) and `--adapt-swaps` (96); either 0 turns the adaptive tier off.
     pub(crate) adapt_every: u32,
     pub(crate) adapt_swaps: u32,
@@ -260,9 +260,9 @@ pub(crate) struct ResidencyState {
     pub(crate) pcie_auto: Option<PcieAuto>,
     pub(crate) pcie_lag: Option<PcieLag>,
     /// `LELEKA_ORIGINAL_SERVE_PCIE_AUTO`: the link bandwidth when the switch is on, and the controller started from it
-    /// at the first round (`start_strata_pcie_auto`).
-    strata_pcie_link_gbps: Option<f64>,
-    pub(crate) strata_pcie_auto: Option<StrataPcieAuto>,
+    /// at the first round (`start_pcie_auto_policy`).
+    pcie_link_gbps: Option<f64>,
+    pub(crate) pcie_auto_policy: Option<PcieAutoPolicy>,
     pcie_auto_checked: bool,
 }
 
@@ -316,13 +316,13 @@ pub(in crate::qwen_forward) use split_group_pcie::{choose_swaps, choose_swaps_by
 mod cross_layer_potential;
 mod swap_tie_order;
 pub(in crate::qwen_forward) use swap_tie_order::TieOrder;
-mod strata_pcie_auto;
-use strata_pcie_auto::StrataPcieAuto;
+mod pcie_auto_policy;
+use pcie_auto_policy::PcieAutoPolicy;
 mod pcie_auto_on_window_pool;
+#[cfg(test)]
+mod pcie_auto_policy_tests;
 mod pcie_share_controllers;
 mod source_spans;
-#[cfg(test)]
-mod strata_pcie_auto_tests;
 pub(super) use source_spans::source_spans;
 mod full_residency;
 mod kv_window;

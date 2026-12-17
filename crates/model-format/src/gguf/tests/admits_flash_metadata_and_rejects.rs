@@ -143,7 +143,7 @@ fn both_shipped_kernel_sets_are_admitted_from_the_header() {
 
 #[test]
 fn admits_flash_metadata_and_rejects_incompatible_profiles() {
-    let path = std::env::temp_dir().join(format!("strata-gguf-profile-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("leleka-gguf-profile-{}", std::process::id()));
     write_profile(&path, good_profile());
     check_flash_next_profile(&path).unwrap();
     assert_missing_or_zero_fields_are_refused(&path);
@@ -169,7 +169,7 @@ fn inspects_header_and_rejects_truncated_payload() {
     gguf.extend_from_slice(&0u64.to_le_bytes());
     gguf.resize(128, 0);
     gguf.extend_from_slice(&[0; 16]);
-    let path = std::env::temp_dir().join(format!("strata-gguf-test-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("leleka-gguf-test-{}", std::process::id()));
     std::fs::write(&path, &gguf).unwrap();
     let summary = inspect(&path).unwrap();
     assert_eq!(summary.tensors, 1);
@@ -244,7 +244,7 @@ fn assert_bad_layouts_are_refused(path: &std::path::Path, image: &mut IndexImage
 #[test]
 fn indexes_exact_mixed_tensor_spans_and_rejects_bad_layouts() {
     let mut image = index_image();
-    let path = std::env::temp_dir().join(format!("strata-gguf-index-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("leleka-gguf-index-{}", std::process::id()));
     std::fs::write(&path, &image.gguf).unwrap();
     assert_exact_mixed_spans(&path, image.data_start);
 

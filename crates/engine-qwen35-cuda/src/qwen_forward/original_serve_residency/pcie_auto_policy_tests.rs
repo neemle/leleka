@@ -1,6 +1,6 @@
-//! `StrataPcieAuto`: the policy's numbers against Strata's `PcieAuto` (generate.cpp:2196), no device.
+//! `PcieAutoPolicy`: the policy's numbers against Strata's `PcieAuto` (generate.cpp:2196), no device.
 
-use super::strata_pcie_auto::*;
+use super::pcie_auto_policy::*;
 
 /// An expert blob of 2.05 MB: with the 47.5 GB/s link, 43 us per expert is Strata's 0.35 on the RTX 5090 server
 /// (parity-audit-5090.md row 5), 53 us its 0.40.
@@ -8,13 +8,13 @@ const BLOB: f64 = 2.05e6;
 const INPUTS: PcieAutoInputs = PcieAutoInputs { link_gbps: DEFAULT_LINK_GBPS, blob_bytes: BLOB };
 const START_055: u32 = 141;
 
-fn controller() -> StrataPcieAuto {
-    StrataPcieAuto::new(INPUTS, START_055)
+fn controller() -> PcieAutoPolicy {
+    PcieAutoPolicy::new(INPUTS, START_055)
 }
 
 /// `rounds` rounds of one group each, `experts_per_round` experts at `micros_per_expert`; the last change, if any.
 fn run_rounds(
-    auto: &mut StrataPcieAuto,
+    auto: &mut PcieAutoPolicy,
     rounds: u32,
     (experts_per_round, micros_per_expert): (u64, f64),
 ) -> Option<ShareChange> {
@@ -68,7 +68,7 @@ fn the_share_follows_a_slower_pool_down_in_steps_like_the_vanilla_replay() {
 
 #[test]
 fn a_reading_within_the_dead_band_changes_nothing_but_uses_the_update() {
-    let mut auto = StrataPcieAuto::new(INPUTS, 90);
+    let mut auto = PcieAutoPolicy::new(INPUTS, 90);
     assert_eq!(run_rounds(&mut auto, FIRST_WINDOW_ROUNDS, (40, 43.0)), None);
     assert_eq!(auto.pcie_num(), 90);
     // the next window is the 96-round one
@@ -124,10 +124,10 @@ fn a_reading_that_cannot_be_used_leaves_the_share() {
     assert_eq!(run_rounds(&mut auto, FIRST_WINDOW_ROUNDS, (40, 0.5)), None);
     assert_eq!(auto.pcie_num(), START_055);
     let no_blob = PcieAutoInputs { blob_bytes: 0.0, ..INPUTS };
-    let mut blind = StrataPcieAuto::new(no_blob, START_055);
+    let mut blind = PcieAutoPolicy::new(no_blob, START_055);
     assert_eq!(run_rounds(&mut blind, FIRST_WINDOW_ROUNDS, (40, 43.0)), None);
     let no_link = PcieAutoInputs { link_gbps: 0.0, ..INPUTS };
-    let mut unlinked = StrataPcieAuto::new(no_link, START_055);
+    let mut unlinked = PcieAutoPolicy::new(no_link, START_055);
     assert_eq!(run_rounds(&mut unlinked, FIRST_WINDOW_ROUNDS, (40, 43.0)), None);
 }
 

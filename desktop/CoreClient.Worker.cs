@@ -1,7 +1,7 @@
 using Grpc.Core;
-using Strata.Node.V1;
+using Leleka.Node.V1;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 internal static partial class CoreClient
 {

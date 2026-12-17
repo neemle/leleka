@@ -20,7 +20,7 @@ impl Knobs {
         let every = env_or("LELEKA_CONVERSATION_EVERY", 2048);
         Knobs {
             cache,
-            reread: env::var_os("STRATA_CKPT_REREAD").is_some(),
+            reread: env::var_os("LELEKA_CKPT_REREAD").is_some(),
             every,
             max_new: env_or("LELEKA_CONVERSATION_MAX_NEW", 48),
             cancel_probes: env_or("LELEKA_CONVERSATION_CANCEL_PROBES", 4),

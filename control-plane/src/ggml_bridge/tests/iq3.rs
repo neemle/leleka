@@ -7,7 +7,7 @@ use crate::iq3_s;
 fn pinned_ggml_block_sizes_match_gguf_geometry() {
     for kind in [2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18, 20, 21, 22, 23, 29, 42] {
         assert_eq!(
-            u64::from(unsafe { strata_ggml_block_bytes(kind) }),
+            u64::from(unsafe { leleka_ggml_block_bytes(kind) }),
             gguf::block_geometry(kind).unwrap().1,
             "kind {kind}"
         );

@@ -39,7 +39,7 @@ pub(crate) struct MemorySettings {
     pub(crate) dump_routing: Option<OsString>,
     /// `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED`: on unless exactly `0`.
     pub(crate) per_layer_sized: bool,
-    /// `STRATA_TEST_CACHE_FAIL`: how many expert cache opens fail on purpose (an `i32`, 0 otherwise).
+    /// `LELEKA_TEST_CACHE_FAIL`: how many expert cache opens fail on purpose (an `i32`, 0 otherwise).
     pub(crate) test_cache_fail: i32,
     /// The CPU expert pool.
     pub(crate) pool: CpuPoolSettings,
@@ -83,7 +83,7 @@ impl MemorySettings {
             adapt_decay: env.get("LELEKA_ADAPT_DECAY"),
             dump_routing: env.get_os("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING"),
             per_layer_sized: on_unless_zero(env, "LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED"),
-            test_cache_fail: number::<i32>(env, "STRATA_TEST_CACHE_FAIL").unwrap_or(0),
+            test_cache_fail: number::<i32>(env, "LELEKA_TEST_CACHE_FAIL").unwrap_or(0),
             pool: CpuPoolSettings::from_source(env),
         }
     }

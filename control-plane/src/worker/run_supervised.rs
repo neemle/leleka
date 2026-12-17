@@ -186,7 +186,7 @@ impl SessionSupervisor {
         update(&self.status, WorkerState::Restarting, None).await;
         let delay = Duration::from_secs(2 << self.attempt);
         crate::elog!(
-            "Strata engine restart {}/{} in {} seconds",
+            "Leleka engine restart {}/{} in {} seconds",
             self.attempt + 1,
             self.config.max_restarts,
             delay.as_secs()

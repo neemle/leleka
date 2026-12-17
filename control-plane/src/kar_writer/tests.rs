@@ -67,7 +67,7 @@ fn section_of(reference: &[u8]) -> &[u8] {
 }
 
 fn assert_native_section(nested: &Tensor<'_>, section: &[u8]) {
-    let native_spool = tmp("strata-nested-native-spool", "bin");
+    let native_spool = tmp("leleka-nested-native-spool", "bin");
     let _ = fs::remove_file(&native_spool);
     let native_section = write_nested_section(&native_spool, nested).unwrap();
     assert_eq!(native_section.bytes, section.len() as u64);
@@ -125,9 +125,9 @@ fn nested_source() -> SourceIdentity<'static> {
 #[test]
 fn streams_canonical_nested_section_and_rejects_corruption() {
     let source = nested_source();
-    let original = tmp("strata-nested", "kar");
-    let streamed = tmp("strata-nested-stream", "kar");
-    let spool = tmp("strata-nested-spool", "bin");
+    let original = tmp("leleka-nested", "kar");
+    let streamed = tmp("leleka-nested-stream", "kar");
+    let spool = tmp("leleka-nested-spool", "bin");
     let _ = fs::remove_file(&original);
     let _ = fs::remove_file(&streamed);
     let nested = [nested_tensor("expert", &[0x3c00])];
@@ -152,8 +152,8 @@ fn streams_raw_tensor_across_buffer_boundary() {
     let raw = vec![0x5au8; 1_048_580];
     let digest: [u8; 32] = Sha256::digest(&raw).into();
     let source = identity("large-synthetic", "leleka-api-test", digest, 262_145, raw.len());
-    let input = tmp("strata-kar-large", "bin");
-    let output = tmp("strata-kar-large", "kar");
+    let input = tmp("leleka-kar-large", "bin");
+    let output = tmp("leleka-kar-large", "kar");
     let _ = fs::remove_file(&output);
     fs::write(&input, &raw).unwrap();
     let tensors = [tensor("large", &[262_145], 0, digest, raw_file(&input, 0, raw.len()))];
@@ -168,7 +168,7 @@ fn streams_raw_tensor_across_buffer_boundary() {
 #[test]
 fn consuming_writer_removes_staged_input_after_verified_copy() {
     let raw = f32_ramp();
-    let root = std::env::temp_dir().join(format!("strata-kar-consume-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("leleka-kar-consume-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     let input = root.join("section.bin");
@@ -226,7 +226,7 @@ fn streamed_tensors<'a>(raw_file_path: &'a Path, raw: &[u8]) -> [Tensor<'a>; 2] 
 fn assert_corrupt_raw_rejected(source: &SourceIdentity<'_>, raw_file_path: &Path, mut padded_raw: Vec<u8>, raw: &[u8]) {
     padded_raw[17] ^= 1;
     fs::write(raw_file_path, padded_raw).unwrap();
-    let corrupt = tmp("strata-kar-corrupt", "kar");
+    let corrupt = tmp("leleka-kar-corrupt", "kar");
     let _ = fs::remove_file(&corrupt);
     let tensors = streamed_tensors(raw_file_path, raw);
     let error = write_archive(&corrupt, source, &tensors).unwrap_err();
@@ -235,11 +235,11 @@ fn assert_corrupt_raw_rejected(source: &SourceIdentity<'_>, raw_file_path: &Path
 }
 
 fn assert_streamed_matches(source: &SourceIdentity<'_>, raw: &[u8], archive: &[u8]) {
-    let raw_file_path = tmp("strata-kar-raw-input", "bin");
+    let raw_file_path = tmp("leleka-kar-raw-input", "bin");
     let mut padded_raw = vec![0u8; 17];
     padded_raw.extend_from_slice(raw);
     fs::write(&raw_file_path, &padded_raw).unwrap();
-    let streamed = tmp("strata-kar-streamed", "kar");
+    let streamed = tmp("leleka-kar-streamed", "kar");
     let _ = fs::remove_file(&streamed);
     write_archive(&streamed, source, &streamed_tensors(&raw_file_path, raw)).unwrap();
     assert_eq!(fs::read(&streamed).unwrap(), archive);
@@ -255,10 +255,10 @@ fn archive_bytes_match_pinned_koference_reference_writer() {
     let source = reference_source(&raw);
     let norm = tensor("norm", &[32], 0, Sha256::digest(&raw).into(), TensorData::Raw(&raw));
     let tensors = [norm, nested_tensor("expert", &[0x3c00])];
-    let path = tmp("strata-kar-writer", "kar");
+    let path = tmp("leleka-kar-writer", "kar");
     let _ = fs::remove_file(&path);
     let archive = assert_pinned_archive(&path, &source, &tensors);
-    let other = tmp("strata-kar-stale", "kar");
+    let other = tmp("leleka-kar-stale", "kar");
     assert_stale_part_kept(&other, &source, &tensors);
     assert_bad_scale_rejected(&other, &source);
     assert_streamed_matches(&source, &raw, &archive);

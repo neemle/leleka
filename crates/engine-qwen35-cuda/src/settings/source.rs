@@ -108,9 +108,8 @@ mod tests {
 
     #[test]
     fn prefix_listing_keeps_only_the_operator_namespace() {
-        let env = MapEnv::of(&[("LELEKA_A", "1"), ("STRATA_B", "2"), ("PATH", "/bin")]);
-        let names: Vec<String> =
-            env.entries_with_prefix(&["LELEKA_", "STRATA_"]).into_iter().map(|(name, _)| name).collect();
-        assert_eq!(names, ["LELEKA_A", "STRATA_B"]);
+        let env = MapEnv::of(&[("LELEKA_A", "1"), ("LELEKA_B", "2"), ("PATH", "/bin")]);
+        let names: Vec<String> = env.entries_with_prefix(&["LELEKA_"]).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["LELEKA_A", "LELEKA_B"]);
     }
 }

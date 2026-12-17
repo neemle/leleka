@@ -92,7 +92,7 @@ fn the_tail_skip_numbers_are_trimmed() {
 
 #[test]
 fn the_cache_fail_count_is_an_untrimmed_i32() {
-    let key = "STRATA_TEST_CACHE_FAIL";
+    let key = "LELEKA_TEST_CACHE_FAIL";
     assert_eq!(memory(&[]).test_cache_fail, 0);
     for (value, want) in [("2", 2), ("-1", -1), ("x", 0), (" 2", 0), ("2.5", 0), ("", 0)] {
         assert_eq!(memory(&[(key, value)]).test_cache_fail, want, "{value:?}");

@@ -17,7 +17,7 @@ parser.add_argument('--path', type=Path, default=Path.home()/'.local/share/codex
 args = parser.parse_args()
 os.umask(0o077)
 original = args.path.read_text()
-marker = '# Strata Next native Responses integration v1'
+marker = '# Leleka native Responses integration v1'
 text = original
 applying_base = True
 
@@ -29,9 +29,9 @@ def replace(old, new):
         raise RuntimeError('Launcher changed: expected one anchor: ' + old[:100])
     text = text.replace(old, new)
 
-replace("if target['backend'] not in {'llama', 'strata'}", "if target['backend'] not in {'llama', 'strata', 'strata-native'}")
+replace("if target['backend'] not in {'llama', 'strata'}", "if target['backend'] not in {'llama', 'strata', 'leleka-native'}")
 replace("def validate_connection(target):\n", '''def validate_connection(target):
-    if target['backend'] == 'strata-native':
+    if target['backend'] == 'leleka-native':
         from urllib.parse import urlsplit
         parsed = urlsplit(target['url'])
         if (parsed.scheme != 'http' or parsed.hostname not in {'127.0.0.1', 'localhost', '::1'}
@@ -42,15 +42,15 @@ replace("def validate_connection(target):\n", '''def validate_connection(target)
         return
 ''')
 
-replace("if state.get('backend') != 'strata': return metadata(state['model'])", "if state.get('backend') not in {'strata', 'strata-native'}: return metadata(state['model'])")
-replace("    models = read('/v1/models')['data']", '''    if selected['backend'] == 'strata-native':
+replace("if state.get('backend') != 'strata': return metadata(state['model'])", "if state.get('backend') not in {'strata', 'leleka-native'}: return metadata(state['model'])")
+replace("    models = read('/v1/models')['data']", '''    if selected['backend'] == 'leleka-native':
         from urllib.parse import urlsplit
         parsed = urlsplit(selected['url'])
         if parsed.hostname not in {'127.0.0.1', 'localhost', '::1'}:
             raise RuntimeError('Native preview requires a loopback URL; use an SSH tunnel for the GPU server')
         observed = read('/status')
         if observed.get('service') != 'leleka-control-plane' or not observed.get('ready'):
-            raise RuntimeError('Native Strata runtime is not ready')
+            raise RuntimeError('Native Leleka runtime is not ready')
         model = observed.get('model', '')
         if not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,180}', model):
             raise RuntimeError('Native runtime must configure its model ID')
@@ -59,36 +59,36 @@ replace("    models = read('/v1/models')['data']", '''    if selected['backend']
             raise RuntimeError('Native preview currently qualifies one 256K context')
         if read('/status') != observed:
             raise RuntimeError('Native runtime changed during discovery')
-        return dict(backend='strata-native', model=model, context=context, parallel=1,
+        return dict(backend='leleka-native', model=model, context=context, parallel=1,
                     busy=None, vision=False, upstream=selected['url'])
     models = read('/v1/models')['data']''')
 replace("def status():\n", """def status():
-    if connection()['backend'] == 'strata-native':
+    if connection()['backend'] == 'leleka-native':
         live = discover()
-        print(f"Strata Native: {live['model']} · 1 × 256К · Responses API ready")
+        print(f"Leleka Native: {live['model']} · 1 × 256К · Responses API ready")
         return {}, live
 """)
-replace("choices=['strata', 'llama']", "choices=['strata', 'llama', 'strata-native']")
+replace("choices=['strata', 'llama']", "choices=['strata', 'llama', 'leleka-native']")
 replace("target = dict(backend='strata', url=url,", "target = dict(backend=args.backend, url=url,")
 replace("    elif args.command == 'stop':\n", """    elif args.command == 'stop':
-        if connection()['backend'] == 'strata-native':
+        if connection()['backend'] == 'leleka-native':
             raise RuntimeError('Native endpoint is externally managed; stop its owning service on the GPU host')
 """)
 replace("    elif args.command == 'logs':\n", """    elif args.command == 'logs':
-        if connection()['backend'] == 'strata-native':
+        if connection()['backend'] == 'leleka-native':
             print('Native runtime logs are on the GPU host; there is no Responses bridge')
             return
 """)
-replace("    if state.get('backend') == 'strata':\n", '''    if state.get('backend') == 'strata-native':
+replace("    if state.get('backend') == 'strata':\n", '''    if state.get('backend') == 'leleka-native':
         overrides = ['--config', 'model_provider="qwen_native"',
-                     '--config', 'model_providers.qwen_native.name="Strata Native"',
+                     '--config', 'model_providers.qwen_native.name="Leleka Native"',
                      '--config', 'model_providers.qwen_native.wire_api="responses"',
                      '--config', 'model_providers.qwen_native.base_url=' + json.dumps(selected['url'] + '/v1'),
                      '--config', 'model_providers.qwen_native.stream_idle_timeout_ms=900000',
                      '--config', 'web_search="disabled"']
         offset = len(command) - len(args) if args else len(command)
         command[offset:offset] = overrides
-        print('Strata Native Responses · direct connection', flush=True)
+        print('Leleka Native Responses · direct connection', flush=True)
         os.execvpe(binary, command, env)
     if state.get('backend') == 'strata':
 ''')
@@ -96,7 +96,7 @@ replace("    if state.get('backend') == 'strata':\n", '''    if state.get('backe
 if marker not in original:
     text += '\n' + marker + '\nif os.environ.get("QWEN_CODEX_PROFILE"):\n    PROFILE = Path(os.environ["QWEN_CODEX_PROFILE"]).expanduser().resolve()\n'
 applying_base = False
-auth_marker = '# Strata Next native bearer file integration v1'
+auth_marker = '# Leleka native bearer file integration v1'
 if auth_marker not in original:
     replace("        if target.get('key_file'):\n            raise RuntimeError('Native loopback preview uses --no-auth; protect remote access with SSH')\n",
             "        if target.get('key_file'): native_key(target)\n")
@@ -116,7 +116,7 @@ if auth_marker not in original:
 
 
 def connection_key(target):
-    if target.get('backend') == 'strata-native' and target.get('key_file'):
+    if target.get('backend') == 'leleka-native' and target.get('key_file'):
         return native_key(target)
 """)
     replace("                     '--config', 'web_search=\"disabled\"']\n        offset = len(command) - len(args) if args else len(command)\n",

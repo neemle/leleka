@@ -6,7 +6,7 @@ use super::profile_build::ProfileFile;
 use super::{
     Context, DeviceBuffer, Entry, Error, HOST_CAP, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole, MoeWeightCache,
     MoeWeightDescriptor, PROFILE_SHA, ProfileLimits, RankedProfile, Rc, RefCell, Result, WORKING_RESERVE,
-    binding_error, cache_profile, cache_strata_adaptive, cpu_budget, driver_error, profile_window_spill_with_floor,
+    binding_error, cache_adaptive, cache_profile, cpu_budget, driver_error, profile_window_spill_with_floor,
 };
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -16,23 +16,23 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// Root must wire actual route observation + verifier cadence + CPU miss
     /// producer before exposing this constructor in a serving identity.
     #[cfg(test)]
-    pub(crate) fn new_native_strata_adaptive_shared_permanent(
+    pub(crate) fn new_native_adaptive_shared_permanent(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
         bytes: &[u8],
     ) -> Result<Self> {
-        Self::native_strata_adaptive_source_transport(binding, context, bytes, false)
+        Self::native_adaptive_source_transport(binding, context, bytes, false)
     }
     /// Separately selected direct-port constructor. Root must bind this policy
     /// into the operator digest and seal the fixed byte-copy PTX before Ready.
-    pub(crate) fn new_native_strata_adaptive_shared_permanent_mapped(
+    pub(crate) fn new_native_adaptive_shared_permanent_mapped(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
         bytes: &[u8],
     ) -> Result<Self> {
-        Self::native_strata_adaptive_source_transport(binding, context, bytes, true)
+        Self::native_adaptive_source_transport(binding, context, bytes, true)
     }
-    pub(super) fn native_strata_adaptive_source_transport(
+    pub(super) fn native_adaptive_source_transport(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
         bytes: &[u8],
@@ -198,11 +198,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
             working_reserve: WORKING_RESERVE,
             window_spill: plan.window_spill,
         };
-        let before = cache_strata_adaptive::AdaptivePolicy::new(profile, plan.template, limits)?;
+        let before = cache_adaptive::AdaptivePolicy::new(profile, plan.template, limits)?;
         let adaptive_metadata = before
             .metadata_bytes()
             .checked_add(before.initial_slots().len() * std::mem::size_of::<Option<[DeviceBuffer<'ctx>; 3]>>())
-            .and_then(|n| n.checked_add(cache_strata_adaptive::transfer_metadata_bound()))
+            .and_then(|n| n.checked_add(cache_adaptive::transfer_metadata_bound()))
             .and_then(|n| n.checked_add(plan.metadata))
             .ok_or(Error::Overflow)?;
         if adaptive_metadata > HOST_CAP {
@@ -248,7 +248,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         profile: &RankedProfile,
         plan: &AdaptivePlan,
         shared_bytes: usize,
-    ) -> Result<cache_strata_adaptive::AdaptiveCache<'ctx>> {
+    ) -> Result<cache_adaptive::AdaptiveCache<'ctx>> {
         let (free, _) = context.memory_info().map_err(driver_error)?;
         let limits = ProfileLimits {
             main_cap: plan.remaining_main,
@@ -258,8 +258,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             working_reserve: WORKING_RESERVE,
             window_spill: plan.window_spill,
         };
-        let sizing = cache_strata_adaptive::AdaptiveSizing { profile, template: plan.template, limits };
-        cache_strata_adaptive::AdaptiveCache::preload(binding, context, sizing, shared_bytes, plan.metadata)
+        let sizing = cache_adaptive::AdaptiveSizing { profile, template: plan.template, limits };
+        cache_adaptive::AdaptiveCache::preload(binding, context, sizing, shared_bytes, plan.metadata)
     }
 
     fn adopt_adaptive(
@@ -267,7 +267,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
         shared: cache_profile::SharedPermanentPool,
-        owner: cache_strata_adaptive::AdaptiveCache<'ctx>,
+        owner: cache_adaptive::AdaptiveCache<'ctx>,
     ) -> Result<()> {
         let Some(main_bytes) = self.main_bytes.checked_add(owner.charged_bytes()) else {
             let _ = owner.close();
@@ -276,7 +276,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.adaptive_shared = Some(shared);
         self.adaptive = Some(owner);
         self.main_bytes = main_bytes;
-        let shared = self.strata_adaptive_shared_witness()?;
+        let shared = self.adaptive_shared_witness()?;
         if shared.descriptors != 192 || !shared.successful_bytes_reconcile {
             return Err(Error::IdentityMismatch);
         }

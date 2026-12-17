@@ -1,7 +1,7 @@
 syntax = "proto3";
 package leleka.runtime.v1;
 
-// Separate inference-process contract; strata.node.v1 is unchanged.
+// Separate inference-process contract; leleka.node.v1 is unchanged.
 service Runtime {
   rpc Handshake(Hello) returns (.leleka.runtime.v1.Snapshot);
   rpc Snapshot(Empty) returns (.leleka.runtime.v1.Snapshot);

@@ -258,7 +258,7 @@ fn run_to_the_end(
     (e, out, c)
 }
 
-/// Upstream 41cf05a0 `f332a855` / `894f133b` (STRATA_NAN_GUARD, #879): a window whose output is not finite is not
+/// Upstream 41cf05a0 `f332a855` / `894f133b` (LELEKA_NAN_GUARD, #879): a window whose output is not finite is not
 /// emitted; upstream ends the request and its gateway repeats it. Here the window itself is run again from its
 /// round's checkpoint.
 fn guarded(guard: NanGuard, max_new: usize) -> (Fake, OriginalSpecController, Vec<i32>) {

@@ -25,7 +25,7 @@ pub(super) type Witnessed = (Option<Value>, bool);
 
 /// The strata adaptive witness as the artifacts record it, and whether it is internally consistent.
 pub(super) fn adaptive_witness_json(moe: &MoeWeightCache<'_>, binding: &ModelBinding, preload_ns: u128) -> Witnessed {
-    let witness = moe.strata_adaptive_witness(binding);
+    let witness = moe.adaptive_witness(binding);
     let json = witness.as_ref().ok().map(|w| {
         json!({
             "policy":"strata-frequency-slots-4-96-gain1.5-decay0.7","initial_slots":w.initial_slots,
@@ -63,7 +63,7 @@ macro_rules! role_row {
 
 /// The shared permanent witness as the artifacts record it, and whether every shared role kept its entries.
 pub(super) fn shared_witness_json(moe: &MoeWeightCache<'_>) -> Witnessed {
-    let witness = moe.strata_adaptive_shared_witness();
+    let witness = moe.adaptive_shared_witness();
     let role_names =
         ["routed_gate", "routed_up", "routed_down", "shared_gate", "shared_up", "shared_down", "shared_scalar"];
     let json = witness.as_ref().ok().map(|w| json!({

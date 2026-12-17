@@ -26,7 +26,7 @@ add_library(leleka_native_cpu_expert STATIC
   src/miss_abi.cpp src/native_expert.cpp src/pool.cpp src/expert_layout.cpp
   src/expert.cpp src/q2_avx2.cpp src/iq_avx512.cpp src/iq_avx2.cpp src/kq_avx2.cpp)
 target_compile_features(leleka_native_cpu_expert PRIVATE cxx_std_17)
-target_compile_definitions(leleka_native_cpu_expert PRIVATE STRATA_NATIVE_EXPERTS=1)
+target_compile_definitions(leleka_native_cpu_expert PRIVATE LELEKA_NATIVE_EXPERTS=1)
 target_include_directories(leleka_native_cpu_expert PRIVATE include)
 # Source-local ISA flags exactly match the imported native CPU target. The
 # portable ABI/probe/pool translation units never inherit AVX-512 flags.

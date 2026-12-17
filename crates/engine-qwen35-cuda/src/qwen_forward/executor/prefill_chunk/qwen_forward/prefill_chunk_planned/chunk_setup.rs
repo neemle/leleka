@@ -24,7 +24,7 @@ impl QwenForward {
     /// Both are inside the unchanged 512MiB request admission.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn reserve_cpu_wave(moe_cache: &MoeWeightCache<'_>, host_remaining: usize) -> Result<usize> {
-        if moe_cache.uses_strata_adaptive_experts() {
+        if moe_cache.uses_adaptive_experts() {
             host_remaining.checked_sub((48 + 16) * 1024 * 1024).ok_or(Error::InputAllocation)
         } else {
             Ok(host_remaining)

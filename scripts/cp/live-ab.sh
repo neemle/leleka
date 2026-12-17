@@ -13,12 +13,12 @@ TOK=$STATE/tokenizer-assets/tokenizer
 SIZE=${CP_SIZE:-100000}
 TURNS=${CP_TURNS:-20}
 MAXOUT=${CP_MAX_OUT:-64}
-sed 's/127.0.0.1:8081/127.0.0.1:8082/' "$STATE/strata.json" >"$STATE/strata-base.json"
-[ "$(grep -c 8082 "$STATE/strata-base.json")" = 1 ] || { echo "could not derive the baseline config"; exit 3; }
-STRATA_STAGE_TRACE=log "$BINS/leleka-api-base" serve --config "$STATE/strata-base.json" >"$OUT/strata-base.log" 2>&1 &
+sed 's/127.0.0.1:8081/127.0.0.1:8082/' "$STATE/api.json" >"$STATE/api-base.json"
+[ "$(grep -c 8082 "$STATE/api-base.json")" = 1 ] || { echo "could not derive the baseline config"; exit 3; }
+STRATA_STAGE_TRACE=log "$BINS/leleka-api-base" serve --config "$STATE/api-base.json" >"$OUT/leleka-base.log" 2>&1 &
 PID_BASE=$!
 if ! "$BINS/leleka-api-base" wait-ready --url http://127.0.0.1:8082 --model qwen-iq3 --key-file "$STATE/api-key" --timeout-s 180 >"$OUT/wait-ready-base.log" 2>&1; then
-  echo "baseline leleka-api never became ready"; tail -20 "$OUT/wait-ready-base.log" "$OUT/strata-base.log"; kill -INT $PID_BASE 2>/dev/null; exit 6
+  echo "baseline leleka-api never became ready"; tail -20 "$OUT/wait-ready-base.log" "$OUT/leleka-base.log"; kill -INT $PID_BASE 2>/dev/null; exit 6
 fi
 echo "both servers ready: $(date -u +%T)"
 sha256sum "$BINS"/leleka-api-base "$BINS"/leleka-api-new "$BINS"/leleka-inference "$BINS"/cp_replay | cut -c1-16,65-
@@ -29,6 +29,6 @@ cat "$OUT/live.err" | tail -5
 kill -INT $PID_BASE 2>/dev/null
 for _ in $(seq 1 20); do kill -0 $PID_BASE 2>/dev/null || break; sleep 1; done
 kill -KILL $PID_BASE 2>/dev/null
-python3 -I "$HERE/live_report.py" "$OUT/live.txt" new="$OUT/leleka-api.log" base="$OUT/strata-base.log" | tee "$OUT/live-report.txt"
+python3 -I "$HERE/live_report.py" "$OUT/live.txt" new="$OUT/leleka-api.log" base="$OUT/leleka-base.log" | tee "$OUT/live-report.txt"
 echo "cp_replay exit status $RC"
 exit $RC

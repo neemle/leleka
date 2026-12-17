@@ -13,7 +13,7 @@ pub(super) const HELP: &str = concat!(
     "--experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH ",
     "--expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch ",
     "--ranked-expert-profile PATH --expert-profile-sha256 DIGEST | ",
-    "--experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH ",
+    "--experimental-optimized-windowed256-mtp-adaptive-slots --ranked-expert-profile PATH ",
     "--expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl ",
     "(adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] ",
     "[--backend-mode auto|original|preview (default auto; an --experimental-* flag selects ",

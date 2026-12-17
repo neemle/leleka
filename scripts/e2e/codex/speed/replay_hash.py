@@ -30,7 +30,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-requests", type=int, default=0)
     ap.add_argument("--timeout", type=int, default=900)
-    ap.add_argument("--tune", default="", help='JSON object sent as strata_tune (per-request engine settings), e.g. {"pcie_frac":0.35}')
+    ap.add_argument("--tune", default="", help='JSON object sent as engine_tune (per-request engine settings), e.g. {"pcie_frac":0.35}')
     a = ap.parse_args()
     key = open(a.key_file).read().strip() if a.key_file else ""
     out = open(a.out, "a", encoding="utf-8")
@@ -44,7 +44,7 @@ def main():
             body["model"] = a.model
             body["temperature"] = 0.0
             if a.tune:
-                body["strata_tune"] = json.loads(a.tune)
+                body["engine_tune"] = json.loads(a.tune)
             # the recorded history of a vanilla session carries the vanilla's opaque reasoning blob ("strata.r1:..."), which Leleka refuses (HTTP 400); its own sessions keep None there
             for it in body.get("input") or []:
                 if isinstance(it, dict) and it.get("type") == "reasoning" and it.get("encrypted_content"):

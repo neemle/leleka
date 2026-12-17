@@ -248,20 +248,20 @@ pub(in crate::qwen_forward) fn mtp_full_policy(
 pub(in crate::qwen_forward) fn mtp_scalar_policy(rope: &RopeConstants) -> OriginalMtpScalarPolicy {
     OriginalMtpScalarPolicy {
         gr: mtp_gr_variant(),
-        // `STRATA_MTP_PREFILL_SYNC` unset
+        // `LELEKA_MTP_PREFILL_SYNC` unset
         per_group_sync: false,
         kv: rope.draft_kv(),
     }
 }
 
-/// `sampled_path()` of sampler.cu, read once: `STRATA_OLD_SAMPLER` selects the old kernel,
-/// `STRATA_SAMPLER_ONE_BLOCK` the one-block kernel, otherwise the split top-k. A flag is set when it is
+/// `sampled_path()` of sampler.cu, read once: `LELEKA_OLD_SAMPLER` selects the old kernel,
+/// `LELEKA_SAMPLER_ONE_BLOCK` the one-block kernel, otherwise the split top-k. A flag is set when it is
 /// non-empty and not "0". `lookup` is injected so the choice is testable.
 pub(in crate::qwen_forward) fn sampler_path(lookup: impl Fn(&str) -> Option<String>) -> SamplerPath {
     let flag = |name: &str| lookup(name).is_some_and(|v| !v.is_empty() && v != "0");
-    if flag("STRATA_OLD_SAMPLER") {
+    if flag("LELEKA_OLD_SAMPLER") {
         SamplerPath::Old
-    } else if flag("STRATA_SAMPLER_ONE_BLOCK") {
+    } else if flag("LELEKA_SAMPLER_ONE_BLOCK") {
         SamplerPath::OneBlock
     } else {
         SamplerPath::Split
@@ -313,7 +313,7 @@ pub(in crate::qwen_forward) fn verify_geometry(
 }
 
 /// Prefill arena carve (`Prefill::init`): `pinned_share` 1.0 (the mapped bank is the pinned source),
-/// streaming from `STRATA_PREFILL_STREAM_MIN` 1024, the literal high-only BF16 policy (no `bf16x2`),
+/// streaming from `LELEKA_PREFILL_STREAM_MIN` 1024, the literal high-only BF16 policy (no `bf16x2`),
 /// fused GR (no separate `xn`), MMQ on without the dequantized fallback, and the INT8 KV staging pool of
 /// the mapped positional K/V (`take_stage`: every cell of both kv heads).
 pub(in crate::qwen_forward) fn prefill_layout_options(

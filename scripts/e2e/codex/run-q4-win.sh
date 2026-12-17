@@ -53,7 +53,7 @@ export TMP=$OUT/tmp TEMP=$OUT/tmp
 export LELEKA_DLL_DIRS=${Q4_DLL_DIRS:?Q4_DLL_DIRS}
 export LELEKA_LOG_LEGACY=1 LELEKA_SPEC_STATS=1 LELEKA_TRACE_DRIVER_ERRORS=1 RUST_BACKTRACE=1
 # synthetic prompts only: the raw text of a generation that fails (a tool call that breaks its schema) goes to the API log
-export STRATA_DEBUG_FAILED_OUTPUT=1
+export LELEKA_DEBUG_FAILED_OUTPUT=1
 if [ "$ARM" = B ]; then export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4 LELEKA_SPEC_MTP_MAX_T=1 LELEKA_SPEC_SUFFIX=0; fi
 mkrand() { head -c 36 /dev/urandom | base64 | tr -d '\n=+/'; }
 export LELEKA_RUNTIME_TOKEN=$(mkrand) LELEKA_GATEWAY_TOKEN=$(mkrand)
@@ -117,7 +117,7 @@ for _ in $(seq 1 360); do
 done
 [ "$ready" = 1 ] || { log "model did not become ready: $(head -c 600 "$OUT/load.log")"; grep -E '^leleka-(load|serve)|class=|panicked' "$OUT/inference.log" | head -20 | tee -a "$OUT/run.log"; exit 5; }
 log "model ready after $(( $(date +%s) - T_LOAD )) s"
-"$BIN/leleka-api.exe" serve --config "$OUT/state/strata.json" >"$OUT/leleka-api.log" 2>&1 </dev/null &
+"$BIN/leleka-api.exe" serve --config "$OUT/state/api.json" >"$OUT/leleka-api.log" 2>&1 </dev/null &
 PID_API=$!
 "$BIN/leleka-api.exe" wait-ready --url http://127.0.0.1:8081 --model qwen4-35b --key-file "$KEYFILE" --timeout-s 300 >"$OUT/wait-ready.log" 2>&1 \
   || { log "leleka-api never became ready: $(tail -5 "$OUT/wait-ready.log") $(tail -10 "$OUT/leleka-api.log")"; exit 6; }

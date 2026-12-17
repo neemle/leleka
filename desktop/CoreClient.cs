@@ -5,27 +5,27 @@ using System.Text.Json.Nodes;
 using Google.Protobuf;
 using Grpc.Core;
 using Grpc.Net.Client;
-using Strata.Node.V1;
+using Leleka.Node.V1;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 internal static partial class CoreClient
 {
     private static readonly SemaphoreSlim Gate = new(1);
     private static GrpcChannel? channel;
-    private static Strata.Node.V1.Node.NodeClient? client;
+    private static Leleka.Node.V1.Node.NodeClient? client;
     private static Process? ownedAgent;
     private static string credential = "";
     private static Metadata Headers() => new() { { "authorization", "Bearer " + credential } };
 
-    private static async Task<Strata.Node.V1.Node.NodeClient> Connect(CancellationToken cancellationToken)
+    private static async Task<Leleka.Node.V1.Node.NodeClient> Connect(CancellationToken cancellationToken)
     {
         await Gate.WaitAsync(cancellationToken);
         try
         {
             if (client != null && (ownedAgent == null || !ownedAgent.HasExited)) return client;
             CloseTransport();
-            var endpoint = selectedLocal ? null : Environment.GetEnvironmentVariable("STRATA_NODE_ENDPOINT");
+            var endpoint = selectedLocal ? null : Environment.GetEnvironmentVariable("LELEKA_NODE_ENDPOINT");
             if (selectedRemote is { } remote) endpoint = await BootstrapRemote(remote, cancellationToken);
             else if (endpoint == null)
             {
@@ -35,11 +35,11 @@ internal static partial class CoreClient
                     UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
                     RedirectStandardInput = true, CreateNoWindow = true
                 }};
-                foreach (var arg in new[] { "node", "--listen", "127.0.0.1:0", "--token-env", "STRATA_BOOTSTRAP_TOKEN", "--stdio-lifetime" })
+                foreach (var arg in new[] { "node", "--listen", "127.0.0.1:0", "--token-env", "LELEKA_BOOTSTRAP_TOKEN", "--stdio-lifetime" })
                     ownedAgent.StartInfo.ArgumentList.Add(arg);
-                ownedAgent.StartInfo.Environment["STRATA_BOOTSTRAP_TOKEN"] = credential;
+                ownedAgent.StartInfo.Environment["LELEKA_BOOTSTRAP_TOKEN"] = credential;
                 ownedAgent.Start();
-                ownedAgent.StartInfo.Environment.Remove("STRATA_BOOTSTRAP_TOKEN");
+                ownedAgent.StartInfo.Environment.Remove("LELEKA_BOOTSTRAP_TOKEN");
                 // No remote stderr or credential data is surfaced; drain with no accumulation.
                 _ = Drain(ownedAgent.StandardError);
                 var line = await ReadLineBounded(ownedAgent.StandardOutput, cancellationToken);
@@ -49,8 +49,8 @@ internal static partial class CoreClient
                 endpoint = descriptor["endpoint"]?.GetValue<string>();
                 _ = Drain(ownedAgent.StandardOutput);
             }
-            else credential = Environment.GetEnvironmentVariable("STRATA_NODE_TOKEN")
-                ?? throw new InvalidOperationException("Потрібен STRATA_NODE_TOKEN для налаштованого node.");
+            else credential = Environment.GetEnvironmentVariable("LELEKA_NODE_TOKEN")
+                ?? throw new InvalidOperationException("Потрібен LELEKA_NODE_TOKEN для налаштованого node.");
             if (credential.Length < 32 || credential.Length > 4096 || credential.Any(c => c < 33 || c > 126))
                 throw new InvalidOperationException("Некоректний credential node.");
             if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != "http"
@@ -62,7 +62,7 @@ internal static partial class CoreClient
                 MaxSendMessageSize = 2 * 1024 * 1024 + 1024,
                 HttpHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }
             });
-            var connected = new Strata.Node.V1.Node.NodeClient(channel);
+            var connected = new Leleka.Node.V1.Node.NodeClient(channel);
             var hello = await connected.HandshakeAsync(new Hello { ProtocolVersion = 1 }, Headers(),
                 deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: cancellationToken);
             if (hello.ProtocolVersion != 1 || !hello.Capabilities.Contains("hardware.v1") || !hello.Capabilities.Contains("plan.v1"))
@@ -202,7 +202,7 @@ internal static partial class CoreClient
     }
     public static async Task ReconnectSelfCheck(bool requireNewEpoch = true)
     {
-        if (Environment.GetEnvironmentVariable("STRATA_NODE_ENDPOINT") == null)
+        if (Environment.GetEnvironmentVariable("LELEKA_NODE_ENDPOINT") == null)
             throw new InvalidOperationException("Reconnect check requires an isolated external test node.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         string? firstEpoch = null; bool disconnected = false; bool recovered = false;

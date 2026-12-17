@@ -2,7 +2,7 @@
   "bind": "127.0.0.1:8081",
   "shutdown_grace_s": 0,
   "engine": {
-    "executable": "/absolute/path/to/strata",
+    "executable": "/absolute/path/to/leleka",
     "tokenizer_dir": "/models/pack/tokenizer",
     "args": ["--pack", "/models/pack", "--max-context", "262144", "--kv", "int8"],
     "startup_timeout_s": 600

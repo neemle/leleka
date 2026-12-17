@@ -5,7 +5,7 @@
 //! `Strata 41cf05a0, serve/server.py`, and is replayed here
 //! against the Rust router with a real worker supervisor and the mock engine.
 //!
-//! Deliberate differences, skipped in the comparison: the chat template text, the build/version
+//! Deliberate differences, skipped in the comparison: the chat template text, the service name, the build/version
 //! strings, wall-clock fields, JSON parser error wording, the extra `/v1/responses` dialect, and
 //! `x-api-key` (the Rust server accepts it on the Messages routes only).
 
@@ -63,9 +63,23 @@ fn strip_status_fields(value: &mut Value) {
     }
 }
 
+/// The recorded refusals name the server after the Original in its own wording; Leleka names itself.
+/// Rewriting the phrase on both sides keeps the record as it was and still compares byte for byte.
+fn own_page_wording(value: &mut Value) {
+    match value {
+        Value::Object(map) => map.values_mut().for_each(own_page_wording),
+        Value::Array(items) => items.iter_mut().for_each(own_page_wording),
+        Value::String(text) => *text = text.replace("Strata's own page", "Leleka's own page"),
+        _ => {}
+    }
+}
+
 /// Remove what is allowed to differ and return the rest.
 fn normalized(path: &str, mut value: Value) -> Value {
     let path = path.split('?').next().unwrap();
+    // The records name the service after the Original; the Rust server names it after itself.
+    remove_keys(&mut value, &["service"]);
+    own_page_wording(&mut value);
     match path {
         "/v1/models" | "/models" => value = reduce_models(&value),
         // `/health` stays the minimal liveness body of the existing smoke contract; `/api/health`

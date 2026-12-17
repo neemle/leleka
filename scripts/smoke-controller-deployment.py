@@ -26,7 +26,7 @@ def module(name, file):
     return value
 
 
-m = module('switcher', 'strata-model-switch.py')
+m = module('switcher', 'leleka-model-switch.py')
 fixture = module('pack_fixture', 'native-pack-fixture.py')
 helper = module('cancel_fixture', 'smoke-worker-cancel.py')
 NATIVE = {'backend':'native'}

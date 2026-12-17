@@ -109,11 +109,11 @@ pub(super) fn secrets_step(ctx: &Context, fs: &FsState) -> Step {
         "secrets",
         "service tokens and API key",
         state,
-        vec![format!("{} api-key init --file {}", strata_next(ctx), ctx.paths.api_key().display())],
+        vec![format!("{} api-key init --file {}", api_binary(ctx), ctx.paths.api_key().display())],
     )
 }
 
 /// The path of the `leleka-api` binary as the plan prints it in commands.
-pub(super) fn strata_next(ctx: &Context) -> String {
+pub(super) fn api_binary(ctx: &Context) -> String {
     ctx.paths.bin("leleka-api").display().to_string()
 }

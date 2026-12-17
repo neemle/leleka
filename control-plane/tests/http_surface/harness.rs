@@ -84,7 +84,7 @@ fn app_state(
             api_key: api_key_from(setup, dir),
         },
         model: ModelView {
-            name: Some(setup["model"].as_str().unwrap_or("strata-test").to_owned()),
+            name: Some(setup["model"].as_str().unwrap_or("leleka-test").to_owned()),
             aliases: Arc::new(setup_strings(setup, "aliases")),
             ..Default::default()
         },
@@ -141,7 +141,7 @@ fn spawn_worker(config: WorkerConfig, status: Arc<RwLock<WorkerStatus>>) -> Spaw
 
 impl Harness {
     pub(super) async fn start(name: &str, setup: &Value) -> Self {
-        let dir = std::env::temp_dir().join(format!("strata-http-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("leleka-http-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let context = setup["max_context"].as_u64().unwrap_or(4096);

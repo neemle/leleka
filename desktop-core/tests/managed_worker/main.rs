@@ -44,11 +44,11 @@ async fn exit_route() -> &'static str {
 #[test]
 #[ignore]
 fn fixture() {
-    let Ok(endpoint) = std::env::var("STRATA_WORKER_ENDPOINT") else {
+    let Ok(endpoint) = std::env::var("LELEKA_WORKER_ENDPOINT") else {
         return;
     };
-    assert!(std::env::var("STRATA_NODE_TOKEN").is_err());
-    let model = std::env::var("STRATA_WORKER_MODEL").unwrap();
+    assert!(std::env::var("LELEKA_NODE_TOKEN").is_err());
+    let model = std::env::var("LELEKA_WORKER_MODEL").unwrap();
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
         let router = fixture_router(model);
         axum::serve(TcpListener::bind(endpoint).await.unwrap(), router).await.unwrap();

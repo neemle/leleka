@@ -35,7 +35,7 @@ fn shared_header() -> SharedHeader {
 }
 
 fn assert_header_round_trips(s: &SharedHeader) {
-    assert_eq!(&s.e[..15], b"STRATA-ARENA-V1");
+    assert_eq!(&s.e[..15], b"LELEKA-ARENA-V1");
     assert_eq!(SharedArenaHeader::decode(&s.e), Some(s.h));
     assert_eq!(SharedArenaHeader::decode(&s.e[..71]), None);
 }
@@ -129,7 +129,7 @@ fn assert_pin_decisions_and_caps() {
     let d = decide_pin(64 * gib, 10, 0, -1);
     assert_eq!((d.cap, d.capped), (0, false));
     let d = decide_pin(64 * gib, 10, 0, 24);
-    assert_eq!((d.cap, d.cap_why, d.capped), (24 * gib, "by STRATA_ARENA_PIN_GIB", true));
+    assert_eq!((d.cap, d.cap_why, d.capped), (24 * gib, "by LELEKA_ARENA_PIN_GIB", true));
     // the engine's cap wins over the environment; a cap above the arena is not a cap; one slice cannot be sliced
     assert_eq!(decide_pin(64 * gib, 10, 8 * gib, 24).cap, 8 * gib);
     assert!(!decide_pin(16 * gib, 10, 24 * gib, -1).capped);
@@ -155,7 +155,7 @@ fn assert_the_constructors_note() {
     let pinned = SlicedPin { slice_starts: vec![0], registered_bytes: 24 * gib, registered_slices: 24 };
     assert_eq!(
         sliced_note(&capped, "", SliceLimit { is_limited: false, limit: 0, why: "" }, &pinned, "MAP_PRIVATE"),
-        "cudaHostRegister limited to 24 GiB by STRATA_ARENA_PIN_GIB; 24 slices pinned (24 GiB); MAP_PRIVATE"
+        "cudaHostRegister limited to 24 GiB by LELEKA_ARENA_PIN_GIB; 24 slices pinned (24 GiB); MAP_PRIVATE"
     );
     let refused = decide_pin(64 * gib, 10, 0, -1);
     assert_eq!(
@@ -167,7 +167,7 @@ fn assert_the_constructors_note() {
             "n"
         ),
         "cudaHostRegister of the whole arena FAILED (out of memory); slices capped at 26.0 GiB (the GPU's \
-         shared-memory budget; STRATA_ARENA_PIN_GIB=auto; N sets a cap; #243); 24 slices pinned (24 GiB); n"
+         shared-memory budget; LELEKA_ARENA_PIN_GIB=auto; N sets a cap; #243); 24 slices pinned (24 GiB); n"
     );
 }
 

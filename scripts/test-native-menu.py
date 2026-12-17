@@ -17,9 +17,9 @@ installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 SOURCE = '''import json
 from pathlib import Path
-# Strata Next native bearer file integration v1
-STRATA_MODEL = dict(id='old', backend='strata')
-STRATA_AGENT_MODELS = [dict(id='kar', backend='strata-agent')]
+# Leleka native bearer file integration v1
+LELEKA_MODEL = dict(id='old', backend='strata')
+LELEKA_AGENT_MODELS = [dict(id='kar', backend='strata-agent')]
 def registry(): return [dict(id='first')]
 def start_strata(args):
     strata_remote('start', {'days': args.days})
@@ -35,11 +35,11 @@ def start_strata_agent(args, model):
     observed = strata_agent_remote('start', {'profile': model['id']})
     return observed
 def list_models():
-    for model in [*registry(), STRATA_MODEL, *STRATA_AGENT_MODELS]:
+    for model in [*registry(), LELEKA_MODEL, *LELEKA_AGENT_MODELS]:
         if model.get('backend') == 'strata': modes = '1x256 · KV int8 · окремий рушій Strata'
         print(model['id'])
 def select_model(value):
-    models = [*registry(), STRATA_MODEL, *STRATA_AGENT_MODELS]
+    models = [*registry(), LELEKA_MODEL, *LELEKA_AGENT_MODELS]
     return next(m for m in models if m['id'] == value)
 def dispatch(args, model):
     if args.command == 'start':
@@ -63,10 +63,10 @@ class MenuTests(unittest.TestCase):
     def module(self):
         result = {}
         exec(compile(installer.patched(SOURCE), 'fixture', 'exec'), result)
-        state = dict(backend='strata-native', model='strata-native-iq3-s', context=262144, parallel=1)
+        state = dict(backend='leleka-native', model='leleka-native-iq3-s', context=262144, parallel=1)
         result.update(PROFILE=Path('/fixture'), validate_connection=Mock(), discover=Mock(return_value=state),
                       configure=Mock(), atomic=Mock(), strata_agent_remote=Mock(),
-                      HOST='fixture', REMOTE='/fixture/remote', STRATA_AGENT_HELPER='/fixture/agent',
+                      HOST='fixture', REMOTE='/fixture/remote', LELEKA_AGENT_HELPER='/fixture/agent',
                       subprocess=Mock(), remote=Mock())
         return result
 
@@ -74,23 +74,23 @@ class MenuTests(unittest.TestCase):
         m = self.module()
         with contextlib.redirect_stdout(io.StringIO()) as out:
             m['list_models']()
-        self.assertEqual(out.getvalue().splitlines(), ['first', 'old', 'kar', 'strata-native'])
+        self.assertEqual(out.getvalue().splitlines(), ['first', 'old', 'kar', 'leleka-native'])
         with contextlib.redirect_stdout(io.StringIO()):
-            m['dispatch'](args(), m['select_model']('strata-native'))
+            m['dispatch'](args(), m['select_model']('leleka-native'))
         target = m['discover'].call_args.args[0]
-        self.assertEqual(target['backend'], 'strata-native')
+        self.assertEqual(target['backend'], 'leleka-native')
         self.assertEqual(target['url'], 'http://127.0.0.1:18084')
         self.assertFalse(target['managed'])
         m['configure'].assert_called_once()
         self.assertEqual(json.loads(m['atomic'].call_args.args[1]), target)
         m['strata_agent_remote'].assert_not_called()
-        m['remote'].assert_called_once_with('start', {'backend': 'native', 'waitSeconds': 60}, stream=True, helper=m['STRATA_SWITCH_HELPER'])
+        m['remote'].assert_called_once_with('start', {'backend': 'native', 'waitSeconds': 60}, stream=True, helper=m['LELEKA_SWITCH_HELPER'])
 
     def test_failure_and_incompatible_options_do_not_write_profile(self):
         for changes in [dict(layout='2x256'), dict(kv_cache='f16'), dict(kv_mode='without-key')]:
             m = self.module()
             with self.assertRaises(RuntimeError):
-                m['start_strata_native'](args(**changes))
+                m['start_leleka_native'](args(**changes))
             m['discover'].assert_not_called()
             m['atomic'].assert_not_called()
         for result in [OSError('offline'), RuntimeError('not ready'), {'model': 'other'}]:
@@ -100,25 +100,25 @@ class MenuTests(unittest.TestCase):
             else:
                 m['discover'].return_value = result
             with self.assertRaises(RuntimeError):
-                m['start_strata_native'](args())
+                m['start_leleka_native'](args())
             m['configure'].assert_not_called()
             m['atomic'].assert_not_called()
 
     def test_all_managed_start_calls_route_through_switcher(self):
         m = {}
         exec(compile(installer.patched(SOURCE), 'fixture', 'exec'), m)
-        m.update(HOST='fixture', REMOTE='/fixture/remote', STRATA_AGENT_HELPER='/fixture/agent', subprocess=Mock())
+        m.update(HOST='fixture', REMOTE='/fixture/remote', LELEKA_AGENT_HELPER='/fixture/agent', subprocess=Mock())
         for helper, backend in [('/fixture/remote', 'llama'), ('/fixture/agent', 'agent'), ('/home/para/inference/codex-qwen/strata_remote.py', 'strata')]:
             m['remote']('start', {'id': 'test'}, helper=helper)
             call = m['subprocess'].run.call_args
-            self.assertEqual(call.args[0][-2], m['STRATA_SWITCH_HELPER'])
+            self.assertEqual(call.args[0][-2], m['LELEKA_SWITCH_HELPER'])
             self.assertEqual(json.loads(call.kwargs['input'])['backend'], backend)
         m['remote']('status', helper='/fixture/remote')
         self.assertEqual(m['subprocess'].run.call_args.args[0][-2], '/fixture/remote')
 
     def test_switch_failure_does_not_write_profile(self):
         m = self.module();m['remote'].side_effect=RuntimeError('rollback')
-        with self.assertRaisesRegex(RuntimeError,'rollback'):m['start_strata_native'](args())
+        with self.assertRaisesRegex(RuntimeError,'rollback'):m['start_leleka_native'](args())
         m['atomic'].assert_not_called();m['configure'].assert_not_called()
 
     def test_installer_backup_idempotence_and_anchor_fail_closed(self):
@@ -163,19 +163,19 @@ class MenuTests(unittest.TestCase):
                 url='http://127.0.0.1:19123', model='fixture-native', key_file='/private/key')))
             manifest.chmod(0o600)
             m=self.module();m['PROFILE']=root
-            m['discover'].return_value=dict(backend='strata-native', model='fixture-native', context=262144, parallel=1)
-            with contextlib.redirect_stdout(io.StringIO()):m['start_strata_native'](args())
+            m['discover'].return_value=dict(backend='leleka-native', model='fixture-native', context=262144, parallel=1)
+            with contextlib.redirect_stdout(io.StringIO()):m['start_leleka_native'](args())
             m['remote'].assert_not_called();m['subprocess'].run.assert_not_called()
             target=json.loads(m['atomic'].call_args.args[1])
             self.assertEqual(target['url'],'http://127.0.0.1:19123')
             self.assertEqual(target['key_file'],'/private/key')
             for changes in [dict(model='wrong'),dict(context=524288),dict(parallel=2),dict(parallel=True),dict(backend='strata')]:
                 m['atomic'].reset_mock();m['configure'].reset_mock()
-                m['discover'].return_value=dict(dict(backend='strata-native',model='fixture-native',context=262144,parallel=1),**changes)
-                with self.assertRaises(RuntimeError):m['start_strata_native'](args())
+                m['discover'].return_value=dict(dict(backend='leleka-native',model='fixture-native',context=262144,parallel=1),**changes)
+                with self.assertRaises(RuntimeError):m['start_leleka_native'](args())
                 m['atomic'].assert_not_called();m['configure'].assert_not_called();m['remote'].assert_not_called()
             manifest.write_text('{}')
-            with self.assertRaises(RuntimeError):m['start_strata_native'](args())
+            with self.assertRaises(RuntimeError):m['start_leleka_native'](args())
             m['remote'].assert_not_called()
 
 

@@ -42,7 +42,7 @@ void write(const std::filesystem::path& p,const std::vector<float>& v) {
 }
 int main(int argc,char** argv) try {
     if(argc!=7) {
-        std::fprintf(stderr,"usage: strata-kar-expert-probe ARCHIVE LAYER EXPERT LEVEL TOKENS NEW_PRIVATE_OUTPUT\n");return 2;
+        std::fprintf(stderr,"usage: leleka-kar-expert-probe ARCHIVE LAYER EXPERT LEVEL TOKENS NEW_PRIVATE_OUTPUT\n");return 2;
     }
     umask(0077);
     const uint32_t layer=number(argv[2]),expert=number(argv[3]),level=number(argv[4]),tokens=number(argv[5]);

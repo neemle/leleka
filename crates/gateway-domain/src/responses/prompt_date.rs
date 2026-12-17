@@ -1,6 +1,6 @@
 //! The date line of the gpt-oss system message: how the config chooses it, and the civil date of a Unix time.
 
-/// What the system message says about the date (`prompt_date` in the config, `STRATA_PROMPT_DATE`).
+/// What the system message says about the date (`prompt_date` in the config, `LELEKA_PROMPT_DATE`).
 ///
 /// The gpt-oss template writes `Current date: YYYY-MM-DD`, so the date is part of the prefix that a worker's cache
 /// is matched on: with `Utc` (the default) every cache misses after it once a day, at midnight UTC. `Fixed` pins a

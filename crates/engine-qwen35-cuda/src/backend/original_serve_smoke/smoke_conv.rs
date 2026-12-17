@@ -10,7 +10,7 @@ pub(super) struct Served {
     pub(super) tokens: Vec<i32>,
     pub(super) ttft: f64,
     pub(super) reused: usize,
-    /// Where the conversation cache placed the request (with `STRATA_CKPT_REREAD` it then read from 0).
+    /// Where the conversation cache placed the request (with `LELEKA_CKPT_REREAD` it then read from 0).
     pub(super) resume: usize,
 }
 
@@ -89,7 +89,7 @@ pub(super) fn serve_once(
     })
 }
 
-/// Whether a request read from `read_from` (a restore, or `STRATA_CKPT_REREAD`'s re-read from 0 up to
+/// Whether a request read from `read_from` (a restore, or `LELEKA_CKPT_REREAD`'s re-read from 0 up to
 /// `reread_to`) cuts its prompt into the same batched chunks as the same request read from 0 with the cache on,
 /// from `read_from` on. Only then must the two produce the same tokens: the batched prefill's arithmetic depends
 /// on how the prompt is split (a root boundary is only cut when reading from 0, a resume point is a boundary the
@@ -188,7 +188,7 @@ impl Resume<'_, '_> {
         );
         if self.cache {
             assert!(
-                reused_b > 0 || env::var_os("STRATA_CKPT_REREAD").is_some(),
+                reused_b > 0 || env::var_os("LELEKA_CKPT_REREAD").is_some(),
                 "the second turn must resume from a checkpoint"
             );
         } else {

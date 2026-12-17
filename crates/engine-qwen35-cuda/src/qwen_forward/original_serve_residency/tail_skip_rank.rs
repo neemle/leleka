@@ -3,7 +3,7 @@
 
 use super::{
     AdaptTuning, AtomicU32, EnvSource, Error, ExpertTierConfig, Ordering, OriginalExpertCache, PathBuf, PcieMode,
-    Result, TAIL_SKIP_RANK, TAIL_UNRESOLVED, VERIFIER_ASSEMBLY_MIB, strata_pcie_auto,
+    Result, TAIL_SKIP_RANK, TAIL_UNRESOLVED, VERIFIER_ASSEMBLY_MIB, pcie_auto_policy,
 };
 #[cfg(test)]
 use super::{GroupSplit, PcieSplitPolicy, RoutedGroup, split_group_pcie};
@@ -94,7 +94,7 @@ impl ExpertTierConfig {
             slots_set: false,
             cpu_expert_tier: true,
             pcie_mode: PcieMode::Auto,
-            strata_pcie_auto: None,
+            pcie_auto_policy: None,
             adapt_every: 4,
             adapt_swaps: 96,
             adapt_tuning: AdaptTuning::default(),
@@ -168,7 +168,7 @@ impl ExpertTierConfig {
         let mut config = Self::off();
         config.read_placement(env)?;
         config.read_pcie(env)?;
-        config.read_strata_pcie_auto(env)?;
+        config.read_pcie_auto_policy(env)?;
         config.read_adaptation(env)?;
         config.read_seed(env)?;
         config.read_seed_shape(env)?;
@@ -221,15 +221,15 @@ impl ExpertTierConfig {
     }
     /// `_PCIE_AUTO` (`on` | `off`, also `yes`/`1` and `no`/`0`; anything else is refused) with `_PCIE_LINK_GBPS`
     /// (a bandwidth above 0 and up to 1000, checked even while the switch is off).
-    fn read_strata_pcie_auto(&mut self, env: &impl EnvSource) -> Result<()> {
+    fn read_pcie_auto_policy(&mut self, env: &impl EnvSource) -> Result<()> {
         let link = match serve_var(env, "PCIE_LINK_GBPS") {
             Some(v) => v.parse::<f64>().map_err(|_| Error::InvalidDimension)?,
-            None => strata_pcie_auto::DEFAULT_LINK_GBPS,
+            None => pcie_auto_policy::DEFAULT_LINK_GBPS,
         };
         if !(link > 0.0 && link <= 1000.0) {
             return Err(Error::InvalidDimension);
         }
-        self.strata_pcie_auto = match serve_var(env, "PCIE_AUTO").as_deref() {
+        self.pcie_auto_policy = match serve_var(env, "PCIE_AUTO").as_deref() {
             None | Some("off" | "no" | "0") => None,
             Some("on" | "yes" | "1") => Some(link),
             Some(_) => return Err(Error::InvalidDimension),
@@ -307,7 +307,7 @@ pub(in crate::qwen_forward) fn split_group(
 
 /// `split_group` with the route tail skip: `tail_rank > 0` (1..k) leaves out every missed expert whose best rank over
 /// the
-/// entries that route it is at least `tail_rank` (expert_source.cpp `STRATA_ROUTE_TAIL_SKIP`); its entries are kind
+/// entries that route it is at least `tail_rank` (expert_source.cpp `LELEKA_ROUTE_TAIL_SKIP`); its entries are kind
 /// -2: not
 /// in the plan, not staged, not computed. They are taken out of the miss count before the PCIe share is rounded.
 #[cfg(test)]

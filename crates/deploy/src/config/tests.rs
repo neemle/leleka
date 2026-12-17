@@ -88,7 +88,7 @@ fn the_gguf_ple_profile_passes_no_archive_and_loads_the_native_mtp_profile() {
     assert_eq!(args[12], "--context-tokens");
     assert_eq!(args[14], "--mtp-pack", "{text}");
     assert!(text.contains("--backend-mode original --expert-source resident"), "{text}");
-    assert_eq!(c.strata_json()["runtime"]["mode"]["profile_id"], "qwen4exp-native-mtp-v1");
+    assert_eq!(c.api_json()["runtime"]["mode"]["profile_id"], "qwen4exp-native-mtp-v1");
     let verify = flat(&c.verify_args(true));
     assert!(!verify.contains("--kar"), "{verify}");
     assert_eq!(c.engine_environment().get("LELEKA_PLE_DIRECT").map(String::as_str), Some("0"));
@@ -115,18 +115,18 @@ fn generated_configs_are_consistent() {
     let daemon = config.daemon_json();
     assert_eq!(daemon["runtimes"][0]["address"], "127.0.0.1:18766");
     assert_eq!(daemon["runtimes"][0]["artifact_digest"], MODEL_DIGEST);
-    let strata = config.strata_json();
-    assert_eq!(strata["runtime"]["address"], daemon["runtimes"][0]["address"]);
-    assert_eq!(strata["runtime"]["mode"]["profile_id"], "qwen4exp-kar-ple-mtp-v1");
+    let api = config.api_json();
+    assert_eq!(api["runtime"]["address"], daemon["runtimes"][0]["address"]);
+    assert_eq!(api["runtime"]["mode"]["profile_id"], "qwen4exp-kar-ple-mtp-v1");
     assert_eq!(
-        strata["runtime"]["tokenizer_dir"].as_str().unwrap().replace('\\', "/"),
+        api["runtime"]["tokenizer_dir"].as_str().unwrap().replace('\\', "/"),
         "/data/leleka/tokenizer-assets/tokenizer"
     );
-    assert_eq!(strata["runtime"]["max_context"], 262144);
-    assert_eq!(strata["runtime"]["max_output_tokens"], 32768);
+    assert_eq!(api["runtime"]["max_context"], 262144);
+    assert_eq!(api["runtime"]["max_output_tokens"], 32768);
     check_output_ceiling_below_a_small_context();
     // No secret is ever part of a generated config.
-    let text = to_file_text(&strata) + &to_file_text(&daemon) + &to_file_text(&config);
+    let text = to_file_text(&api) + &to_file_text(&daemon) + &to_file_text(&config);
     assert!(!text.to_ascii_lowercase().contains("secret"));
 }
 
@@ -135,8 +135,8 @@ fn check_output_ceiling_below_a_small_context() {
     // to have one).
     let mut small = config_of("rtx3080-16g");
     small.profile.context_tokens = 8192;
-    assert_eq!(small.strata_json()["runtime"]["max_output_tokens"], 8191);
-    assert_eq!(config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"], 32768);
+    assert_eq!(small.api_json()["runtime"]["max_output_tokens"], 8191);
+    assert_eq!(config_of("rtx3080-16g").api_json()["runtime"]["max_output_tokens"], 32768);
 }
 
 #[test]
@@ -265,10 +265,10 @@ fn the_expert_stream_starts_at_1536_rows_for_the_5090_profiles_only() {
     // chunk residual hashes equal, prefill.read -180 ms at tails of 1.5-4k tokens (step ledger, row Q5)
     for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
         assert_eq!(
-            config(name).engine_environment().get("STRATA_PREFILL_STREAM_MIN").map(String::as_str),
+            config(name).engine_environment().get("LELEKA_PREFILL_STREAM_MIN").map(String::as_str),
             Some("1536"),
             "{name}"
         );
     }
-    assert!(!config("rtx3080-16g").engine_environment().contains_key("STRATA_PREFILL_STREAM_MIN"));
+    assert!(!config("rtx3080-16g").engine_environment().contains_key("LELEKA_PREFILL_STREAM_MIN"));
 }

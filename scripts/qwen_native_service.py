@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Strata Next native service client v1
+# Leleka native service client v1
 """Explicit client-side systemd control over SSH; no inference serving code."""
 import argparse
 import json
@@ -54,7 +54,7 @@ def check_config(host, binary, config, working_dir, *, runner=ssh_check):
         if not isinstance(path, str) or not path.startswith('/') or any(ord(c) < 32 or ord(c) == 127 for c in path):
             raise ValueError('preflight paths must be absolute and contain no control characters')
     arguments = ['sh', '-c', 'cd "$1" && exec "$2" check-config --config "$3"',
-                 'strata-preflight', working_dir, binary, config]
+                 'leleka-preflight', working_dir, binary, config]
     try:
         raw = runner(host, arguments)
         if len(raw.encode('utf-8')) > 65536:

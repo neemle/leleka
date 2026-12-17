@@ -18,7 +18,7 @@ B = 'GPU-00000000-0000-0000-0000-000000000002'
 def main():
     binary = str(Path(sys.argv[1]).resolve())
     assert sys.platform == 'linux', 'Linux-only isolated admission fixture'
-    with tempfile.TemporaryDirectory(prefix='strata-cuda-memory-') as temp:
+    with tempfile.TemporaryDirectory(prefix='leleka-cuda-memory-') as temp:
         root = Path(temp)
         probe = root / 'nvidia-smi'
         probe.write_text('''#!/usr/bin/env python3

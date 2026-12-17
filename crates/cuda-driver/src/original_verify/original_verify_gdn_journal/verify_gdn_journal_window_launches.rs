@@ -145,7 +145,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
             ],
         )
     }
-    /// Literal `gpu_stamp(prof_, l*33+i, cs)` of `STRATA_VERIFY_PROFILE`; recorded for group 0 only
+    /// Literal `gpu_stamp(prof_, l*33+i, cs)` of `LELEKA_VERIFY_PROFILE`; recorded for group 0 only
     /// and a no-op when the profile is off, so the captured graph is Original's either way.
     pub fn capture_stamp(&self, capture: &mut OriginalCapture<'_, 'ctx>, layer: usize, stage: usize) -> Result<()> {
         let Some(b) = self.physical.prof.as_ref() else { return Ok(()) };

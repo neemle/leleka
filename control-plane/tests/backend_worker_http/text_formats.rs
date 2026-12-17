@@ -71,8 +71,8 @@ async fn text_the_contract_cannot_carry_is_refused_not_dropped() {
     let budget = body(json!({"reasoning": {"effort": "high"}, "reasoning_budget_tokens": 5}));
     assert_refused(&stack, budget, &["reasoning_budget_tokens", "unsupported_request_field"]).await;
     // Per-request engine tuning is not part of the contract.
-    let tune = body(json!({"strata_tune": {"pcie_frac": 0.5}}));
-    assert_refused(&stack, tune, &["strata_tune"]).await;
+    let tune = body(json!({"engine_tune": {"pcie_frac": 0.5}}));
+    assert_refused(&stack, tune, &["engine_tune"]).await;
     // Sampling that is not exact thousandths is refused like the daemon does.
     let sampling = body(json!({"temperature": 0.0005}));
     assert_refused(&stack, sampling, &["temperature"]).await;

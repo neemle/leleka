@@ -130,7 +130,7 @@ fn run_window<E: OriginalSpecEngine>(
     };
     match admit_outputs(engine, round, &v, vocabulary) {
         Err(e) => Err((e, Some(v))),
-        // the debug injection of upstream's STRATA_NAN_INJECT: the n-th checked window (first `times` attempts) reads
+        // the debug injection of upstream's LELEKA_NAN_INJECT: the n-th checked window (first `times` attempts) reads
         // as non-finite
         Ok(()) => {
             if guard.injects(windows_checked, attempt) {
@@ -200,7 +200,7 @@ impl OriginalSpecController {
         Ok(true)
     }
 
-    /// NaN guard (upstream STRATA_NAN_GUARD, f332a855 / 894f133b): a window whose logits or stage outputs are not
+    /// NaN guard (upstream LELEKA_NAN_GUARD, f332a855 / 894f133b): a window whose logits or stage outputs are not
     /// finite is run again from
     /// this round's checkpoints instead of failing the request. Nothing of the window is committed or emitted before
     /// it passed, and the

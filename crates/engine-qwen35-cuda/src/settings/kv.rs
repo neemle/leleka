@@ -13,7 +13,7 @@ pub(crate) const FOOTPRINT_LEGACY_ON: [&str; 4] = ["1", "on", "yes", "true"];
 pub(crate) struct KvSettings {
     /// `LELEKA_PREFILL_STREAM`: on unless exactly `0` (the per-layer copy ring is the alternative).
     pub(crate) prefill_stream: bool,
-    /// `STRATA_PREFILL_STREAM_MIN`: the smallest chunk that streams, a trimmed `usize`, 4096 otherwise.
+    /// `LELEKA_PREFILL_STREAM_MIN`: the smallest chunk that streams, a trimmed `usize`, 4096 otherwise.
     pub(crate) prefill_stream_min: usize,
     /// `LELEKA_PREFILL_MOE_SPAN_CACHE`: on unless exactly `0`.
     pub(crate) prefill_moe_span_cache: bool,
@@ -35,7 +35,7 @@ pub(crate) struct KvSettings {
     pub(crate) ple_ahead_verify: bool,
     /// `LELEKA_PREFIX_RETENTION_S`: session retention in seconds, a trimmed `u64`.
     pub(crate) prefix_retention_s: Option<u64>,
-    /// `STRATA_CKPT_REREAD` is set (to anything).
+    /// `LELEKA_CKPT_REREAD` is set (to anything).
     pub(crate) ckpt_reread: bool,
 }
 
@@ -43,7 +43,7 @@ impl KvSettings {
     pub(super) fn from_source(env: &impl EnvSource) -> Self {
         Self {
             prefill_stream: on_unless_zero(env, "LELEKA_PREFILL_STREAM"),
-            prefill_stream_min: trimmed_number::<usize>(env, "STRATA_PREFILL_STREAM_MIN").unwrap_or(4096),
+            prefill_stream_min: trimmed_number::<usize>(env, "LELEKA_PREFILL_STREAM_MIN").unwrap_or(4096),
             prefill_moe_span_cache: on_unless_zero(env, "LELEKA_PREFILL_MOE_SPAN_CACHE"),
             prefill_gdn_pool: on_unless_zero(env, "LELEKA_PREFILL_GDN_POOL"),
             prefill_gdn_mirror: on_unless_zero(env, "LELEKA_PREFILL_GDN_MIRROR"),
@@ -57,7 +57,7 @@ impl KvSettings {
             ple_ahead: ple_ahead(env.get("LELEKA_PLE_AHEAD").as_deref()),
             ple_ahead_verify: equals(env, "LELEKA_PLE_AHEAD_VERIFY", "1"),
             prefix_retention_s: trimmed_number::<u64>(env, "LELEKA_PREFIX_RETENTION_S"),
-            ckpt_reread: env.is_set("STRATA_CKPT_REREAD"),
+            ckpt_reread: env.is_set("LELEKA_CKPT_REREAD"),
         }
     }
 }

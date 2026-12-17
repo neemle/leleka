@@ -7,9 +7,9 @@ use super::{
     OriginalVerifyGraphResources, OriginalVerifyProfile, Result, combine, diag, window_plan,
 };
 
-/// `STRATA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
+/// `LELEKA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
 pub(super) fn commit_sync_forced() -> bool {
-    crate::settings::STRATA_COMMIT_SYNC.get()
+    crate::settings::LELEKA_COMMIT_SYNC.get()
 }
 impl OriginalVerifyCpuSink<'_, '_> {
     pub fn with_output<R>(&mut self, produce: impl FnOnce(&mut [f32]) -> Result<R>) -> Result<R> {
@@ -33,7 +33,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     fn open(&mut self, context: &'ctx Context<'ctx>, geometry: OriginalVerifyGeometry) -> Result<()> {
         self.bank = Some(context.original_verify_bank(geometry)?);
         // #267 test hook, off unless set: withhold the last layer's flag in the N-th window (1-based).
-        self.test_stall = crate::settings::var("STRATA_TEST_VERIFY_STALL")
+        self.test_stall = crate::settings::var("LELEKA_TEST_VERIFY_STALL")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(0);

@@ -36,9 +36,9 @@ pub(super) fn project_inner<'ctx>(
 }
 
 fn observe_adaptive(binding: &ModelBinding, rows: &[ChunkFfnRow], cache: &mut MoeWeightCache<'_>) -> Result<()> {
-    cache.poll_strata_adaptive(binding, false)?;
+    cache.poll_adaptive(binding, false)?;
     for row in rows {
-        cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
+        cache.observe_adaptive_row(binding, &row.row().weights)?;
     }
     Ok(())
 }

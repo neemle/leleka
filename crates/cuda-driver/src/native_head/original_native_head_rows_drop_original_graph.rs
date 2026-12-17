@@ -181,7 +181,7 @@ impl<'ctx> EmbedOwned<'ctx> {
                 admission(context, bytes)?;
                 self.device = Some(context.allocate(bytes)?);
                 self.device.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(payload)?;
-                eprintln!("strata: native embedding: cannot pin {} MiB, kept in VRAM instead", bytes >> 20);
+                eprintln!("leleka: native embedding: cannot pin {} MiB, kept in VRAM instead", bytes >> 20);
             }
             Err(error) => return Err(error),
         }

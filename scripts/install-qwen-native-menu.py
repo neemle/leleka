@@ -7,19 +7,19 @@ import os
 from pathlib import Path
 import tempfile
 
-MARKER = '# Strata Next native picker integration v1'
-PROFILE_MARKER = '# Strata Next native picker profile integration v1'
-HELPER_MARKER = '# Strata Next native picker profile v1'
-NATIVE = '''STRATA_SWITCH_HELPER = '/home/para/.cache/leleka-api/model-switch.py'
-STRATA_NATIVE_MODEL = dict(id='strata-native',
+MARKER = '# Leleka native picker integration v1'
+PROFILE_MARKER = '# Leleka native picker profile integration v1'
+HELPER_MARKER = '# Leleka native picker profile v1'
+NATIVE = '''LELEKA_SWITCH_HELPER = '/home/para/.cache/leleka-api/model-switch.py'
+LELEKA_NATIVE_MODEL = dict(id='leleka-native',
     label='Flash-Next IQ3_S · Native Responses · автоматичне перемикання',
-    backend='strata-native', maxContext=262144, bytes=84525205664)
+    backend='leleka-native', maxContext=262144, bytes=84525205664)
 
 
-def start_strata_native(args):
+def start_leleka_native(args):
     if args.layout not in (None, '1x256') or args.kv_cache not in (None, 'q8_0') or args.kv_mode != 'with-key':
-        raise RuntimeError('strata-native: чинний профіль 1x256 · INT8 K+V; для іншого режиму вибери відповідний профіль')
-    target = dict(backend='strata-native', url='http://127.0.0.1:18084', key_file=None, managed=False)
+        raise RuntimeError('leleka-native: чинний профіль 1x256 · INT8 K+V; для іншого режиму вибери відповідний профіль')
+    target = dict(backend='leleka-native', url='http://127.0.0.1:18084', key_file=None, managed=False)
     validate_connection(target)
     import socket
     with socket.socket() as probe:
@@ -30,16 +30,16 @@ def start_strata_native(args):
                         '-o', 'ConnectTimeout=8', '-L', '127.0.0.1:18084:127.0.0.1:18082', HOST],
                        check=True, timeout=15)
     remote('start', {'backend': 'native', 'waitSeconds': args.wait_seconds},
-           stream=True, helper=STRATA_SWITCH_HELPER)
+           stream=True, helper=LELEKA_SWITCH_HELPER)
     try:
         state = discover(target)
     except (OSError, ValueError, KeyError, RuntimeError):
         raise RuntimeError('Native runtime недоступний або не готовий на 127.0.0.1:18084. Перевір endpoint і SSH tunnel; профіль harness не змінено.') from None
-    if state.get('model') != 'strata-native-iq3-s':
-        raise RuntimeError('Native endpoint має іншу модель; скористайся connect strata-native з явним URL')
+    if state.get('model') != 'leleka-native-iq3-s':
+        raise RuntimeError('Native endpoint має іншу модель; скористайся connect leleka-native з явним URL')
     configure(state)
     atomic(PROFILE / 'connection.json', json.dumps(target, indent=2) + '\\n')
-    print('Готово: strata-native · 1 × 256К · INT8 K+V · Responses API. Запускай codex-qwen.')
+    print('Готово: leleka-native · 1 × 256К · INT8 K+V · Responses API. Запускай codex-qwen.')
 
 
 '''
@@ -48,7 +48,7 @@ def start_strata_native(args):
 def profile_patch(text):
     if PROFILE_MARKER in text:
         return text
-    anchor = "    target = dict(backend='strata-native', url='http://127.0.0.1:18084', key_file=None, managed=False)\n"
+    anchor = "    target = dict(backend='leleka-native', url='http://127.0.0.1:18084', key_file=None, managed=False)\n"
     if text.count(anchor) != 1:
         raise RuntimeError('Launcher changed: native profile anchor mismatch')
     text = text.replace(anchor, "    from qwen_native_profile import attach\n"
@@ -59,8 +59,8 @@ def profile_patch(text):
                         'Flash-Next IQ3_S · Native Responses · вибір підключення')
     text = text.replace('native endpoint 127.0.0.1:18084; автоматичне перемикання',
                         'налаштоване native-підключення або кероване перемикання')
-    text = text.replace('Native використовує підготовлений IQ3_S pack; start strata-native автоматично перемикає runtime.',
-                        'Native використовує підготовлений IQ3_S pack; start strata-native обирає налаштоване підключення.')
+    text = text.replace('Native використовує підготовлений IQ3_S pack; start leleka-native автоматично перемикає runtime.',
+                        'Native використовує підготовлений IQ3_S pack; start leleka-native обирає налаштоване підключення.')
     text += '\n' + PROFILE_MARKER + '\n'
     ast.parse(text)
     return text
@@ -69,7 +69,7 @@ def profile_patch(text):
 def patched(original):
     if MARKER in original:
         return profile_patch(original)
-    if '# Strata Next native bearer file integration v1' not in original:
+    if '# Leleka native bearer file integration v1' not in original:
         raise RuntimeError('Install native Responses integration first')
     text = original
     def replace(old, new, count=1):
@@ -78,23 +78,23 @@ def patched(original):
             raise RuntimeError('Launcher changed: native picker anchor mismatch')
         text = text.replace(old, new)
     replace('def start_strata(args):\n', NATIVE + 'def start_strata(args):\n')
-    replace('[*registry(), STRATA_MODEL, *STRATA_AGENT_MODELS]',
-            '[*registry(), STRATA_MODEL, *STRATA_AGENT_MODELS, STRATA_NATIVE_MODEL]', count=2)
+    replace('[*registry(), LELEKA_MODEL, *LELEKA_AGENT_MODELS]',
+            '[*registry(), LELEKA_MODEL, *LELEKA_AGENT_MODELS, LELEKA_NATIVE_MODEL]', count=2)
     replace("        if model.get('backend') == 'strata': modes = '1x256 · KV int8 · окремий рушій Strata'",
-            "        if model.get('backend') == 'strata-native': modes = '1x256 · INT8 K+V · native endpoint 127.0.0.1:18084; автоматичне перемикання'\n"
+            "        if model.get('backend') == 'leleka-native': modes = '1x256 · INT8 K+V · native endpoint 127.0.0.1:18084; автоматичне перемикання'\n"
             "        if model.get('backend') == 'strata': modes = '1x256 · KV int8 · окремий рушій Strata'")
     replace("        if model.get('backend') == 'strata-agent': return start_strata_agent(args, model)",
-            "        if model.get('backend') == 'strata-native': return start_strata_native(args)\n"
+            "        if model.get('backend') == 'leleka-native': return start_leleka_native(args)\n"
             "        if model.get('backend') == 'strata-agent': return start_strata_agent(args, model)")
     replace("        if model.get('backend') == 'strata-agent':\n",
-            "        if model.get('backend') == 'strata-native':\n"
-            "            print('Native використовує підготовлений IQ3_S pack; start strata-native автоматично перемикає runtime.')\n"
+            "        if model.get('backend') == 'leleka-native':\n"
+            "            print('Native використовує підготовлений IQ3_S pack; start leleka-native автоматично перемикає runtime.')\n"
             "            return\n"
             "        if model.get('backend') == 'strata-agent':\n")
     replace("    proc = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', HOST,",
-            "    switches = {REMOTE: 'llama', '/home/para/inference/codex-qwen/strata_remote.py': 'strata', STRATA_AGENT_HELPER: 'agent'}\n"
+            "    switches = {REMOTE: 'llama', '/home/para/inference/codex-qwen/strata_remote.py': 'strata', LELEKA_AGENT_HELPER: 'agent'}\n"
             "    if action == 'start' and helper in switches:\n"
-            "        return remote('start', dict(payload or {}, backend=switches[helper]), stream=True, helper=STRATA_SWITCH_HELPER)\n"
+            "        return remote('start', dict(payload or {}, backend=switches[helper]), stream=True, helper=LELEKA_SWITCH_HELPER)\n"
             "    proc = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', HOST,")
     replace("strata_remote('start', {'days': args.days})", "strata_remote('start', {'days': args.days, 'waitSeconds': args.wait_seconds})", count=2)
     replace("strata_agent_remote('start', {'profile': model['id']})", "strata_agent_remote('start', {'profile': model['id'], 'waitSeconds': args.wait_seconds})")

@@ -6,7 +6,7 @@
 //!
 //! What the Original selects (CUDA build; `qsa_prompt_attn_batch` in the order it tests):
 //!   * `n_q <= 0` -> success with nothing launched (not modelled: callers pass `t >= 1`);
-//!   * the device's compute capability is read with its minor (`10 * major + minor`; STRATA_QSA_WARP=1|attn forces
+//!   * the device's compute capability is read with its minor (`10 * major + minor`; LELEKA_QSA_WARP=1|attn forces
 //!     75); `cc < 75` -> `false`, the caller runs the decode kernel (`qsa_decode_attn_batch`);
 //!   * Q4_0 K pool, `head_dim != 256`, `n_head != 12 * n_head_kv`, `cap <= 0`, null ids / steps / page table
 //!     -> `false`;

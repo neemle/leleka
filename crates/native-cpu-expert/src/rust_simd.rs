@@ -53,12 +53,12 @@ pub(super) fn dispatch() -> &'static Dispatch {
 pub(super) fn dispatch_from_environment() -> Dispatch {
     let avx512 = avx512_ok();
     Dispatch {
-        iq512: avx512 && crate::settings::var_os("STRATA_NO_IQ512").is_none(),
-        iq256: crate::settings::var_os("STRATA_NO_IQ256").is_none(),
-        iq4nl: crate::settings::var_os("STRATA_NO_IQ4NL").is_none(),
-        mt_min: crate::settings::var("STRATA_IQ_MT_MIN").map(|s| atoi(&s)).unwrap_or(2),
-        gather: crate::settings::var_os("STRATA_IQ_GATHER").is_some(),
-        prefetch: crate::settings::var("STRATA_IQ_PREFETCH").map(|s| atoi(&s)).unwrap_or(2048),
+        iq512: avx512 && crate::settings::var_os("LELEKA_NO_IQ512").is_none(),
+        iq256: crate::settings::var_os("LELEKA_NO_IQ256").is_none(),
+        iq4nl: crate::settings::var_os("LELEKA_NO_IQ4NL").is_none(),
+        mt_min: crate::settings::var("LELEKA_IQ_MT_MIN").map(|s| atoi(&s)).unwrap_or(2),
+        gather: crate::settings::var_os("LELEKA_IQ_GATHER").is_some(),
+        prefetch: crate::settings::var("LELEKA_IQ_PREFETCH").map(|s| atoi(&s)).unwrap_or(2048),
         avx512,
     }
 }
@@ -82,7 +82,7 @@ pub(super) fn avx512_ok() -> bool {
     crate::settings::HOST_AVX512.get()
 }
 pub(super) fn probe_avx512() -> bool {
-    if crate::settings::var("STRATA_FORCE_AVX2").is_ok_and(|v| v.as_bytes().first() == Some(&b'1')) {
+    if crate::settings::var("LELEKA_FORCE_AVX2").is_ok_and(|v| v.as_bytes().first() == Some(&b'1')) {
         return false;
     }
     // SAFETY: same Original CPUID/OSXSAVE/XCR0 gate, plus wrapper's DQ refusal.

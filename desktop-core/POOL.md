@@ -17,7 +17,7 @@ loopback worker. Never commit real configurations or credentials.
 
 ```sh
 cargo build --locked --manifest-path desktop-core/Cargo.toml
-desktop-core/target/debug/strata-desktop gateway /absolute/private/pool.json
+desktop-core/target/debug/leleka-desktop gateway /absolute/private/pool.json
 ```
 
 Configure the harness base URL as `http://127.0.0.1:18765/v1`, its bearer token as
@@ -26,7 +26,7 @@ alias such as `coding-pool`. The gateway exposes authenticated `/v1/models`,
 `/v1/responses` and `/pool/status`. Exact deployment IDs never substitute models.
 An alias explicitly permits any of its members; choose equivalent models or
 accept the heterogeneous selection policy intentionally. Backend model IDs are
-sent upstream and retained in responses; `x-strata-deployment` identifies routing.
+sent upstream and retained in responses; `x-leleka-deployment` identifies routing.
 
 ## Admission and streams
 

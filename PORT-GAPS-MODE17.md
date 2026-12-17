@@ -20,7 +20,7 @@ This is a bounded core-path ledger, not a whole-project completion certificate.
 - `native_head.rs` / `output_native.rs` retain unchanged head weights and real
   mapped/fallback embedding, T1..8 head rows, request sampling/history and MTP
   head-weight loans. `model-format/src/gguf_native_head.rs` has shard/architecture
-  and `strata-embd` override parsing. The owners are bound by `OriginalServeStack`/`OriginalServeHost`
+  and `leleka-embd` override parsing. The owners are bound by `OriginalServeStack`/`OriginalServeHost`
   (see spec node original-serve.md); the remaining gap is the unbound window producers and the GPU run.
 - NativeHead's earlier penalties-off empty-history refusal is already corrected
   in current `native_head.rs:140..158`; do not reopen that stale finding.

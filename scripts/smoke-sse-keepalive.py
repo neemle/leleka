@@ -31,7 +31,7 @@ def is_heartbeat(kind, event):
 
 
 def check(binary, kind, fixture, replay):
-    with tempfile.TemporaryDirectory(prefix='strata-sse-idle-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-sse-idle-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         text = '{"ok":true}' if kind == 'structured' else 'A'
@@ -77,10 +77,10 @@ while True:
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}', 'STRATA_MODEL_ID': 'fixture',
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_MAX_IN_FLIGHT_REQUESTS': '1',
-               'STRATA_MAX_WORKER_RESTARTS': '0'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}', 'LELEKA_MODEL_ID': 'fixture',
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_MAX_IN_FLIGHT_REQUESTS': '1',
+               'LELEKA_MAX_WORKER_RESTARTS': '0'}
 
         def open_request(method, target, payload=None):
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=22)
@@ -112,7 +112,7 @@ while True:
                     assert 13 <= time.monotonic() - started < 22, (kind, 'idle interval')
                     return body.decode()
 
-        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
+        env = fixture.runtime_stack(env, root)  # no-op unless LELEKA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs,
                                        start_new_session=True)

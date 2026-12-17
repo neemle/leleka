@@ -114,10 +114,10 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
     }
 
     pub(super) fn observe_rows(&self, cache: &mut MoeWeightCache<'ctx>) -> Result<()> {
-        cache.poll_strata_adaptive(self.binding, false)?;
+        cache.poll_adaptive(self.binding, false)?;
         for (index, row) in self.rows.iter().enumerate() {
             self.txn.validate_ffn_row(self.txn.micro_row_index(index)?, self.layer, row)?;
-            cache.observe_strata_adaptive_row(self.binding, &row.row().weights)?;
+            cache.observe_adaptive_row(self.binding, &row.row().weights)?;
         }
         Ok(())
     }
@@ -135,7 +135,7 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
             let row = self.rows.get(first.row).ok_or(Error::IdentityMismatch)?;
             out.maximum_charge = out.maximum_charge.max(self.expert_charge(row, &first, expert)?);
             let selection = MoeExpertSelection::Routed { slot: first.slot };
-            out.resident[expert] = cache.strata_adaptive_resident(self.binding, &row.row().weights, selection)?;
+            out.resident[expert] = cache.adaptive_resident(self.binding, &row.row().weights, selection)?;
             if !out.resident[expert] {
                 out.misses[out.miss_count] = expert;
                 out.miss_count += 1;

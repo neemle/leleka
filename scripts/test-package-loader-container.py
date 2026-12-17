@@ -17,14 +17,14 @@ class LoaderContainerTests(unittest.TestCase):
         runtime_spec.loader.exec_module(runtime)
 
         def probes():
-            containers = set(runtime.docker('ps', '-a', '--filter', 'name=strata-package-probe-',
+            containers = set(runtime.docker('ps', '-a', '--filter', 'name=leleka-package-probe-',
                                       '--format', '{{.ID}}').stdout.splitlines())
-            volumes = set(runtime.docker('volume', 'ls', '--filter', 'name=strata-package-probe-',
+            volumes = set(runtime.docker('volume', 'ls', '--filter', 'name=leleka-package-probe-',
                                         '--format', '{{.Name}}').stdout.splitlines())
             return containers, volumes
 
         before = probes()
-        with tempfile.TemporaryDirectory(prefix='strata-loader-contract-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='leleka-loader-contract-') as tmp:
             binary, config = Path(tmp) / 'cli', Path(tmp) / 'config'
             config.write_text('{"engine":{"executable":"@embedded"},"engine_probe":true}')
             binary.write_text('#!/bin/sh\n'

@@ -7,12 +7,12 @@ use super::{BTreeMap, Map, Settings, Value, falsy, json};
 pub(super) fn parse_config(name: &str, config: &Value, location: &str) -> Result<Map<String, Value>, String> {
     let Some(object) = config.as_object() else {
         return Err(format!(
-            "[strata] {location}: MCP server {} must be an object with \"command\" or \"url\"",
+            "[leleka] {location}: MCP server {} must be an object with \"command\" or \"url\"",
             leleka_serving_policy::shared::py_str_repr(name)
         ));
     };
     let quoted = leleka_serving_policy::shared::py_str_repr(name);
-    let prefix = format!("[strata] {location}: MCP server {quoted}");
+    let prefix = format!("[leleka] {location}: MCP server {quoted}");
     let problem = if object.get("url").is_some_and(|v| !falsy(v)) {
         url_problem(object, &prefix)
     } else {
@@ -34,7 +34,7 @@ fn url_problem(object: &Map<String, Value>, prefix: &str) -> Option<String> {
     if object.get("type") == Some(&json!("sse")) {
         return Some(format!(
             concat!(
-                "{} uses the old SSE transport (\"type\": \"sse\"); Strata speaks Streamable HTTP - ",
+                "{} uses the old SSE transport (\"type\": \"sse\"); Leleka speaks Streamable HTTP - ",
                 "most servers offer it at /mcp"
             ),
             prefix
@@ -68,7 +68,7 @@ pub fn servers_from(block: &Value, location: &str) -> Result<BTreeMap<String, Ma
             }
         }
         _ => {
-            return Err(format!("[strata] {location}: the MCP servers must be an object {{\"name\": {{...}}}}"));
+            return Err(format!("[leleka] {location}: the MCP servers must be an object {{\"name\": {{...}}}}"));
         }
     }
     Ok(out)
@@ -76,7 +76,7 @@ pub fn servers_from(block: &Value, location: &str) -> Result<BTreeMap<String, Ma
 
 /// The message for a bad `mcp.<key>` setting.
 fn bad_setting(key: &str, value: &Value, expected: &str) -> String {
-    format!("[strata] config mcp.{key}={}: {expected}", leleka_serving_policy::shared::py_repr(value))
+    format!("[leleka] config mcp.{key}={}: {expected}", leleka_serving_policy::shared::py_repr(value))
 }
 
 /// A number of seconds above zero (finite, and a JSON number rather than a string).

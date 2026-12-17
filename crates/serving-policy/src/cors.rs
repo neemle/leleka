@@ -17,7 +17,7 @@ use crate::shared::py_str_repr;
 pub const DEFAULT_ALLOW_HEADERS: &str = "Authorization, Content-Type, x-api-key, anthropic-version, anthropic-beta";
 
 fn not_an_origin_list(key: &str) -> String {
-    format!("[strata] {key}: expected an origin or a list of origins")
+    format!("[leleka] {key}: expected an origin or a list of origins")
 }
 
 /// The entries of the configured value (none when it is unset or empty).
@@ -49,7 +49,7 @@ fn checked_origin(item: &Value, key: &str, wildcard: bool) -> Result<String, Str
         return Ok(origin.to_owned());
     }
     Err(format!(
-        "[strata] {key}: {} is not an origin like https://chat.example.com{}",
+        "[leleka] {key}: {} is not an origin like https://chat.example.com{}",
         py_str_repr(origin),
         if wildcard { "" } else { " (no wildcards here)" }
     ))
@@ -152,7 +152,7 @@ impl OwnPageError {
         match self {
             Self::NotJson => "send application/json".to_owned(),
             Self::ForeignOrigin(what) => {
-                format!("{what} only from Strata's own page (or an origin in the config's trusted_origins)")
+                format!("{what} only from Leleka's own page (or an origin in the config's trusted_origins)")
             }
         }
     }
@@ -232,7 +232,7 @@ mod tests {
     }
 
     fn own_page_ok(content_type: Option<&str>, origin: Option<&str>, host: Option<&str>) -> Result<(), OwnPageError> {
-        let trusted = vec!["https://strata.example.com".to_owned()];
+        let trusted = vec!["https://leleka.example.com".to_owned()];
         own_page("x", content_type, origin, host, &trusted)
     }
 
@@ -244,7 +244,7 @@ mod tests {
             ok(Some("application/json; charset=utf-8"), Some("http://localhost:8080"), Some("localhost:8080")),
             Ok(())
         );
-        assert_eq!(ok(Some("application/json"), Some("https://strata.example.com/"), Some("localhost:8080")), Ok(()));
+        assert_eq!(ok(Some("application/json"), Some("https://leleka.example.com/"), Some("localhost:8080")), Ok(()));
         assert_eq!(ok(Some("text/plain"), None, None), Err(OwnPageError::NotJson));
         assert_eq!(ok(None, None, None), Err(OwnPageError::NotJson));
         assert_foreign_origin_is_refused();
@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(foreign.as_ref().unwrap_err().status(), 403);
         assert_eq!(
             foreign.unwrap_err().message(),
-            "x only from Strata's own page (or an origin in the config's trusted_origins)"
+            "x only from Leleka's own page (or an origin in the config's trusted_origins)"
         );
     }
 }

@@ -64,7 +64,7 @@ pub(super) fn remote_command(target: &Target, pins: &Pins, prepared: Option<&Pre
     let action = if prepared.is_some() { "install" } else { "activate" };
     let (size, profile_size) = prepared.map(|p| (p.size, p.profile.len())).unwrap_or_default();
     format!(
-        "sh -c {} strata-install {action} {} {os} {arch} {binary_hash} {profile_hash} {release} {size} {profile_size}",
+        "sh -c {} leleka-install {action} {} {os} {arch} {binary_hash} {profile_hash} {release} {size} {profile_size}",
         quote(SCRIPT),
         target.slot
     )

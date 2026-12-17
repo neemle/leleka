@@ -98,9 +98,9 @@ mod platform {
         // action of the process-entry leaf (src/bin/native_expert_parity.rs `fn main`), before
         // Driver::load/create_context (CUDA starts threads) or any native pool thread exists.
         // `pub fn main` must therefore never be called from a multithreaded host.
-        if std::env::var_os("STRATA_IQ_MT_MIN").is_none() {
+        if std::env::var_os("LELEKA_IQ_MT_MIN").is_none() {
             unsafe {
-                std::env::set_var("STRATA_IQ_MT_MIN", "1");
+                std::env::set_var("LELEKA_IQ_MT_MIN", "1");
             }
         }
         match run_with_context(&args) {
@@ -121,7 +121,7 @@ mod platform {
             .map_err(|e| e.to_string())?;
         // All expert owners die inside run; actual Context is closed afterwards.
         // SAFETY: `run`'s contract asks for process entry before any thread; the CUDA context above
-        // violates that, which is benign only because STRATA_IQ_MT_MIN was set above, so run()'s
+        // violates that, which is benign only because LELEKA_IQ_MT_MIN was set above, so run()'s
         // absent-only setenv branch is never taken.
         let code = unsafe { rust_bench_frontend::run(args, || NativeGpu::new(&context)) };
         let close = context.close().map_err(|e| e.to_string());

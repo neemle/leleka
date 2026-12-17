@@ -247,7 +247,13 @@ mod extents;
 pub use extents::{
     CensusRecord, EXTENT_ALIGN, Extent, KarCensus, PLE_EXTENTS_SHA256, PLE_PART_NAMES, PLE_PLANES, PLE_ROW_PLANE_BYTES,
     PLE_ROW_SCALE_BYTES, PartReads, RecordClass, ServeReads, digest_extents, digest_extents_with, extents_bytes,
-    extents_cover, extents_overlap, normalize_extents,
+    extents_cover, extents_digest_state, extents_overlap, normalize_extents,
+};
+
+mod rename_parts;
+pub use rename_parts::{
+    ArchiveState, Digests, Direction, NamePatch, PLE_PART_NAMES_LEGACY, Plan, Region, RenameError, apply,
+    archive_sha256, digests, plan, verify_after,
 };
 
 #[cfg(test)]

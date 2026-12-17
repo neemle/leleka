@@ -6,13 +6,13 @@ use super::{
 };
 
 pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
-    let strata = ctx.paths.bin("leleka-api");
+    let api = ctx.paths.bin("leleka-api");
     let log = ctx.paths.logs().join("install.log");
     let model_dir = ctx.paths.model_dir().display().to_string();
     if ctx.opts.fetch {
-        run_tool("model fetch", &strata, &model_args("fetch", &model_dir), &log).await?;
+        run_tool("model fetch", &api, &model_args("fetch", &model_dir), &log).await?;
     }
-    run_tool("model verify", &strata, &model_args("verify", &model_dir), &log).await?;
+    run_tool("model verify", &api, &model_args("verify", &model_dir), &log).await?;
     write_stamp(
         &stamp_path(&ctx.paths, "model"),
         "gguf shards verified by `model verify`",
@@ -44,7 +44,7 @@ pub async fn ensure_kar(ctx: &Context) -> Result<(), String> {
 
 /// Build the level-2 archive from the shards with the strict re-derivation.
 async fn derive_archive(ctx: &Context) -> Result<(), String> {
-    let strata = ctx.paths.bin("leleka-api");
+    let api = ctx.paths.bin("leleka-api");
     let log = ctx.paths.logs().join("install.log");
     let args: Vec<String> = [
         "model",
@@ -60,7 +60,7 @@ async fn derive_archive(ctx: &Context) -> Result<(), String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    run_tool("KAR archive", &strata, &args, &log).await?;
+    run_tool("KAR archive", &api, &args, &log).await?;
     // The tool fetched and verified the shards before it touched the archive.
     write_stamp(
         &stamp_path(&ctx.paths, "model"),

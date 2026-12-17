@@ -43,7 +43,7 @@ pub(super) unsafe fn kq_dot(kind: Kind, row: &[u8], act: &[&NativeActivation], w
         }
     }
 }
-/// `STRATA_KQ256`: route multi-token Q4_K / Q5 / Q8 rows through the 256-bit kq kernels.
+/// `LELEKA_KQ256`: route multi-token Q4_K / Q5 / Q8 rows through the 256-bit kq kernels.
 fn kq256_enabled() -> bool {
     crate::settings::KQ256.get()
 }

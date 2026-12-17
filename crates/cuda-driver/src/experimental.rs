@@ -29,9 +29,9 @@ pub enum Mode {
     KvQ40,
     /// `--kv k8v4`: INT8 keys, Q4_0 values. Lossy; not streamable.
     KvK8V4,
-    /// `STRATA_KV_ROT=1`: INT8 K/V through the orthonormal FWHT-256. Lossy.
+    /// `LELEKA_KV_ROT=1`: INT8 K/V through the orthonormal FWHT-256. Lossy.
     KvRotatedInt8,
-    /// `STRATA_KEYLESS_ROUTING=<artifact>`: V-only INT8 cache, keys rebuilt by RoPE, per-head query routing.
+    /// `LELEKA_KEYLESS_ROUTING=<artifact>`: V-only INT8 cache, keys rebuilt by RoPE, per-head query routing.
     KeylessVOnly,
     /// `--kv-resident N` (and its ring): KV pages stream between pinned host memory and a VRAM slot pool.
     KvStreamed,

@@ -149,7 +149,7 @@ fn part_layout(
 }
 
 fn part_name(tensor: &gguf::TensorInfo, number: u64, count: u64) -> String {
-    format!("{}#strata-part-{:03}-of-{:03}", tensor.name, number + 1, count)
+    format!("{}#leleka-part-{:03}-of-{:03}", tensor.name, number + 1, count)
 }
 
 /// The tensor's dimensions with the outermost one replaced by the part's row count.

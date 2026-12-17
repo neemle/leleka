@@ -135,7 +135,7 @@ impl ForkedChild {
 /// A directory name under the temp dir that no other test or process uses.
 fn unique_switch_root() -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
-        "strata-switch-test-{}-{}",
+        "leleka-switch-test-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ))

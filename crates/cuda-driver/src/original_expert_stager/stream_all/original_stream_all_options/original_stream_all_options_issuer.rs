@@ -1,4 +1,4 @@
-//! Issuer side of stream-all: options read from STRATA_PREFILL_* settings (minimum rows, issuer thread on/off),
+//! Issuer side of stream-all: options read from LELEKA_PREFILL_* settings (minimum rows, issuer thread on/off),
 //! event bank retirement, and the issuer thread that issues every copy job in ascending order.
 
 use super::{
@@ -21,11 +21,11 @@ impl OriginalStreamAllOptions {
             if negative { n.saturating_neg() } else { n }
         }
         Self {
-            minimum_rows: crate::settings::var("STRATA_PREFILL_STREAM_MIN")
+            minimum_rows: crate::settings::var("LELEKA_PREFILL_STREAM_MIN")
                 .ok()
                 .as_deref()
                 .map_or(1024, |s| atoi(s).max(0) as usize),
-            issuer: crate::settings::var("STRATA_PREFILL_ISSUER").ok().as_deref().is_none_or(|s| atoi(s) != 0),
+            issuer: crate::settings::var("LELEKA_PREFILL_ISSUER").ok().as_deref().is_none_or(|s| atoi(s) != 0),
         }
     }
     pub fn eligible(self, actual_rows: usize, actual_ring: usize) -> bool {

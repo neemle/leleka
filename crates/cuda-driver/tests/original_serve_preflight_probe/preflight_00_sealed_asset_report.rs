@@ -174,7 +174,7 @@ fn preflight_30_synthetic_mtp_full_owner() {
     let capacity = env_usize("PROBE_CAPACITY", 1024);
     let vocab = env_usize("PROBE_VOCAB", 248_320);
     let head_kind = env_usize("PROBE_HEAD_KIND", 21) as u32;
-    // the serve stack uses coupled = false unless STRATA_SPEC_COUPLED is set; run both layouts
+    // the serve stack uses coupled = false unless LELEKA_SPEC_COUPLED is set; run both layouts
     for coupled in [false, true] {
         eprintln!("PREFLIGHT ==== mtp owner coupled={coupled} max_t={mtp_max_t} capacity={capacity}");
         if let Some((ring, actor)) =

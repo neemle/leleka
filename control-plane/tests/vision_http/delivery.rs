@@ -39,7 +39,7 @@ async fn post_chat_pictures(h: &Harness) {
     let (status, body) = h
         .post(
             "/v1/chat/completions",
-            json!({"model": "strata-test", "max_tokens": 20, "messages": [{"role": "user", "content": [
+            json!({"model": "leleka-test", "max_tokens": 20, "messages": [{"role": "user", "content": [
                 {"type": "text", "text": "what is this?"},
                 {"type": "image_url", "image_url": {"url": data_url(1), "detail": "high"}},
                 {"type": "image_url", "image_url": data_url(2)},
@@ -55,7 +55,7 @@ async fn post_messages_picture(h: &Harness) {
     let (status, body) = h
         .post(
             "/v1/messages",
-            json!({"model": "strata-test", "max_tokens": 20, "messages": [{"role": "user", "content": [
+            json!({"model": "leleka-test", "max_tokens": 20, "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64(&png(3))}},
                 {"type": "text", "text": "and this?"},
             ]}]}),
@@ -70,7 +70,7 @@ async fn post_responses_picture(h: &Harness) {
     let (status, body) = h
         .post(
             "/v1/responses",
-            json!({"model": "strata-test", "max_output_tokens": 20, "store": false, "reasoning": {"effort": "none"},
+            json!({"model": "leleka-test", "max_output_tokens": 20, "store": false, "reasoning": {"effort": "none"},
                    "input": [{"role": "user", "content": [
                        {"type": "input_text", "text": "look"},
                        {"type": "input_image", "image_url": data_url(1)}]}]}),
@@ -125,7 +125,7 @@ async fn wait_for_request_files_removed(h: &Harness) {
 }
 
 async fn assert_text_requests_stay_gen(h: &Harness) {
-    let body = json!({"model": "strata-test", "max_tokens": 5, "messages": [{"role": "user", "content": "plain"}]});
+    let body = json!({"model": "leleka-test", "max_tokens": 5, "messages": [{"role": "user", "content": "plain"}]});
     let (status, _) = h.post("/v1/chat/completions", body).await;
     assert_eq!(status, 200);
     assert!(h.engine_lines().last().unwrap().starts_with("GEN "), "text requests stay GEN");
@@ -134,7 +134,7 @@ async fn assert_text_requests_stay_gen(h: &Harness) {
 /// streaming Chat with a picture
 async fn assert_streaming_picture_reaches_the_engine(h: &Harness) {
     let image = json!({"type": "image_url", "image_url": {"url": data_url(1)}});
-    let body = json!({"model": "strata-test", "max_tokens": 20, "stream": true,
+    let body = json!({"model": "leleka-test", "max_tokens": 20, "stream": true,
                       "messages": [{"role": "user", "content": [image]}]});
     let response = h
         .client

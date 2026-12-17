@@ -1,4 +1,4 @@
-//! Resident-source options (defaults, STRATA_PARTIAL_PIN settings), accessors of a file source blob (bytes, parts,
+//! Resident-source options (defaults, LELEKA_PARTIAL_PIN settings), accessors of a file source blob (bytes, parts,
 //! role sizes, pinned state, device alias), and the Context constructor that assembles a file expert source.
 
 use super::{
@@ -24,8 +24,8 @@ impl OriginalResidentOptions {
     /// the genuine operator policy/profile, not inferred from arbitrary bytes.
     pub fn from_environment() -> Self {
         Self {
-            partial_pin: crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0),
-            partial_pin_cap: abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref()),
+            partial_pin: crate::settings::var("LELEKA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0),
+            partial_pin_cap: abi::partial_pin_cap(crate::settings::var("LELEKA_PARTIAL_PIN_GIB").ok().as_deref()),
             ..Self::default()
         }
     }

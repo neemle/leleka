@@ -20,14 +20,14 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         build.file("src/ggml_msvc_stubs.c");
     }
-    build.compile("strata_ggml_quants");
+    build.compile("leleka_ggml_quants");
 }
 
 type BuildResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// The three variables that configure an embedded engine: all unset, or all set.
 const ENGINE_VARS: [&str; 3] =
-    ["STRATA_EMBED_ENGINE_PATH", "STRATA_EMBED_ENGINE_SHA256", "STRATA_EMBED_ENGINE_REVISION"];
+    ["LELEKA_EMBED_ENGINE_PATH", "LELEKA_EMBED_ENGINE_SHA256", "LELEKA_EMBED_ENGINE_REVISION"];
 
 fn embed_engine() -> BuildResult<()> {
     use std::{env, fs, path::PathBuf};
@@ -82,7 +82,7 @@ fn write_payload(
 /// All three variables must be set, and the target must be Linux.
 fn check_engine_config(values: &[Option<std::ffi::OsString>]) -> BuildResult<()> {
     if values.iter().any(Option::is_none) {
-        return Err("set all three STRATA_EMBED_ENGINE_PATH/SHA256/REVISION variables".into());
+        return Err("set all three LELEKA_EMBED_ENGINE_PATH/SHA256/REVISION variables".into());
     }
     if std::env::var("CARGO_CFG_TARGET_OS")? != "linux" {
         return Err("embedded engines require a Linux target".into());
@@ -90,7 +90,7 @@ fn check_engine_config(values: &[Option<std::ffi::OsString>]) -> BuildResult<()>
     Ok(())
 }
 
-/// The canonical engine path from `STRATA_EMBED_ENGINE_PATH`; cargo reruns when the file changes.
+/// The canonical engine path from `LELEKA_EMBED_ENGINE_PATH`; cargo reruns when the file changes.
 fn engine_path(value: &std::ffi::OsString) -> BuildResult<std::path::PathBuf> {
     let path = std::path::PathBuf::from(value).canonicalize()?;
     let printable = path.to_str().ok_or("engine path must be UTF-8")?;
@@ -101,7 +101,7 @@ fn engine_path(value: &std::ffi::OsString) -> BuildResult<std::path::PathBuf> {
     Ok(path)
 }
 
-/// Checks the configuration and opens the engine file named by `STRATA_EMBED_ENGINE_PATH`.
+/// Checks the configuration and opens the engine file named by `LELEKA_EMBED_ENGINE_PATH`.
 fn open_engine(values: &[Option<std::ffi::OsString>]) -> BuildResult<std::fs::File> {
     check_engine_config(values)?;
     let path = engine_path(values[0].as_ref().unwrap())?;
@@ -118,13 +118,13 @@ fn open_engine(values: &[Option<std::ffi::OsString>]) -> BuildResult<std::fs::Fi
 /// The assembler source that places the payload file in an immutable ELF section.
 fn engine_assembly(path: &str) -> String {
     format!(
-        ".section .rodata.strata_engine,\"a\"\n\
+        ".section .rodata.leleka_engine,\"a\"\n\
          .balign 16\n\
-         .global strata_embedded_engine_bytes\n\
-         .hidden strata_embedded_engine_bytes\n\
-         strata_embedded_engine_bytes:\n\
+         .global leleka_embedded_engine_bytes\n\
+         .hidden leleka_embedded_engine_bytes\n\
+         leleka_embedded_engine_bytes:\n\
          .incbin \"{path}\"\n\
-         .size strata_embedded_engine_bytes, .-strata_embedded_engine_bytes\n\
+         .size leleka_embedded_engine_bytes, .-leleka_embedded_engine_bytes\n\
          .section .note.GNU-stack,\"\"\n"
     )
 }
@@ -140,10 +140,10 @@ fn payload_declaration(output: &std::path::Path, payload_path: &std::path::Path,
     let path = path.replace('\\', "\\\\").replace('"', "\\\"");
     let assembly = output.join("embedded-engine.S");
     std::fs::write(&assembly, engine_assembly(&path))?;
-    cc::Build::new().file(assembly).compile("strata_embedded_payload");
+    cc::Build::new().file(assembly).compile("leleka_embedded_payload");
     Ok(format!(
-        "unsafe extern \"C\" {{ static strata_embedded_engine_bytes: [u8; {size}]; }}\n\
+        "unsafe extern \"C\" {{ static leleka_embedded_engine_bytes: [u8; {size}]; }}\n\
          // SAFETY: build.rs emits exactly {size} verified bytes in read-only storage.\n\
-         pub static BYTES: &[u8] = unsafe {{ &strata_embedded_engine_bytes }};\n"
+         pub static BYTES: &[u8] = unsafe {{ &leleka_embedded_engine_bytes }};\n"
     ))
 }

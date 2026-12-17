@@ -31,7 +31,7 @@ fn weather_payload() -> Value {
         "type":"object","properties":{"city":{"type":"string"},"days":{"type":"integer"}}
     });
     json!({
-        "model": "strata-local", "input": "Weather?", "reasoning": {"effort": "none"},
+        "model": "leleka-local", "input": "Weather?", "reasoning": {"effort": "none"},
         "tools": [{"type":"function","name":"lookup","description":"Check weather","parameters":parameters}]
     })
 }
@@ -65,7 +65,7 @@ fn nullable_payload(stream: bool, thinking: bool, valid: bool) -> Value {
         },"required":["id","empty","quoted","days"],"additionalProperties":false
     });
     json!({
-        "model":"strata-local", "input":"Lookup", "stream":stream,
+        "model":"leleka-local", "input":"Lookup", "stream":stream,
         "reasoning":{"effort":if thinking { "low" } else { "none" }},
         "tools":[{"type":"function","name":"lookup","strict":true,"parameters":parameters}],"store":false
     })
@@ -173,14 +173,14 @@ async fn assert_streamed_in_order(state: &AppState, observed: &[Value]) {
     assert_eq!(final_event["type"], "response.completed");
     assert_eq!(final_event["response"]["output"][0]["content"][0]["text"], "OK");
     let id = final_event["response"]["id"].as_str().unwrap();
-    assert!(state.services.responses.transcript(id, "strata-local").await.is_some());
+    assert!(state.services.responses.transcript(id, "leleka-local").await.is_some());
 }
 
 #[tokio::test]
 async fn streaming_endpoint_sends_text_before_done_and_finishes_in_order() {
     let (tokenizer, root) = test_tokenizer();
     let (state, mut received) = ready_state(&tokenizer).await;
-    let payload = json!({"model": "strata-local", "input": "Hello", "stream": true, "reasoning": {"effort": "none"}});
+    let payload = json!({"model": "leleka-local", "input": "Hello", "stream": true, "reasoning": {"effort": "none"}});
     let response = create(State(state.clone()), Ok(Json(payload))).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "text/event-stream");

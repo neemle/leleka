@@ -14,7 +14,7 @@
 //! verbatim (sequence builder, issue/give-back lambdas, stage_one, the walks, the PLE block, the fusion line) into a
 //! host harness with logging cuda stubs; `tests::*golden*` replays every scenario and compares text lines.
 //!
-//! Issue is modelled inline (`STRATA_PREFILL_ISSUER=0`). The threaded issuer thread makes the same copy-stream calls
+//! Issue is modelled inline (`LELEKA_PREFILL_ISSUER=0`). The threaded issuer thread makes the same copy-stream calls
 //! in the same order, gated by the same `consumed + ring` rule; only the interleaving with compute-stream calls on the
 //! host timeline differs, which no stream observes.
 //!
@@ -26,10 +26,10 @@ pub const STAGE: usize = 8;
 pub const RING_MAX: usize = 512;
 pub const DQ: usize = 2;
 pub const MMQ_GROUP: usize = 16;
-/// `stream_all_min()` default (STRATA_PREFILL_STREAM_MIN overrides).
+/// `stream_all_min()` default (LELEKA_PREFILL_STREAM_MIN overrides).
 pub const STREAM_ALL_MIN_DEFAULT: usize = 1024;
 
-/// Inputs of `ring_slots(T)` that are not the chunk size: the `STRATA_PREFILL_RING` value as parsed by `atoi`
+/// Inputs of `ring_slots(T)` that are not the chunk size: the `LELEKA_PREFILL_RING` value as parsed by `atoi`
 /// (`None` = unset), `g_ring_override` (`Prefill::set_ring_override`, 0 = none), `g_pinned_share`, the stream-all
 /// threshold.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -170,7 +170,7 @@ pub enum PlanError {
 pub struct StreamConfig {
     /// Slots of the layout's ring (`m.ring`).
     pub ring: usize,
-    /// The stager's pinned ring depth (`STRATA_STAGER_RING`, default 16).
+    /// The stager's pinned ring depth (`LELEKA_STAGER_RING`, default 16).
     pub stager_ring: usize,
     /// Rows of this chunk (`T`).
     pub rows: usize,

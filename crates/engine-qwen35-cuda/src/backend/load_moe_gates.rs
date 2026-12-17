@@ -16,8 +16,8 @@ fn close_refused<'c>(cache: MoeWeightCache<'c>, error: ForwardError) -> Cache<'c
 }
 
 pub(super) fn adaptive_moe<'c>(binding: &ModelBinding, context: &'c Context<'_>, bytes: &[u8]) -> Cache<'c> {
-    let cache = MoeWeightCache::new_native_strata_adaptive_shared_permanent_mapped(binding, context, bytes)?;
-    match cache.strata_adaptive_witness(binding) {
+    let cache = MoeWeightCache::new_native_adaptive_shared_permanent_mapped(binding, context, bytes)?;
+    match cache.adaptive_witness(binding) {
         Ok(witness) if adaptive_fresh(&witness) => Ok(cache),
         Ok(_) => close_refused(cache, ForwardError::IdentityMismatch),
         Err(primary) => close_refused(cache, primary),

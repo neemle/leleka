@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 internal static partial class CoreClient
 {
@@ -9,7 +9,7 @@ internal static partial class CoreClient
     private static RemoteConnection? selectedRemote;
     private static bool selectedLocal;
     public static string SourceLabel => selectedRemote is { } remote ? $"SSH · {remote.Host}" :
-        Environment.GetEnvironmentVariable("STRATA_NODE_ENDPOINT") != null && !selectedLocal ? "Налаштований вузол" : "Ваш комп’ютер";
+        Environment.GetEnvironmentVariable("LELEKA_NODE_ENDPOINT") != null && !selectedLocal ? "Налаштований вузол" : "Ваш комп’ютер";
 
     // Only before the management window/observers exist; never rebind pending UUIDs.
     public static async Task OpenSelection(RemoteConnection? remote, CancellationToken token)
@@ -42,10 +42,10 @@ internal static partial class CoreClient
     }
     private static string CoreExecutable()
     {
-        var executable = Environment.GetEnvironmentVariable("STRATA_DESKTOP_CORE")
-            ?? Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "strata-desktop.exe" : "strata-desktop");
+        var executable = Environment.GetEnvironmentVariable("LELEKA_DESKTOP_CORE")
+            ?? Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "leleka-desktop.exe" : "leleka-desktop");
         if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
-            throw new InvalidOperationException("Rust core не знайдено. Зберіть desktop-core або вкажіть абсолютний STRATA_DESKTOP_CORE.");
+            throw new InvalidOperationException("Rust core не знайдено. Зберіть desktop-core або вкажіть абсолютний LELEKA_DESKTOP_CORE.");
         return executable;
     }
     private static async Task<string?> BootstrapRemote(RemoteConnection remote, CancellationToken token)
@@ -58,8 +58,8 @@ internal static partial class CoreClient
         }};
         ownedAgent.StartInfo.ArgumentList.Add("ssh-tunnel");
         ownedAgent.StartInfo.ArgumentList.Add("--stdio-lifetime");
-        ownedAgent.StartInfo.Environment.Remove("STRATA_NODE_TOKEN");
-        ownedAgent.StartInfo.Environment.Remove("STRATA_BOOTSTRAP_TOKEN");
+        ownedAgent.StartInfo.Environment.Remove("LELEKA_NODE_TOKEN");
+        ownedAgent.StartInfo.Environment.Remove("LELEKA_BOOTSTRAP_TOKEN");
         ownedAgent.Start();
         _ = Drain(ownedAgent.StandardError);
         var config = new JsonObject {
@@ -84,7 +84,7 @@ internal static partial class CoreClient
         var ssh = config["ssh"]!;
         var remote = new RemoteConnection(ssh["host"]!.GetValue<string>(), ssh["user"]?.GetValue<string>(),
             ssh["port"]?.GetValue<int>() ?? 22, ssh["identity_file"]?.GetValue<string>(),
-            config["remote_port"]!.GetValue<int>(), Environment.GetEnvironmentVariable("STRATA_NODE_TOKEN")!);
+            config["remote_port"]!.GetValue<int>(), Environment.GetEnvironmentVariable("LELEKA_NODE_TOKEN")!);
         try {
             await OpenSelection(remote with { Token = new string('x', 64) }, CancellationToken.None);
             throw new InvalidOperationException("Incorrect credential accepted");

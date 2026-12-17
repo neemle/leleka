@@ -40,7 +40,7 @@ pub(crate) static PREFILL_ZERO_MEMSET: EnvSwitch =
 pub(crate) static QSA_LATE: EnvSwitch = EnvSwitch::new("LELEKA_QSA_LATE", rules::is_unset_or_not_zero);
 pub(crate) static RING_SERIALIZE: EnvSwitch = EnvSwitch::new("LELEKA_RING_SERIALIZE", rules::is_set_and_not_zero);
 pub(crate) static SM120_ATTN_DAILY_MTP: EnvSwitch = EnvSwitch::new("LELEKA_SM120_ATTN_DAILY_MTP", rules::is_one);
-pub(crate) static STRATA_COMMIT_SYNC: EnvSwitch = EnvSwitch::new("STRATA_COMMIT_SYNC", rules::is_set);
+pub(crate) static LELEKA_COMMIT_SYNC: EnvSwitch = EnvSwitch::new("LELEKA_COMMIT_SYNC", rules::is_set);
 pub(crate) static VRAM_LEDGER: EnvSwitch = EnvSwitch::new("LELEKA_VRAM_LEDGER", rules::is_one);
 pub(crate) static WINDOW_MODULE_CACHE: EnvSwitch =
     EnvSwitch::new("LELEKA_WINDOW_MODULE_CACHE", rules::is_unset_or_not_off);

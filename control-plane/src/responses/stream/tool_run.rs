@@ -168,7 +168,7 @@ impl ToolsRun {
         let message = failure_message(failure);
         log_generation_failure(&message);
         if let Some(text) = raw_text {
-            crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
+            crate::elog!("failed output (LELEKA_DEBUG_FAILED_OUTPUT): {text:?}");
         }
         let error = json!({"code": crate::memory_view::failure_code(&message), "message": message});
         let failed = failed_response(self.pending_response, error);

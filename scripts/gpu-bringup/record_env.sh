@@ -53,7 +53,7 @@ info = {
     "binaries_sha256": run("sh", "-c", f"cd {repo} && cat target/gpu-bringup/binaries.sha256 2>/dev/null"),
     "model_files": [dict(zip(("sha256", "bytes", "path"), l.split(None, 2))) for l in open(os.environ["DIGESTS"]).read().splitlines()],
     "relevant_env": {k: ("<set>" if any(s in k for s in ("TOKEN", "KEY", "SECRET")) else v)
-                     for k, v in os.environ.items() if k.startswith(("LELEKA_", "STRATA_", "CUDA_", "RUSTFLAGS", "CARGO_"))},
+                     for k, v in os.environ.items() if k.startswith(("LELEKA_", "CUDA_", "RUSTFLAGS", "CARGO_"))},
     "cache_state_note": "fill in by hand per run: cold (page cache dropped / first load) or warm",
 }
 json.dump(info, open(sys.argv[1], "w"), indent=2, sort_keys=True)

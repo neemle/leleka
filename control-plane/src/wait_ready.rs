@@ -135,7 +135,7 @@ impl Waiter {
         let mut url = self.options.url.clone();
         url.set_path(path);
         let request = if let Some(pid) = mutation_pid {
-            self.client.post(url).header("x-strata-expected-pid", pid.to_string())
+            self.client.post(url).header("x-leleka-expected-pid", pid.to_string())
         } else {
             self.client.get(url)
         };

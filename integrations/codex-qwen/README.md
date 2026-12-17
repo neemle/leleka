@@ -6,9 +6,9 @@ experimental profile; ordinary Strata continues to require `with-key`.
 The controller requires `--kv-mode without-key` when choosing this profile.
 
 Apply `v-only-profile.patch` to the matching controller version after preserving
-a private backup. Copy `scripts/strata-agent-profile.py` to the existing private
-helper location on the GPU host. Its executable and routing artifact paths
-must point to the tested private build and model-bound routing artifact.
+a private backup. The private helper location on the GPU host keeps its own
+executable and routing artifact paths, which must point to the tested private
+build and model-bound routing artifact.
 Weights, private server configurations and credentials are not part of this patch.
 
 `qwen-codex` and `qwen-codex-ctl` are equivalent names for the existing launchers.

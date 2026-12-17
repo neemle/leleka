@@ -23,7 +23,7 @@ def run(*args, check=True):
 
 def main():
     binary = Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix='strata-native-switch-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-native-switch-') as directory:
         root = Path(directory)
         fixture_spec = importlib.util.spec_from_file_location('fixture', Path(__file__).with_name('smoke-worker-cancel.py'))
         fixture = importlib.util.module_from_spec(fixture_spec); fixture_spec.loader.exec_module(fixture)

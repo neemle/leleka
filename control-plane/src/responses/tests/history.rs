@@ -130,7 +130,7 @@ fn assert_unpublished_stage_is_dropped(
 #[test]
 fn durable_history_roundtrip_delete_eviction_and_faults() {
     let root = std::env::temp_dir().join(format!(
-        "strata-durable-{}-{}",
+        "leleka-durable-{}-{}",
         std::process::id(),
         NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
     ));

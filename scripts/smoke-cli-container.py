@@ -40,7 +40,7 @@ def diagnose_owned_container(name):
 
 
 def main(image):
-    name = 'strata-cli-smoke-' + uuid.uuid4().hex
+    name = 'leleka-cli-smoke-' + uuid.uuid4().hex
     common = ['--name', name, *ISOLATION]
     root = Path(__file__).resolve().parents[1]
     prepare_probe()
@@ -57,7 +57,7 @@ def main(image):
         assert info['embedded'] is False and info['model_bundled'] is False, info
         try:
             docker('run', '-d', *common, '--network', 'none',
-                   '-e', 'STRATA_BIND=127.0.0.1:8081', image, 'serve', timeout=120)
+                   '-e', 'LELEKA_BIND=127.0.0.1:8081', image, 'serve', timeout=120)
         except subprocess.TimeoutExpired:
             try:
                 diagnose_owned_container(name)

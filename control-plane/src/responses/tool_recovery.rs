@@ -4,7 +4,7 @@
 use super::{CreateRequest, Finish, Ordering, TextCodec, debug_failed_output, flat_tools, reasoning_enabled};
 use leleka_gateway_domain::output::{AtEndDecoder, AtEndPlan, OutputError, OutputEvent};
 
-/// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at
+/// EXPERIMENTAL `tool_call_recovery` (config key or `LELEKA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at
 /// start.
 static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -31,7 +31,7 @@ pub(super) fn at_end_plan<C: TextCodec + ?Sized>(request: &CreateRequest, codec:
 }
 
 /// End the generation and log what was accepted beyond the template form; a refused call is logged with the
-/// debug copy of the output when `STRATA_DEBUG_FAILED_OUTPUT` is on.
+/// debug copy of the output when `LELEKA_DEBUG_FAILED_OUTPUT` is on.
 pub(super) fn finish_generation(decoder: &mut AtEndDecoder, finish: Finish) -> Result<Vec<OutputEvent>, OutputError> {
     let events = decoder.finish(finish);
     if decoder.accepted_call_in_reasoning() {
@@ -48,7 +48,7 @@ pub(super) fn finish_generation(decoder: &mut AtEndDecoder, finish: Finish) -> R
 fn log_failed_output(split: Option<(Option<&str>, &str)>) {
     if let Some((reasoning, answer)) = split {
         let text = format!("reasoning={reasoning:?} answer={answer:?}");
-        crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
+        crate::elog!("failed output (LELEKA_DEBUG_FAILED_OUTPUT): {text:?}");
     }
 }
 

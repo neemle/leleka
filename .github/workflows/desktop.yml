@@ -36,16 +36,16 @@ jobs:
         run: cargo clippy --locked --manifest-path desktop-core/Cargo.toml --all-targets --no-deps -- -D warnings
       - name: Hardware smoke (no inference)
         # desktop-core ships six binaries and no default-run: name the one this smoke test runs
-        run: cargo run --locked --manifest-path desktop-core/Cargo.toml --bin strata-desktop -- hardware
+        run: cargo run --locked --manifest-path desktop-core/Cargo.toml --bin leleka-desktop -- hardware
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - name: Restore desktop dependencies
-        run: dotnet restore desktop/Strata.Desktop.csproj --locked-mode
+        run: dotnet restore desktop/Leleka.Desktop.csproj --locked-mode
       - name: Build desktop
-        run: dotnet build desktop/Strata.Desktop.csproj --no-restore
+        run: dotnet build desktop/Leleka.Desktop.csproj --no-restore
       - name: Desktop gRPC node integration (headless, no inference)
-        run: dotnet desktop/bin/Debug/net10.0/Strata.Desktop.dll --self-check
+        run: dotnet desktop/bin/Debug/net10.0/Leleka.Desktop.dll --self-check
       - name: Desktop gRPC restart recovery (isolated node)
         run: python desktop/tests/reconnect.py
       - name: Desktop managed lifecycle (isolated synthetic worker)

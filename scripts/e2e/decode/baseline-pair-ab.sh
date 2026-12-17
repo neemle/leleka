@@ -97,7 +97,7 @@ vanilla() {  # $1 tag, $2 run dir, $3 variant (v1|v2)
     mkdir -p "$XDG_CONFIG_HOME/strata" "$XDG_STATE_HOME"
     cp ~/.config/strata/settings.json "$XDG_CONFIG_HOME/strata/"
     if [ "$var" = v2 ]; then export STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0; fi
-    { echo "arm=$var tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt; env | grep -E '^(STRATA_|LELEKA_)' | sort; } > "$R/env.txt"
+    { echo "arm=$var tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt; env | grep -E '^(LELEKA_|STRATA_)' | sort; } > "$R/env.txt"
     S=$HOME/work/vanilla-strata/control/bin/strata
     cd "$HOME/work/vanilla-strata/control"
     T0=$(date +%s)

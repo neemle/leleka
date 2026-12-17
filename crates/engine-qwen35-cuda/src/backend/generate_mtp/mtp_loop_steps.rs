@@ -58,7 +58,7 @@ pub(super) fn emit_token_text<C: Clock>(
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn adaptive_prefill_on<C: Clock>(run: &Generation<'_, '_, '_, C>) -> bool {
-    run.moe_cache.uses_strata_adaptive_experts()
+    run.moe_cache.uses_adaptive_experts()
 }
 
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]

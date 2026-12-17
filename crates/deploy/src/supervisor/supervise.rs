@@ -111,7 +111,7 @@ impl ServiceSupervisor {
     }
 
     fn api_args(&self) -> Vec<String> {
-        vec!["serve".to_owned(), "--config".to_owned(), self.paths.strata_config().display().to_string()]
+        vec!["serve".to_owned(), "--config".to_owned(), self.paths.api_config().display().to_string()]
     }
 
     fn spawn_gateway(&self) -> Result<Child, Flow> {

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 
-PINNED_ARCHIVE_SHA256 = '536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5'
+PINNED_ARCHIVE_SHA256 = 'd5889a354658226b638fc86d48185db5e68d753ea5f4bcb5a06d7a76a4d36b1c'
 PINNED_NATIVE_SHARD = 'Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf'
 PINNED_NATIVE_MANIFEST = 'qwen3.8-flash-next-iq3-s.json'
 MAX_JSON_BYTES = 1024 * 1024
@@ -41,12 +41,12 @@ ASSET_KEYS = {'manifest', 'directory'}
 NATIVE_MODEL_KEYS = {'manifest', 'source_dir', 'output', 'runtime_profile'}
 CUDA_MEMORY_KEYS = {'required_mib', 'reserve_mib'}
 NONSECRET_ENV = {
-    'STRATA_BIND', 'STRATA_MODEL_ID', 'STRATA_ENGINE_EXE',
-    'STRATA_ENGINE_ARGS_JSON', 'STRATA_STARTUP_TIMEOUT_S',
-    'STRATA_GENERATION_TIMEOUT_S', 'STRATA_MAX_WORKER_RESTARTS',
-    'STRATA_TOKENIZER_DIR', 'STRATA_MAX_IN_FLIGHT_REQUESTS',
-    'STRATA_QUEUE_TIMEOUT_S', 'STRATA_SHUTDOWN_GRACE_S',
-    'STRATA_RESPONSE_HISTORY_DIR', 'CUDA_VISIBLE_DEVICES',
+    'LELEKA_BIND', 'LELEKA_MODEL_ID', 'LELEKA_ENGINE_EXE',
+    'LELEKA_ENGINE_ARGS_JSON', 'LELEKA_STARTUP_TIMEOUT_S',
+    'LELEKA_GENERATION_TIMEOUT_S', 'LELEKA_MAX_WORKER_RESTARTS',
+    'LELEKA_TOKENIZER_DIR', 'LELEKA_MAX_IN_FLIGHT_REQUESTS',
+    'LELEKA_QUEUE_TIMEOUT_S', 'LELEKA_SHUTDOWN_GRACE_S',
+    'LELEKA_RESPONSE_HISTORY_DIR', 'CUDA_VISIBLE_DEVICES',
 }
 REQUIRED_SETTINGS = {
     '--max-context': '262144', '--kv': 'int8', '--kv-resident': '32768',
@@ -323,8 +323,8 @@ def compare(legacy, candidate, context, archive_path, archive_sha, expected_exec
     candidate_args = engine.get('args', [])
     legacy_env = context['legacy']['environment']
     candidate_env = context['candidate']['environment']
-    effective_executable = candidate_env.get('STRATA_ENGINE_EXE', engine['executable'])
-    effective_bind = candidate_env.get('STRATA_BIND', candidate.get('bind', '127.0.0.1:8081'))
+    effective_executable = candidate_env.get('LELEKA_ENGINE_EXE', engine['executable'])
+    effective_bind = candidate_env.get('LELEKA_BIND', candidate.get('bind', '127.0.0.1:8081'))
     if effective_executable != expected_executable or not _string(expected_executable):
         mismatches.append('executable_selection')
     slots = [context[side].get('effective_slots') for side in ('legacy', 'candidate')]
@@ -341,18 +341,18 @@ def compare(legacy, candidate, context, archive_path, archive_sha, expected_exec
     for name in set(legacy_env) | set(candidate_env):
         if legacy_env.get(name) == candidate_env.get(name):
             continue
-        if name == 'STRATA_BIND':
+        if name == 'LELEKA_BIND':
             # The bind delta is explicit and independently checked above.
             continue
-        if name == 'STRATA_ENGINE_EXE' and candidate_env.get(name) == expected_executable:
+        if name == 'LELEKA_ENGINE_EXE' and candidate_env.get(name) == expected_executable:
             # The executable delta is explicit and independently checked above.
             continue
         mismatches.append('environment_delta')
         break
     effective_args = candidate_args
-    if 'STRATA_ENGINE_ARGS_JSON' in candidate_env:
+    if 'LELEKA_ENGINE_ARGS_JSON' in candidate_env:
         try:
-            override = json.loads(candidate_env['STRATA_ENGINE_ARGS_JSON'], object_pairs_hook=_pairs,
+            override = json.loads(candidate_env['LELEKA_ENGINE_ARGS_JSON'], object_pairs_hook=_pairs,
                                   parse_constant=_constant)
         except (InvalidInput, json.JSONDecodeError):
             mismatches.append('engine_arguments')
@@ -363,7 +363,7 @@ def compare(legacy, candidate, context, archive_path, archive_sha, expected_exec
                 effective_args = override
             if effective_args != candidate_args:
                 mismatches.append('engine_arguments')
-    if 'STRATA_ENGINE_ARGS_JSON' in legacy_env:
+    if 'LELEKA_ENGINE_ARGS_JSON' in legacy_env:
         mismatches.append('environment_delta')
     if not context['environment_complete']:
         unverified.append('effective_environment')

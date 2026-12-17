@@ -211,7 +211,7 @@ pub(super) fn is_empty_assistant_turn(message: &Json) -> Result<bool, String> {
 
 /// `ChatTemplate.render` (serve/frontend.py, Strata 0.1.50, #843): "Do not use completed empty assistant turns as
 /// examples for the next reply. Keep the final message." The template sees the list without them;
-/// `STRATA_KEEP_EMPTY_TURNS=1` keeps them.
+/// `LELEKA_KEEP_EMPTY_TURNS=1` keeps them.
 pub(super) fn without_empty_assistant_turns(messages: &[Json]) -> Result<Vec<Json>, String> {
     let mut kept = Vec::with_capacity(messages.len());
     for (index, message) in messages.iter().enumerate() {

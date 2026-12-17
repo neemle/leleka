@@ -44,7 +44,7 @@ pub(crate) enum CoupledError {
 }
 type PolicyResult<T> = std::result::Result<T, CoupledError>;
 
-/// Preference only: original's once-read STRATA_SPEC_COUPLED value is enabled
+/// Preference only: original's once-read LELEKA_SPEC_COUPLED value is enabled
 /// for any nonempty C-string other than exactly "0". The explicit CLI setter
 /// overrides that preference. Neither path certifies loaded device resources.
 pub(crate) struct CoupledPreference {

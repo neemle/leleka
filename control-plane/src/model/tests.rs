@@ -12,7 +12,7 @@ use tokio::{net::TcpListener, time::timeout};
 #[tokio::test]
 async fn insufficient_space_stops_before_network_or_partial_file() {
     let root = std::env::temp_dir().join(format!(
-        "strata-space-test-{}-{}",
+        "leleka-space-test-{}-{}",
         std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
     ));
@@ -35,7 +35,7 @@ async fn insufficient_space_stops_before_network_or_partial_file() {
 #[cfg(unix)]
 fn unique_dir(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
-        "strata-{tag}-{}-{}",
+        "leleka-{tag}-{}-{}",
         std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
     ))
@@ -215,7 +215,7 @@ async fn short_response_resumes_from_new_partial_offset() {
 
 #[tokio::test]
 async fn manifest_rejects_path_traversal() {
-    let path = std::env::temp_dir().join(format!("strata-bad-manifest-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("leleka-bad-manifest-{}.json", std::process::id()));
     fs::write(
         &path,
         serde_json::to_vec(&json!({

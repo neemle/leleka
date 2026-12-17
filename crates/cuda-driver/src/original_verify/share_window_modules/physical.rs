@@ -277,10 +277,10 @@ impl<'ctx> Physical<'ctx> {
         self.context.driver.api.zero(handle(arena)?.qwen_address(), arena.len())?;
         Ok(())
     }
-    /// STRATA_VERIFY_PROFILE: the device stamp words (Verifier::init `prof_`); a failed allocation just turns the
+    /// LELEKA_VERIFY_PROFILE: the device stamp words (Verifier::init `prof_`); a failed allocation just turns the
     /// profile off.
     fn allocate_profile(&mut self) {
-        if crate::settings::var_os("STRATA_VERIFY_PROFILE").is_none() {
+        if crate::settings::var_os("LELEKA_VERIFY_PROFILE").is_none() {
             return;
         }
         let context = self.context;

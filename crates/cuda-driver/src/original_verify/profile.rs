@@ -1,4 +1,4 @@
-//! `STRATA_VERIFY_PROFILE=1` GPU-stage report (verify.cpp `profile_report` and
+//! `LELEKA_VERIFY_PROFILE=1` GPU-stage report (verify.cpp `profile_report` and
 //! the stamp accumulation at the end of `run`). Pure accumulation: the device
 //! stamp buffer is read by the Verifier after its genuine post-window fences.
 

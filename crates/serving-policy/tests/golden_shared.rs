@@ -8,6 +8,12 @@ fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/shared.json")).unwrap()
 }
 
+/// The fixture records the Original's wording, whose prefix names the Original. Leleka's own prefix is
+/// `[leleka]`, so the comparison puts what we return back into the recorded wording.
+fn recorded_wording(error: String) -> String {
+    error.replacen("[leleka]", "[strata]", 1)
+}
+
 #[test]
 fn settings_cleaning_equals_python() {
     let fixture = fixture();
@@ -21,7 +27,7 @@ fn settings_cleaning_equals_python() {
                 assert_eq!(&got.to_json(), ok, "{input}");
             }
             (None, Some(error)) => {
-                assert_eq!(got.unwrap_err(), error.as_str().unwrap(), "{input}");
+                assert_eq!(recorded_wording(got.unwrap_err()), error.as_str().unwrap(), "{input}");
                 agreed_errors += 1;
             }
             _ => unreachable!(),
@@ -67,7 +73,7 @@ fn config_sampling_block_equals_python() {
                 assert_eq!(got.ignored.len(), case["ignored"].as_array().unwrap().len(), "{input}");
             }
             (None, Some(error)) => {
-                assert_eq!(got.unwrap_err(), error.as_str().unwrap(), "{input}");
+                assert_eq!(recorded_wording(got.unwrap_err()), error.as_str().unwrap(), "{input}");
                 agreed_errors += 1;
             }
             _ => unreachable!(),

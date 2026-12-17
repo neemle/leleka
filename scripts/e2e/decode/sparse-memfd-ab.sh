@@ -108,7 +108,7 @@ record() {  # $1 file, $2 arm, $3 tag
     echo "page cache NOT dropped (no write access to /proc/sys/vm); meminfo at start:"; grep -E "MemTotal|MemAvailable|^Cached|^Shmem:|SwapFree" /proc/meminfo; free -g | sed -n 2p
     echo "extents_sha256=${EXTENTS_SHA256:-none} (arm sparse only)"; sha256sum "$UP" "$BIN"/leleka "$BIN"/leleka-inference "$BIN"/leleka-daemon "$BIN"/leleka-cli "$BIN"/leleka-api ${RT:+"$RT"} 2>/dev/null
     cat "$BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
-    env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } > "$1"
+    env | grep -E '^(LELEKA_|E2E_)' | sort; } > "$1"
 }
 
 # the sealed memfd of an arm, then the command: `{FD}` is the descriptor number (replaced by leleka seal-exec)

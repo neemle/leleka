@@ -131,13 +131,13 @@ async fn serve_pictures(listener: tokio::net::TcpListener) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn http_images_are_fetched_with_the_strata_agent() {
+async fn http_images_are_fetched_with_the_leleka_agent() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/pic.png", listener.local_addr().unwrap());
     let server = tokio::spawn(serve_pictures(listener));
     assert_eq!(Vision::load(&url).await.unwrap(), png(9));
     assert!(matches!(Vision::load(&url).await, Err(VisionError::Invalid(m)) if m.contains("404")));
-    assert!(server.await.unwrap().iter().all(|a| a.ends_with("strata")));
+    assert!(server.await.unwrap().iter().all(|a| a.ends_with("leleka")));
 }
 
 /// Encode two pictures and one repeat: the repeat is answered from the cache, so the encoder ran twice.

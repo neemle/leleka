@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--cpu", type=pathlib.Path, required=True,
                         help="leleka-api CLI executable")
     parser.add_argument("--gpu", type=pathlib.Path, required=True,
-                        help="strata-kar-gpu-smoke executable")
+                        help="leleka-kar-gpu-smoke executable")
     parser.add_argument("--level", type=int, required=True)
     parser.add_argument("--iterations", type=int, default=30)
     parser.add_argument("--output", type=pathlib.Path, required=True)

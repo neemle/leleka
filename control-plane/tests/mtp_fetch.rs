@@ -192,7 +192,7 @@ fn assert_verdicts_were_stamped(out: &Path) {
     assert_eq!(stamps.as_object().unwrap().keys().collect::<Vec<_>>(), ["mtp.a", "mtp.b"]);
 }
 
-/// another revision (STRATA_MTP_REVISION): other hashes, nothing to check
+/// another revision (LELEKA_MTP_REVISION): other hashes, nothing to check
 fn other_revision_fetcher(mirror: &Mirror) -> Fetcher {
     Fetcher::new("https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/".to_owned(), mirror.url.clone())
         .unwrap()

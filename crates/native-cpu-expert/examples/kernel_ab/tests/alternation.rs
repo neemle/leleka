@@ -109,7 +109,7 @@ fn child(test: &str, mode: &str, planted: &[(&str, &str)], cell: &[(String, Stri
 
 /// Only the variables of the cell survive in a child that was planted with Strata and Leleka variables.
 fn only_the_cell_survives(cell: &[(String, String)]) {
-    let planted = [("STRATA_X", "planted"), ("LELEKA_Y", "planted"), ("strata_lower", "planted")];
+    let planted = [("LELEKA_X", "planted"), ("LELEKA_Y", "planted"), ("strata_lower", "planted")];
     let out = run_cell(&mut child(PROBE_CHILD, "probe", &planted, cell), "rust-avx2-a").unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     // libtest prints "test <name> ... " before the child's own output on the same line
@@ -117,7 +117,7 @@ fn only_the_cell_survives(cell: &[(String, String)]) {
     probes.sort_unstable();
     assert_eq!(
         probes,
-        vec!["LELEKA_CPU_POOL_PIN_HOST=off", "STRATA_FORCE_AVX2=1", "STRATA_POOL_SPIN_US=0"],
+        vec!["LELEKA_CPU_POOL_PIN_HOST=off", "LELEKA_FORCE_AVX2=1", "LELEKA_POOL_SPIN_US=0"],
         "only the cell's variables survive:\n{text}"
     );
 }
@@ -129,14 +129,14 @@ fn environment_scrubbing_removes_a_planted_strata_variable_and_keeps_only_the_ce
         cell,
         vec![
             ("LELEKA_CPU_POOL_PIN_HOST".to_owned(), "off".to_owned()),
-            ("STRATA_FORCE_AVX2".to_owned(), "1".to_owned()),
-            ("STRATA_POOL_SPIN_US".to_owned(), "0".to_owned())
+            ("LELEKA_FORCE_AVX2".to_owned(), "1".to_owned()),
+            ("LELEKA_POOL_SPIN_US".to_owned(), "0".to_owned())
         ]
     );
     assert!(cell_env(&Proc { imp: Impl::Cpp, tree: "avx512", rep: 'b' }).is_empty());
     only_the_cell_survives(&cell);
     // the cpp avx512 cell sets nothing at all
-    let mut cpp = child(PROBE_CHILD, "probe", &[("STRATA_X", "planted")], &[]);
+    let mut cpp = child(PROBE_CHILD, "probe", &[("LELEKA_X", "planted")], &[]);
     let out = run_cell(&mut cpp, "cpp-avx512-a").unwrap();
     assert!(!String::from_utf8_lossy(&out.stdout).contains("PROBE "));
 }

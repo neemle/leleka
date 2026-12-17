@@ -50,7 +50,7 @@ unset LELEKA_KAR_SPARSE_EXTENTS_SHA256
 if [ -n "${LELEKA_STRA169_KAR_FD:-}" ] && [ -e "/proc/self/fd/$LELEKA_STRA169_KAR_FD" ]; then
   read -r kar_size kar_blocks < <(stat -L -c '%s %b' "/proc/self/fd/$LELEKA_STRA169_KAR_FD")
   if [ $((kar_blocks * 512)) -lt $((kar_size / 2)) ]; then
-    export LELEKA_KAR_SPARSE_EXTENTS_SHA256=${EXTENTS_SHA256:-7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143}
+    export LELEKA_KAR_SPARSE_EXTENTS_SHA256=${EXTENTS_SHA256:-ba8cdbeee42d9249352f6264291ecb7e4fb12722e71b87c81d8680e05dd2089b}
     echo "sparse holder memfd detected ($kar_blocks blocks of 512 B for $kar_size bytes): verifying the extents"
   fi
 fi

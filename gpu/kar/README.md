@@ -18,10 +18,10 @@ No default, model quality or speed claim follows from its oracle passing.
 On an unused NVIDIA GPU, `scripts/check-kar-expert-gpu.sh` checks exact decoded
 bytes, scalar FP64 multiply (absolute tolerance `1e-6` for the synthetic
 fixture), one/eight-token windows, expert replacement/reuse and invalid state.
-For private target-model evidence, build `strata-kar-expert-probe` and run:
+For private target-model evidence, build `leleka-kar-expert-probe` and run:
 
 ```sh
-strata-kar-expert-probe MODEL.kar LAYER EXPERT LEVEL TOKENS NEW_PRIVATE_DIRECTORY
+leleka-kar-expert-probe MODEL.kar LAYER EXPERT LEVEL TOKENS NEW_PRIVATE_DIRECTORY
 python3 scripts/check-kar-expert-result.py --archive MODEL.kar --result NEW_PRIVATE_DIRECTORY
 ```
 
@@ -97,13 +97,13 @@ the Rust fixture command. Remove the temporary archive afterward.
 On Linux with CUDA 13 and a supported NVIDIA GPU, create a model-free fixture and compare its CPU and GPU decode checksums:
 
 ```sh
-leleka-api model smoke-fixture --output /tmp/strata-smoke.kar
+leleka-api model smoke-fixture --output /tmp/leleka-smoke.kar
 cmake -S gpu/kar -B artifacts/kar-gpu-build -G Ninja -DCMAKE_CUDA_ARCHITECTURES=120
-cmake --build artifacts/kar-gpu-build --target strata-kar-gpu-smoke
-artifacts/kar-gpu-build/strata-kar-gpu-smoke /tmp/strata-smoke.kar smoke.expert 2 30
-leleka-api model checksum-kar-preview /tmp/strata-smoke.kar smoke.expert 2
-artifacts/kar-gpu-build/strata-kar-gpu-smoke /tmp/strata-smoke.kar smoke.expert 2 30 --row 0
-leleka-api model checksum-kar-row /tmp/strata-smoke.kar smoke.expert 2 --row 0
+cmake --build artifacts/kar-gpu-build --target leleka-kar-gpu-smoke
+artifacts/kar-gpu-build/leleka-kar-gpu-smoke /tmp/leleka-smoke.kar smoke.expert 2 30
+leleka-api model checksum-kar-preview /tmp/leleka-smoke.kar smoke.expert 2
+artifacts/kar-gpu-build/leleka-kar-gpu-smoke /tmp/leleka-smoke.kar smoke.expert 2 30 --row 0
+leleka-api model checksum-kar-row /tmp/leleka-smoke.kar smoke.expert 2 --row 0
 ```
 
 An optional fifth argument is an overlay archive. The smoke target opens both
@@ -128,7 +128,7 @@ same row IDs; it excludes row-ID transfer, cache admission and eviction,
 matrix multiplication, and the rest of inference. For example:
 
 ```sh
-strata-kar-gpu-smoke MODEL.kar 'per_layer_token_embd.weight#strata-part-001-of-002' 2 100 --rows 4096 42
+leleka-kar-gpu-smoke MODEL.kar 'per_layer_token_embd.weight#strata-part-001-of-002' 2 100 --rows 4096 42
 ```
 
 `--rows-ple COUNT SEED` uses the same deterministic row generator as
@@ -156,7 +156,7 @@ For a private real-model overlay, `scripts/check-kar-cuda-records.py` accepts a 
 
 ## Bounded compressed-row GPU cache probe
 
-`strata-kar-row-cache-smoke` exercises an experimental 1–1024 MiB VRAM cache
+`leleka-kar-row-cache-smoke` exercises an experimental 1–1024 MiB VRAM cache
 for the level-2, group-32, 160-value PLE geometry. Each GPU slot uses 64
 bytes for a 50-byte compressed row. A CPU LRU map assigns slots; the program
 uploads only missed rows and the batch's slot IDs, scatters misses into VRAM,
@@ -166,7 +166,7 @@ into serving and its event time does not include archive verification, CPU
 planning, output readback, or the parity check.
 
 Build with `cmake --build artifacts/kar-gpu-build --target
-strata-kar-row-cache-smoke`. Invoke as `strata-kar-row-cache-smoke ARCHIVE.kar
+leleka-kar-row-cache-smoke`. Invoke as `leleka-kar-row-cache-smoke ARCHIVE.kar
 'per_layer_token_embd.weight#strata-part-001-of-002' 2 64 TRACE.txt`. The
 private trace contains one batch per line with up to 128 space-separated,
 part-local decimal row IDs. The cache refuses to run if its allocation would
@@ -177,13 +177,13 @@ archive checks.
 
 ## Selective row transfer prototype
 
-`strata-kar-sparse-row-smoke` tests a different staging geometry. The upstream `kar_decode_rows` computes only requested rows but `kar_reserve` first transfers the record's complete level prefix. The prototype verifies the KAR archive, gathers only the selected rows' codebook, group scales, and bit-plane words from the mapped file into a compact host packet, transfers that packet once, and decodes the rows on CUDA. It does not modify the pinned `libkar` source. Its output is compared with `model checksum-kar-row` for each selected row.
+`leleka-kar-sparse-row-smoke` tests a different staging geometry. The upstream `kar_decode_rows` computes only requested rows but `kar_reserve` first transfers the record's complete level prefix. The prototype verifies the KAR archive, gathers only the selected rows' codebook, group scales, and bit-plane words from the mapped file into a compact host packet, transfers that packet once, and decodes the rows on CUDA. It does not modify the pinned `libkar` source. Its output is compared with `model checksum-kar-row` for each selected row.
 
 ```sh
-cmake --build artifacts/kar-gpu-build --target strata-kar-sparse-row-smoke
-artifacts/kar-gpu-build/strata-kar-sparse-row-smoke OVERLAY.kar blk.0.ffn_gate_inp.weight 3 30 0 1
-artifacts/kar-gpu-build/strata-kar-sparse-row-smoke BASE.kar 'per_layer_token_embd.weight#strata-part-001-of-002' 2 1000 --range 0 4096
-artifacts/kar-gpu-build/strata-kar-sparse-row-smoke BASE.kar 'per_layer_token_embd.weight#strata-part-001-of-002' 2 1000 --random 4096 42
+cmake --build artifacts/kar-gpu-build --target leleka-kar-sparse-row-smoke
+artifacts/kar-gpu-build/leleka-kar-sparse-row-smoke OVERLAY.kar blk.0.ffn_gate_inp.weight 3 30 0 1
+artifacts/kar-gpu-build/leleka-kar-sparse-row-smoke BASE.kar 'per_layer_token_embd.weight#strata-part-001-of-002' 2 1000 --range 0 4096
+artifacts/kar-gpu-build/leleka-kar-sparse-row-smoke BASE.kar 'per_layer_token_embd.weight#strata-part-001-of-002' 2 1000 --random 4096 42
 ```
 
 Append `--row-major-cache` to `--random`, `--range`, or explicit row IDs for a

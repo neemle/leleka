@@ -81,7 +81,7 @@ pub(super) fn trivial_window(spec: &MtpWindowSpec, first: TokenId) -> Option<boo
 /// Independent actual CPU wave and ephemeral staging coexist. Both are inside the unchanged 512MiB request
 /// admission.
 pub(super) fn capacity_budget(cache: &MoeWeightCache<'_>, host_remaining: usize) -> Result<usize> {
-    if cache.uses_strata_adaptive_experts() {
+    if cache.uses_adaptive_experts() {
         host_remaining.checked_sub((48 + 16) * 1024 * 1024).ok_or(Error::InputAllocation)
     } else {
         Ok(host_remaining)
@@ -102,8 +102,8 @@ pub(super) fn observe_cancel<'a>(
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn poll_before_window(binding: &ModelBinding, cache: &mut MoeWeightCache<'_>) -> Result<()> {
-    if cache.uses_strata_adaptive_experts() {
-        cache.poll_strata_adaptive(binding, true)?;
+    if cache.uses_adaptive_experts() {
+        cache.poll_adaptive(binding, true)?;
     }
     Ok(())
 }
@@ -120,9 +120,9 @@ pub(super) fn batched_after_publish(
     cancelled: &mut impl FnMut() -> bool,
 ) -> WindowResult<()> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    if cache.uses_strata_adaptive_experts() {
-        cache.poll_strata_adaptive(binding, false)?;
-        cache.strata_adaptive_completed_window(binding)?;
+    if cache.uses_adaptive_experts() {
+        cache.poll_adaptive(binding, false)?;
+        cache.adaptive_completed_window(binding)?;
     }
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let _ = (binding, &cache);

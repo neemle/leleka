@@ -16,13 +16,13 @@ def main():
     spec = importlib.util.spec_from_file_location('native_launcher_fixture', path)
     launcher = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(launcher)
-    with tempfile.TemporaryDirectory(prefix='strata-launcher-auth-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-launcher-auth-') as directory:
         root = Path(directory)
         key = root / 'key with spaces'
         token = secrets.token_urlsafe(32)
         key.write_text(token + '\n')
         key.chmod(0o600)
-        target = {'backend': 'strata-native', 'url': 'http://127.0.0.1:18084', 'key_file': str(key)}
+        target = {'backend': 'leleka-native', 'url': 'http://127.0.0.1:18084', 'key_file': str(key)}
         launcher.validate_connection(target)
         assert launcher.connection_key(target) == token
         key.chmod(0o644)
@@ -32,7 +32,7 @@ def main():
         except RuntimeError:
             pass
         key.chmod(0o600)
-        state = {'backend': 'strata-native', 'model': 'fixture', 'context': 262144, 'parallel': 1}
+        state = {'backend': 'leleka-native', 'model': 'fixture', 'context': 262144, 'parallel': 1}
         captured = {}
 
         class ExecCaptured(BaseException):

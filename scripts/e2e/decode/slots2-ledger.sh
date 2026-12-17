@@ -29,7 +29,7 @@ if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)" ]; then e
   export E2E_SAMPLE_S=10 LELEKA_CHAIN=all LELEKA_ORIGINAL_SERVE_SEED=off LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
   unset LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_SM120_PERF LELEKA_SERVE_DRAFT_AFTER_COMMIT LELEKA_PROMPT_EMBED_ALIAS LELEKA_DENSE_SLAB LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB
   for kv in ${EXTRA_ENV:-}; do export "$kv"; done
-  { echo "tag=$TAG bin=$BIN"; date -u +%FT%TZ; sha256sum "$E2E_BIN"/leleka-inference; cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
+  { echo "tag=$TAG bin=$BIN"; date -u +%FT%TZ; sha256sum "$E2E_BIN"/leleka-inference; cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; env | grep -E '^(LELEKA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
   export E2E_RUN_CMD="python3 -I $D/tools/long-session.py --src $CORPUS --turns 2 --target-tokens 12000 --max-output 40 --min-final-tokens 0"
   bash "$D/scripts/e2e/run-e2e.sh" 2>&1 | grep -a -E "^\{|expert cache|request outcome|ready after|rc=|refus|error|Error|long_session|client exit" | cut -c1-300
 )

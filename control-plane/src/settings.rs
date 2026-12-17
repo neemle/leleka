@@ -103,7 +103,7 @@ mod tests {
     use serde_json::json;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("strata-settings-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("leleka-settings-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn shared_settings_persist_across_starts_and_empty_removes_the_file() {
         let dir = temp("persist");
-        let path = dir.join("strata.shared-settings.json");
+        let path = dir.join("leleka.shared-settings.json");
         let first = Settings::default().with_shared_file(path.clone());
         assert!(first.shared().is_empty());
         first.set_shared(&json!({"temperature": 0.5, "max_tokens": 128})).unwrap();
@@ -148,8 +148,8 @@ mod tests {
     #[test]
     fn default_path_sits_next_to_the_config() {
         assert_eq!(
-            default_shared_path(Path::new("/etc/strata/run.json")),
-            PathBuf::from("/etc/strata/run.shared-settings.json")
+            default_shared_path(Path::new("/etc/leleka/run.json")),
+            PathBuf::from("/etc/leleka/run.shared-settings.json")
         );
     }
 }

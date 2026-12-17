@@ -61,7 +61,7 @@ fn refuse_unsupported(request: &Generate) -> Result<(), String> {
         .to_owned());
     }
     if request.tune.is_some() {
-        return Err("strata_tune is an engine-process setting and is not part of the engine contract".to_owned());
+        return Err("engine_tune is an engine-process setting and is not part of the engine contract".to_owned());
     }
     if request.cvec.is_some() {
         return Err("experimental_speed_projection (control vectors) is not part of the engine contract".to_owned());

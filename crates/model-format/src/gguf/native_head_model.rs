@@ -97,7 +97,7 @@ impl NativeHeadGgufModel {
         let snapshot =
             read_metadata_snapshot(&mut g.file, g.index.summary.file_size, Some(FLASH_NEXT_PROFILE_KEYS), false)?;
         g.check_size()?;
-        let override_file = embedding_override && snapshot.architecture.as_deref() == Some("strata-embd");
+        let override_file = embedding_override && snapshot.architecture.as_deref() == Some("leleka-embd");
         if !override_file {
             check_head_profile(&snapshot)?;
         }

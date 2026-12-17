@@ -1,12 +1,12 @@
 //! Completed-window head logit/logprob readout (verify.cpp `copy_logits`,
-//! `window_logprobs`, STRATA_LOGPOS / STRATA_LOGPOS_TOPK). The math here is pure
+//! `window_logprobs`, LELEKA_LOGPOS / LELEKA_LOGPOS_TOPK). The math here is pure
 //! host code; the Verifier admits only logits of a GENUINELY completed window
 //! (never a capture-only graph) before handing rows to it.
 use std::io::Write;
 
-/// STRATA_LOGPOS_TOPK: clamp(0, 256); unset or unparsable is 0 (off).
+/// LELEKA_LOGPOS_TOPK: clamp(0, 256); unset or unparsable is 0 (off).
 pub fn logpos_topk_from_environment() -> usize {
-    parse_topk(crate::settings::var("STRATA_LOGPOS_TOPK").ok().as_deref())
+    parse_topk(crate::settings::var("LELEKA_LOGPOS_TOPK").ok().as_deref())
 }
 pub(crate) fn parse_topk(value: Option<&str>) -> usize {
     // atoi: leading whitespace, optional sign, digits; anything else is 0.

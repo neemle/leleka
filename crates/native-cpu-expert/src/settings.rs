@@ -49,7 +49,7 @@ pub(crate) static HOST_AVX2: Setting<bool> = Setting::new(crate::rust_simd::prob
 pub(crate) static HOST_AVX512: Setting<bool> = Setting::new(crate::rust_simd::probe_avx512);
 /// Whether the compiled GGML kernels are admitted on this CPU.
 pub(crate) static GGML_ADMITTED: Setting<bool> = Setting::new(crate::rust_ggml_native::probe);
-/// The kernel dispatch: the CPU plus the `STRATA_*` switches.
+/// The kernel dispatch: the CPU plus the `LELEKA_*` switches.
 pub(crate) static DISPATCH: Setting<crate::rust_simd::Dispatch> =
     Setting::new(crate::rust_simd::dispatch_from_environment);
 
@@ -60,9 +60,9 @@ pub(crate) static IQ3_SINGLE_FAST: Setting<bool> = Setting::new(iq3_single_fast)
 pub(crate) static IQ3_MULTI_FAST: Setting<bool> = Setting::new(iq3_multi_fast);
 /// `LELEKA_Q8K=legacy` keeps the scalar `q8_k` on the borrowed-group path.
 pub(crate) static Q8K_FAST: Setting<bool> = Setting::new(q8k_fast);
-/// `STRATA_CPU_YMM` set: the legacy rows take the 256-bit kernel instead of the 512-bit one.
+/// `LELEKA_CPU_YMM` set: the legacy rows take the 256-bit kernel instead of the 512-bit one.
 pub(crate) static CPU_ZMM: Setting<bool> = Setting::new(cpu_zmm);
-/// `STRATA_KQ256`: route multi-token Q4_K / Q5 / Q8 rows through the 256-bit kq kernels.
+/// `LELEKA_KQ256`: route multi-token Q4_K / Q5 / Q8 rows through the 256-bit kq kernels.
 pub(crate) static KQ256: Setting<bool> = Setting::new(kq256);
 /// `LELEKA_POOL_TASKS_PER_THREAD` (1..=16, default 3): tasks per participating thread in a phase.
 pub(crate) static POOL_TASKS_PER_THREAD: Setting<usize> = Setting::new(pool_tasks_per_thread);
@@ -80,11 +80,11 @@ fn q8k_fast() -> bool {
 }
 
 fn cpu_zmm() -> bool {
-    var_os("STRATA_CPU_YMM").is_none()
+    var_os("LELEKA_CPU_YMM").is_none()
 }
 
 fn kq256() -> bool {
-    var("STRATA_KQ256").ok().is_some_and(|s| crate::rust_simd::atoi(&s) != 0)
+    var("LELEKA_KQ256").ok().is_some_and(|s| crate::rust_simd::atoi(&s) != 0)
 }
 
 fn pool_tasks_per_thread() -> usize {

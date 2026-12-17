@@ -208,7 +208,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         result.map(|()| drained)
     }
-    /// `STRATA_VERIFY_PROFILE=1` GPU stage times of the windows since the last call, as one line;
+    /// `LELEKA_VERIFY_PROFILE=1` GPU stage times of the windows since the last call, as one line;
     /// empty when the profile is off or nothing was measured.
     pub fn profile_report(&mut self) -> String {
         self.profile.report()

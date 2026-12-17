@@ -84,7 +84,7 @@ pub fn observer_adaptive_slots(path: PathBuf) -> Result<EvaluationObserver, &'st
     {
         return Err("invalid_evaluation_nonce");
     }
-    observer_output("experimental-optimized-windowed256-mtp-strata-adaptive-slots", path, Some(nonce))
+    observer_output("experimental-optimized-windowed256-mtp-adaptive-slots", path, Some(nonce))
 }
 
 /// The output file must be a fresh `measurements.jsonl` in a private, real, absolute directory.

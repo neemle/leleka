@@ -116,7 +116,7 @@ fn grouped_mode(cache: &MoeWeightCache<'_>, rows: &[ChunkFfnRow], extended_group
         .map_err(binding_error)?;
     let grouped = matches!(kind, MoeMatrixKind::Iq3Xxs | MoeMatrixKind::Iq2S) || extended_group;
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let grouped = grouped || cache.uses_strata_adaptive_experts();
+    let grouped = grouped || cache.uses_adaptive_experts();
     for row in rows {
         for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up] {
             if row.row().weights.kind(MoeExpertSelection::Routed { slot: 0 }, role).map_err(binding_error)? != kind {

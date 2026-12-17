@@ -3,9 +3,9 @@
 
 use super::{
     CpuExpertPool, Error, GpuExpertPool, GroupSplit, MappedExpertBank, ModelBinding, MoeWeightCache, OriginalGpuStream,
-    OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource, PcieAuto, PcieLag,
-    PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, StrataPcieAuto, Swap, SwapCap,
-    SwapSources, TieOrder, choose_swaps_by, driver_error, split_group_pcie,
+    OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource, PcieAuto,
+    PcieAutoPolicy, PcieLag, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, Swap,
+    SwapCap, SwapSources, TieOrder, choose_swaps_by, driver_error, split_group_pcie,
 };
 
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
@@ -97,7 +97,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             let memory = &self.binding.settings().memory;
             self.state.pcie_auto = PcieAuto::from_settings(self.pcie_num, memory);
             self.state.pcie_lag = PcieLag::from_settings(self.pcie_num, memory);
-            self.start_strata_pcie_auto();
+            self.start_pcie_auto_policy();
         }
         if let Some(auto) = self.state.pcie_auto.as_mut() {
             auto.round();
@@ -105,7 +105,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         if let Some(lag) = self.state.pcie_lag.as_mut() {
             lag.round();
         }
-        self.end_strata_pcie_round();
+        self.end_pcie_round();
         // The swaps issued beside the previous commit land before this window (`apply_pending(true)`): their copies
         // would otherwise read host memory while the CPU pool streams its experts (job 803: the overlap costs the CPU
         // share more than the wait), and the resident set no longer depends on when the copies finished.
@@ -212,9 +212,9 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
     fn current_pcie_num(&self) -> u32 {
         let state = &*self.state;
         state
-            .strata_pcie_auto
+            .pcie_auto_policy
             .as_ref()
-            .map(StrataPcieAuto::pcie_num)
+            .map(PcieAutoPolicy::pcie_num)
             .or_else(|| state.pcie_lag.as_ref().map(PcieLag::pcie_num))
             .or_else(|| state.pcie_auto.as_ref().map(PcieAuto::pcie_num))
             .unwrap_or(self.pcie_num)

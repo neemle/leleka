@@ -79,12 +79,12 @@ fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
 fn create_memfd() -> libc::c_int {
     // SAFETY: constant NUL-terminated name, supported flags, no borrowed pointers retained.
     let fd = unsafe {
-        libc::memfd_create(c"strata-engine".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC)
+        libc::memfd_create(c"leleka-engine".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC)
     };
     if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
         // Older kernels do not know MFD_EXEC. Do not retry EPERM/EACCES policy failures.
         // SAFETY: same constant name; legacy flags have been available since Linux 3.17.
-        return unsafe { libc::memfd_create(c"strata-engine".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) };
+        return unsafe { libc::memfd_create(c"leleka-engine".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) };
     }
     fd
 }
@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn external_selection_never_materializes_an_engine() {
-        assert!(resolve(OsStr::new("/external/strata")).unwrap().is_none());
+        assert!(resolve(OsStr::new("/external/leleka")).unwrap().is_none());
         assert_eq!(info()["shared_libraries_bundled"], false);
         if payload::BYTES.is_empty() {
             assert!(resolve(OsStr::new("@embedded")).is_err());

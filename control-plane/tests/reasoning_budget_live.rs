@@ -65,7 +65,7 @@ fn decode_hex(hex: &str) -> Vec<u8> {
 fn engine() -> &'static Path {
     static ENGINE: OnceLock<PathBuf> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("strata-scripted-engine-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("leleka-scripted-engine-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("scripted_engine");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scripted_engine.rs");
@@ -153,7 +153,7 @@ fn read_request_log(dir: &Path) -> Vec<String> {
 }
 
 async fn play(case: &RunCase, golden: &Golden, index: usize) -> (Vec<Event>, Vec<String>) {
-    let dir = std::env::temp_dir().join(format!("strata-budget-live-{}-{index}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("leleka-budget-live-{}-{index}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     write_script(&dir, case);

@@ -1,6 +1,6 @@
 //! The process configuration, read once.
 //!
-//! Production code does not call `std::env`. The operator namespace (`LELEKA_*`, `STRATA_*`) is captured once from an
+//! Production code does not call `std::env`. The operator namespace (`LELEKA_*`) is captured once from an
 //! [`EnvSource`] into a [`Settings`]; the parts that are plain switches and numbers are typed fields of the topic
 //! structs, and the parts whose parser reports errors (conversation cache, PLE reader, expert tier, memory governor)
 //! read the captured namespace through [`Settings::env`] where they always did. Every field keeps the default, the
@@ -40,7 +40,7 @@ pub(crate) use serve::ServeSettings;
 pub(crate) use source::{EnvSource, MapEnv, ProcessEnv};
 
 /// Name prefixes of the variables the engine owns.
-const NAMESPACES: [&str; 2] = ["LELEKA_", "STRATA_"];
+const NAMESPACES: [&str; 1] = ["LELEKA_"];
 
 /// Everything the operator can set, parsed once.
 #[derive(Clone, Debug, PartialEq)]

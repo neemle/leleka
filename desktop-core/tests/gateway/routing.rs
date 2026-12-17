@@ -98,7 +98,7 @@ async fn fragmented_sse_tool_arguments_are_byte_identical() {
     let tool = json!({"type":"function","name":"test","parameters":{"type":"object"}});
     let r =
         request(&client, &g, json!({"model":"pool","stream":true,"input":"x","tools":[tool]})).send().await.unwrap();
-    assert_eq!(r.headers()["x-strata-deployment"], "d0");
+    assert_eq!(r.headers()["x-leleka-deployment"], "d0");
     assert_eq!(r.text().await.unwrap(), wire);
     let s = status(&client, &g).await;
     assert_eq!(s["pool"]["active"], 0);

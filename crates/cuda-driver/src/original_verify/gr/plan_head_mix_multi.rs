@@ -1,4 +1,4 @@
-//! `LELEKA_SM120_HEAD_MIX_MULTI`: upstream's `STRATA_HEAD_MIX_MULTI` (verify.cpp 301-316 and 2327-2345, default on for
+//! `LELEKA_SM120_HEAD_MIX_MULTI`: upstream's `LELEKA_HEAD_MIX_MULTI` (verify.cpp 301-316 and 2327-2345, default on for
 //! CUDA there). The final mixer of the window's tokens as ONE `fused_gr_read_multi` call (norm, down, up: three
 //! launches for any window of up to the chunk limit of the card) instead of the five launches per token of
 //! `plan_head_mix` (norm, down gemv, down-silu, up gemv, pre-final: 5 T launches).

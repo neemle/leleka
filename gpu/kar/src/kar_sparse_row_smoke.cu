@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
     const bool row_major_cache = argc >= 7 && std::strcmp(argv[argc - 1], "--row-major-cache") == 0;
     if (row_major_cache) --argc;
     if (argc < 6) {
-        std::fprintf(stderr, "usage: strata-kar-sparse-row-smoke ARCHIVE.kar TENSOR LEVEL ITERATIONS ROW_ID [ROW_ID ...] | --range START COUNT | --random COUNT SEED [--row-major-cache]\n");
+        std::fprintf(stderr, "usage: leleka-kar-sparse-row-smoke ARCHIVE.kar TENSOR LEVEL ITERATIONS ROW_ID [ROW_ID ...] | --range START COUNT | --random COUNT SEED [--row-major-cache]\n");
         return 2;
     }
     uint32_t level = 0, iterations = 0;

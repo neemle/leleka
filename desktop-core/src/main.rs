@@ -42,7 +42,7 @@ async fn long_running_command(args: &[String]) -> Option<Result<(), Failure>> {
     None
 }
 
-const USAGE: &str = "usage: strata-desktop --help (hardware, plan, remote-inspect, gateway)";
+const USAGE: &str = "usage: leleka-desktop --help (hardware, plan, remote-inspect, gateway)";
 
 /// The one-shot commands; `None` when the command printed its own output or has none.
 async fn run_command(args: &[String]) -> Output {

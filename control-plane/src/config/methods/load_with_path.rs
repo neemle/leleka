@@ -5,7 +5,7 @@ use super::load_checks as check;
 use super::{Config, Path};
 
 impl Config {
-    /// An explicit CLI config path takes precedence over STRATA_CONFIG.
+    /// An explicit CLI config path takes precedence over LELEKA_CONFIG.
     pub fn load_with_path(path: Option<&Path>) -> Result<Self, Box<dyn std::error::Error>> {
         let (config_path, mut file) = check::read_checked_file(path)?;
         let limits = Self::read_limits(&file)?;

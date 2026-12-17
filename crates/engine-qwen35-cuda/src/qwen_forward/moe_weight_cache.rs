@@ -22,6 +22,8 @@ use mtp_kv_resident::{MtpKvClaim, MtpKvResident};
 mod cache_lru_index;
 use cache_lru_index::{LruIndex, PreparedUpdates};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod cache_adaptive;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod cache_ephemeral_routed;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod cache_original_prompt;
@@ -31,8 +33,7 @@ mod cache_profile;
 mod cache_profile_fill;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod cache_routed_outputs;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-mod cache_strata_adaptive;
+pub(crate) use cache_adaptive::AdaptiveWitness;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[cfg(test)]
 pub(crate) use cache_original_prompt::PREFILL_STREAM_OVERRIDE;
@@ -41,7 +42,6 @@ pub(in crate::qwen_forward) use cache_original_prompt::PromptWeightOwners;
 #[cfg(test)]
 pub(crate) use cache_original_prompt::set_span_cache_override;
 pub(crate) use cache_profile::{LearnedMainWitness, SharedPermanentWitness};
-pub(crate) use cache_strata_adaptive::AdaptiveWitness;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod cache_original_verify;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -154,7 +154,7 @@ pub(crate) struct MoeWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     learned_metadata_bytes: usize,
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    adaptive: Option<cache_strata_adaptive::AdaptiveCache<'ctx>>,
+    adaptive: Option<cache_adaptive::AdaptiveCache<'ctx>>,
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     cpu_miss: Option<Rc<RefCell<super::cpu_expert_miss::CpuMissWorkspace>>>,
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

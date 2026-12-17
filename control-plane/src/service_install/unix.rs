@@ -31,7 +31,7 @@ fn create_unit_directory(directory: &Path) -> Result<(), String> {
 /// Write the unit to a private staging file, hard-link it to `path` and remove the staging file.
 fn publish_staged(directory: &Path, path: &Path, content: &[u8]) -> Result<bool, String> {
     let temp = directory.join(format!(
-        ".strata-unit-{}-{}",
+        ".leleka-unit-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos()
     ));

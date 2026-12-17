@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Strata Next native API client v1
+# Leleka native API client v1
 """Console client for native runtime observation and admission maintenance."""
 import argparse
 import http.client
@@ -92,7 +92,7 @@ def wait_ready(url, token, wait, transport, clock, sleep):
         if result is not None:
             if (not isinstance(result, dict) or result.get('service') != 'leleka-control-plane'
                     or type(result.get('ready')) is not bool):
-                raise RuntimeError('Endpoint is not a native Strata control plane')
+                raise RuntimeError('Endpoint is not a native Leleka control plane')
             worker = result.get('worker')
             if not isinstance(worker, str) or worker not in {'unconfigured', 'starting', 'restarting', 'ready', 'stopping', 'failed'}:
                 raise RuntimeError('Invalid native worker status')
@@ -114,8 +114,8 @@ def control(action, target, read_key, *, wait=0, transport=request, clock=time.m
         raise ValueError('Unsupported native API action')
     if not math.isfinite(wait) or not 0 <= wait <= 3600 or (wait and action not in {'drain', 'wait-ready'}):
         raise ValueError('--wait is only for drain or wait-ready, between 0 and 3600 seconds')
-    if target.get('backend') != 'strata-native':
-        raise ValueError('Select strata-native first or pass --url with --key-file/--no-auth')
+    if target.get('backend') != 'leleka-native':
+        raise ValueError('Select leleka-native first or pass --url with --key-file/--no-auth')
     url = target.get('url')
     endpoint(url)
     token = read_key(target) if target.get('key_file') else ''
@@ -124,7 +124,7 @@ def control(action, target, read_key, *, wait=0, transport=request, clock=time.m
         return {'action': action, 'url': url, 'connection_changed': False, 'runtime': result}
     observed = transport(url, 'GET', '/status', token)
     if observed.get('service') != 'leleka-control-plane' or type(observed.get('ready')) is not bool:
-        raise RuntimeError('Endpoint is not a native Strata control plane')
+        raise RuntimeError('Endpoint is not a native Leleka control plane')
     if action == 'status':
         result = observed
     else:
@@ -163,7 +163,7 @@ def main(argv=None, *, connection, read_key):
     if args.url:
         if not args.key_file and not args.no_auth:
             parser.error('--url requires --key-file or --no-auth; credentials are never inherited for an override')
-        target = {'backend': 'strata-native', 'url': args.url, 'key_file': args.key_file}
+        target = {'backend': 'leleka-native', 'url': args.url, 'key_file': args.key_file}
     else:
         if args.key_file or args.no_auth:
             parser.error('authentication overrides require an explicit --url')

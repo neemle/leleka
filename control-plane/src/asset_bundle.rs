@@ -59,11 +59,11 @@ async fn ensure(bundle: &AssetBundle, manifest: &model::Manifest) -> Result<()> 
     fs::create_dir_all(parent)?;
     let name = bundle.directory.file_name().ok_or("asset directory has no name")?;
     let sibling = |suffix: &str| sibling_path(parent, name, suffix);
-    let _lock = lock_destination(&sibling(".strata-lock"))?;
+    let _lock = lock_destination(&sibling(".leleka-lock"))?;
     if directory_exists(&bundle.directory)? {
         return verify_bundle(manifest, &bundle.directory).await;
     }
-    let stage = sibling(".strata-stage");
+    let stage = sibling(".leleka-stage");
     create_stage(&stage)?;
     acquire_stage(manifest, &stage).await?;
     publish_stage(&stage, &bundle.directory, parent)

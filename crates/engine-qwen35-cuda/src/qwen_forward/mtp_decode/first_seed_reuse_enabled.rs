@@ -16,7 +16,7 @@ pub(super) fn first_seed_reuse_enabled(cache: &MoeWeightCache<'_>) -> bool {
     {
         return false;
     }
-    cache.uses_strata_adaptive_experts()
+    cache.uses_adaptive_experts()
 }
 
 // The genuine target seed already occupies slot zero. This bound changes only

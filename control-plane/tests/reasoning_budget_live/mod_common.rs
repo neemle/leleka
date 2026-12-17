@@ -22,7 +22,7 @@ fn app_state(
             ..Default::default()
         },
         model: ModelView {
-            name: Some("strata-test".into()),
+            name: Some("leleka-test".into()),
             tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer))),
             ..Default::default()
         },
@@ -32,7 +32,7 @@ fn app_state(
 
 /// One budgeted `/v1/responses` call; returns the completed response object.
 async fn post_with_budget(client: &reqwest::Client, base: &str, stream: bool) -> Value {
-    let body = json!({"model": "strata-test", "input": "hi", "store": false, "max_output_tokens": 200,
+    let body = json!({"model": "leleka-test", "input": "hi", "store": false, "max_output_tokens": 200,
                       "reasoning_budget_tokens": 3, "stream": stream});
     let response = client
         .post(format!("{base}/v1/responses"))

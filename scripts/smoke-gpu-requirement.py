@@ -14,7 +14,7 @@ def main():
     binary = str(Path(sys.argv[1]).resolve())
     if sys.platform == 'linux' and Path('/proc/driver/nvidia/version').exists():
         raise SystemExit('Requires an isolated CPU runner without an installed NVIDIA kernel driver')
-    with tempfile.TemporaryDirectory(prefix='strata-driver-gate-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-driver-gate-') as tmp:
         root = Path(tmp).resolve()
         probe = root / 'nvidia-smi'
         marker = root / 'probe-called'
@@ -41,7 +41,7 @@ def main():
                 assert contains in result.stderr, result.stderr
             assert not worker_marker.exists(), 'worker started before policy/asset checks'
             assert not (root / 'output').exists()
-            assert not (root / '.output.strata-stage').exists()
+            assert not (root / '.output.leleka-stage').exists()
             with socket.socket() as sock:
                 assert sock.connect_ex(('127.0.0.1', port)) != 0, 'listener opened'
             count += 1

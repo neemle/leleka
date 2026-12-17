@@ -71,7 +71,7 @@ impl CreateRequest {
 
     fn check_sampling(&self) -> Result<(), Invalid> {
         crate::sampling::validate(&self.sampling())?;
-        if let Some(tune) = &self.strata_tune {
+        if let Some(tune) = &self.engine_tune {
             crate::sampling::validate_tune(tune)?;
         }
         Ok(())

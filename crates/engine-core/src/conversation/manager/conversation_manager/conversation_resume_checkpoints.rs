@@ -99,7 +99,7 @@ impl ConversationManager {
     }
 
     /// Bring the device to `resume` tokens: empty, the live session as it is, or a checkpoint restored (or, under
-    /// `STRATA_CKPT_REREAD`, read again from 0: the position to read to is returned).
+    /// `LELEKA_CKPT_REREAD`, read again from 0: the position to read to is returned).
     fn position_device(
         &mut self,
         engine: &mut (impl SessionEngine + ?Sized),
@@ -138,7 +138,7 @@ impl ConversationManager {
             // position 0 instead of restoring it; with the expert set
             // fixed the answer must match the restored one token for token.
             engine.zero_session()?;
-            self.events.push(format!("STRATA_CKPT_REREAD: reading {resume} tokens again instead of restoring"));
+            self.events.push(format!("LELEKA_CKPT_REREAD: reading {resume} tokens again instead of restoring"));
             return Ok(Some(resume));
         }
         let c = &self.checks[index];

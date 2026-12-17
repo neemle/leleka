@@ -1,6 +1,6 @@
 # SSH preflight
 
-`strata-desktop remote-inspect /absolute/private/ssh-profile.json` reads server
+`leleka-desktop remote-inspect /absolute/private/ssh-profile.json` reads server
 resources using system OpenSSH. Copy `examples/ssh-profile.json` and supply a host
 or trusted SSH config alias. Null user/port/identity fields defer to OpenSSH's
 configuration/agent. Identity paths must be absolute; keys are referenced, never
@@ -54,11 +54,11 @@ use isolated endpoints; active rnr5090 serving/tunnel remain unchanged.
 Copy `examples/ssh-tunnel.json` to a private location and configure the SSH
 destination and the **remote gRPC node port**, not the model's HTTP port:
 ```sh
-strata-desktop ssh-tunnel /absolute/private/ssh-tunnel.json
+leleka-desktop ssh-tunnel /absolute/private/ssh-tunnel.json
 ```
 The foreground command prints a loopback endpoint descriptor. Leave it running
-and set `STRATA_NODE_ENDPOINT` to that address for the desktop, with the node's
-existing private `STRATA_NODE_TOKEN`. The existing `node-proxy --node ADDRESS`
+and set `LELEKA_NODE_ENDPOINT` to that address for the desktop, with the node's
+existing private `LELEKA_NODE_TOKEN`. The existing `node-proxy --node ADDRESS`
 can expose that remote node to the harness through the same authenticated HTTP
 Responses interface. Ctrl+C closes only this listener and its SSH children;
 the remote node/model remains running. If the configured local port is occupied,
@@ -94,7 +94,7 @@ Digest-pinned per-user installation and activation: [INSTALL.md](INSTALL.md).
 
 ## Desktop connection chooser (STRA-53)
 
-Without an explicit `STRATA_NODE_ENDPOINT`, desktop startup offers this computer
+Without an explicit `LELEKA_NODE_ENDPOINT`, desktop startup offers this computer
 or an existing SSH node. The form accepts SSH alias/host, optional user and key
 file reference, SSH port, remote loopback node port, and a masked node credential.
 The credential stays in memory; it is not included in CLI arguments, tunnel

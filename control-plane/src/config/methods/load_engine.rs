@@ -14,10 +14,10 @@ pub(super) struct Knobs {
 }
 
 fn args_and_startup_timeout(file: &FileConfig) -> Result<(Vec<String>, u64), crate::BoxError> {
-    let args_override = crate::env_settings::text("STRATA_ENGINE_ARGS_JSON")?
+    let args_override = crate::env_settings::text("LELEKA_ENGINE_ARGS_JSON")?
         .map(|value| serde_json::from_str::<Vec<String>>(&value))
         .transpose()?;
-    let timeout_override = crate::env_settings::number::<u64>("STRATA_STARTUP_TIMEOUT_S")?;
+    let timeout_override = crate::env_settings::number::<u64>("LELEKA_STARTUP_TIMEOUT_S")?;
     let configured_args = file.engine.as_ref().map(|engine| engine.args.clone());
     let args = args_override.or(configured_args).unwrap_or_default();
     let startup_timeout_s =
@@ -29,7 +29,7 @@ fn args_and_startup_timeout(file: &FileConfig) -> Result<(Vec<String>, u64), cra
 }
 
 fn restarts_limit(file: &FileConfig) -> Result<u32, crate::BoxError> {
-    let max_restarts = crate::env_settings::number::<u32>("STRATA_MAX_WORKER_RESTARTS")?
+    let max_restarts = crate::env_settings::number::<u32>("LELEKA_MAX_WORKER_RESTARTS")?
         .or_else(|| file.engine.as_ref().and_then(|engine| engine.max_restarts))
         .unwrap_or(3);
     if max_restarts > 3 {
@@ -39,7 +39,7 @@ fn restarts_limit(file: &FileConfig) -> Result<u32, crate::BoxError> {
 }
 
 fn generation_timeout(file: &FileConfig) -> Result<Option<u64>, crate::BoxError> {
-    let generation_timeout_s = crate::env_settings::number::<u64>("STRATA_GENERATION_TIMEOUT_S")?
+    let generation_timeout_s = crate::env_settings::number::<u64>("LELEKA_GENERATION_TIMEOUT_S")?
         .or_else(|| file.engine.as_ref().and_then(|engine| engine.generation_timeout_s));
     if generation_timeout_s.is_some_and(|seconds| !(1..=86400).contains(&seconds)) {
         return Err("generation_timeout_s must be between 1 and 86400".into());

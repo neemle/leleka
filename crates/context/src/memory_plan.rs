@@ -68,7 +68,7 @@ type R<T> = Result<T, PlanError>;
 // ---- KV formats ------------------------------------------------------------------------------
 
 /// KV cache storage formats of the Original (`--kv`). `Int8Keyless` is the experimental
-/// `STRATA_KEYLESS_ROUTING` mode (`g_without_key`): half of INT8's bytes, no K store; it is not a default
+/// `LELEKA_KEYLESS_ROUTING` mode (`g_without_key`): half of INT8's bytes, no K store; it is not a default
 /// and carries its own quality gate (charter: Value-Only Cache).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KvFormat {

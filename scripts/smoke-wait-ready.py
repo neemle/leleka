@@ -88,7 +88,7 @@ def main():
     server.daemon_threads = True
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
-    with tempfile.TemporaryDirectory(prefix='strata-wait-ready-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-wait-ready-') as directory:
         root = Path(directory)
         key_file = root / 'key'
         initialized = subprocess.run([binary, 'api-key', 'init', '--file', key_file],
@@ -161,10 +161,10 @@ done
                 port = port_probe.getsockname()[1]
             with tempfile.TemporaryFile() as logs:
                 process = subprocess.Popen([binary, 'serve'], env={'PATH': os.defpath,
-                    'STRATA_BIND': f'127.0.0.1:{port}', 'STRATA_MODEL_ID': 'fixture',
-                    'STRATA_ENGINE_EXE': str(worker), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-                    'STRATA_TOKENIZER_DIR': str(root), 'STRATA_API_KEY_FILE': str(key_file),
-                    'STRATA_MAX_WORKER_RESTARTS': '0'}, stdout=logs, stderr=logs)
+                    'LELEKA_BIND': f'127.0.0.1:{port}', 'LELEKA_MODEL_ID': 'fixture',
+                    'LELEKA_ENGINE_EXE': str(worker), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+                    'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_API_KEY_FILE': str(key_file),
+                    'LELEKA_MAX_WORKER_RESTARTS': '0'}, stdout=logs, stderr=logs)
                 try:
                     result, _ = run(url=f'http://127.0.0.1:{port}')
                     assert result.returncode == 0, result.stderr

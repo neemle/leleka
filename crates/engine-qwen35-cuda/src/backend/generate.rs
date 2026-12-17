@@ -122,7 +122,7 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         // The selected native prompt admits its actual simultaneous index,
         // INT8 KV and FFN owners under the unchanged request host ceiling.
-        if self.moe_cache.uses_strata_adaptive_experts() {
+        if self.moe_cache.uses_adaptive_experts() {
             return 64;
         }
         self.execution.prefill_tile_cap()

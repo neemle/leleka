@@ -7,7 +7,7 @@ use super::{
 };
 
 impl Fetcher {
-    /// The production configuration: the pinned revision, or `STRATA_MTP_REVISION`.
+    /// The production configuration: the pinned revision, or `LELEKA_MTP_REVISION`.
     pub fn from_env() -> Result<Self> {
         let revision = crate::env_settings::mtp_revision().unwrap_or_else(|| PINNED_REVISION.to_owned());
         Self::new(repo_url(&revision), repo_url(PINNED_REVISION))
@@ -44,7 +44,7 @@ impl Fetcher {
     }
 
     pub(super) async fn get_once(&self, url: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>> {
-        let mut request = self.client.get(url).header(USER_AGENT, "strata-mtp-fetch");
+        let mut request = self.client.get(url).header(USER_AGENT, "leleka-mtp-fetch");
         if let Some((start, end)) = range {
             request = request.header(RANGE, format!("bytes={start}-{end}"));
         }
@@ -88,7 +88,7 @@ impl Fetcher {
     /// The pinned revision's files, or the repository's current ones when that revision is gone (a 404 on its index).
     pub async fn resolve_repo(&mut self) {
         let url = format!("{}model.safetensors.index.json", self.repo);
-        let head = self.client.head(&url).header(USER_AGENT, "strata-mtp-fetch").send().await;
+        let head = self.client.head(&url).header(USER_AGENT, "leleka-mtp-fetch").send().await;
         if let Ok(response) = head
             && response.status() == StatusCode::NOT_FOUND
             && !self.repo.contains("/resolve/main/")

@@ -14,7 +14,7 @@ pub struct WindowPolicy {
     pub native_experts: bool,
     /// `Verifier::set_pcie_mode`: 0 DMA to staging, 1 mapped arena, 2 copy kernel.
     pub pcie_mode: u8,
-    /// STRATA_VERIFY_DEVICE_PLAN (E-6): resident-only layers planned on the device.
+    /// LELEKA_VERIFY_DEVICE_PLAN (E-6): resident-only layers planned on the device.
     pub device_plan: bool,
     /// A control vector covering any layer.
     pub cvec: bool,
@@ -22,7 +22,7 @@ pub struct WindowPolicy {
     pub non_int8_kv: bool,
     /// Keyless / traced / layer-split variants.
     pub variant: bool,
-    /// Process-wide MMVQ column layout (`native_mmvq_set_multi_exact`, `STRATA_OLD_IQ_MMVQ`), fixed before capture.
+    /// Process-wide MMVQ column layout (`native_mmvq_set_multi_exact`, `LELEKA_OLD_IQ_MMVQ`), fixed before capture.
     pub dispatch: crate::NativeHeadDispatch,
     /// `layer_set_native_bf16` (`--native-bf16`): router logits through the pinned BF16 MMVF.
     pub native_bf16: bool,

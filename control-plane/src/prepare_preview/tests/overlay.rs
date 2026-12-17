@@ -13,7 +13,7 @@ fn unsplittable_shards(directory: &Path) -> Manifest {
 #[cfg(unix)] // archive preparation is an offline Unix tool
 #[test]
 fn streamed_preparation_keeps_unsplittable_tensors_exact() {
-    let directory = scratch_dir("strata-stream-raw");
+    let directory = scratch_dir("leleka-stream-raw");
     let manifest = unsplittable_shards(&directory);
     let archive = directory.join("raw.kar");
     let result = prepare_sharded_streamed(&manifest, &directory, &archive, 2).unwrap();
@@ -80,7 +80,7 @@ fn corrupt_overlay_provenance(provenance_path: &Path) {
 #[cfg(unix)] // archive preparation is an offline Unix tool
 #[test]
 fn selected_overlay_reconstructs_source_and_cleans_staging() {
-    let directory = scratch_dir("strata-overlay");
+    let directory = scratch_dir("leleka-overlay");
     let (manifest, values) = overlay_shards(&directory);
     let base = directory.join("base.kar");
     let prepared = prepare_sharded_streamed(&manifest, &directory, &base, 2).unwrap();

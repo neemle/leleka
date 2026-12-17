@@ -50,7 +50,7 @@ fn print_live_line((turn, round): (usize, usize), arm: &str, body_len: usize, re
 
 /// `--live URL[,URL2]`: the same requests against servers that are already running (a real engine behind them),
 /// alternating between the URLs turn by turn so that both see the same conversation and the engine the same sequence of
-/// prompts. One JSON line per turn on stdout (`LIVE {...}`); the join with the servers' `STRATA_STAGE_TRACE=log` lines
+/// prompts. One JSON line per turn on stdout (`LIVE {...}`); the join with the servers' `LELEKA_STAGE_TRACE=log` lines
 /// is done by scripts/cp/live_report.py.
 ///
 /// `--key-file F --model M --size N | --first-round R --turns T --max-output-tokens K --names a,b`

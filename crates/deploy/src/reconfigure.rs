@@ -13,7 +13,7 @@
 //!
 //! * [`apply_settings`]: the runtime settings (the same members as `POST /v1/reconfigure`) as profile fields
 //! * [`plan`]: the new run configuration for a request, refused by the resource planner when the host cannot hold it
-//! * [`persist`]: the files that make the change survive a restart (`leleka.json`, and `strata.json` for the context)
+//! * [`persist`]: the files that make the change survive a restart (`leleka.json`, and `api.json` for the context)
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 

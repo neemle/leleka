@@ -27,7 +27,7 @@ fn leaf_rows_longer_than_the_activation_are_refused() {
     }
 }
 
-// STRA-329: row256 (STRATA_CPU_YMM=1 on an AVX-512 CPU) fuses the weight-scale times activation-sum correction like
+// STRA-329: row256 (LELEKA_CPU_YMM=1 on an AVX-512 CPU) fuses the weight-scale times activation-sum correction like
 // expert.cpp:242/:294. With an all-zero activation the integer dots vanish, so the result is exactly -corr and the
 // scalar model below is the whole kernel.
 struct Row256Fixture {

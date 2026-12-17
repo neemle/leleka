@@ -151,7 +151,7 @@ pub(super) fn validate_auto(catalog: &Catalog, target: &Profile) -> Result<BTree
 }
 
 #[cfg(unix)]
-/// The `provision --defer-memory-check` command for `profile`, with every `STRATA_` variable of this process removed.
+/// The `provision --defer-memory-check` command for `profile`, with every `LELEKA_` variable of this process removed.
 fn provision_command(profile: &Profile) -> Result<tokio::process::Command, String> {
     use std::process::Stdio;
     let mut command =
@@ -166,7 +166,7 @@ fn provision_command(profile: &Profile) -> Result<tokio::process::Command, Strin
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    for key in crate::env_settings::strata_variable_names() {
+    for key in crate::env_settings::leleka_variable_names() {
         command.env_remove(key);
     }
     Ok(command)

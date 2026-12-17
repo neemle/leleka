@@ -47,26 +47,26 @@ pub(super) fn procs_for(trees: &[&'static str]) -> Vec<Proc> {
     v
 }
 
-/// The environment a cell needs and nothing else. The avx2 trees set `STRATA_FORCE_AVX2=1`, which both
+/// The environment a cell needs and nothing else. The avx2 trees set `LELEKA_FORCE_AVX2=1`, which both
 /// implementations honour. The Rust cells run `DirectCpuPool::new(1)`, a worker thread plus the draining
 /// caller, both confined to the one pinned CPU: the pool must not re-pin its caller
 /// (`LELEKA_CPU_POOL_PIN_HOST=off`, so the pin is the requested one) and its worker must not spin after a batch
-/// (`STRATA_POOL_SPIN_US=0`; with the 20 ms default the worker spins on the caller's only CPU and costs it half its
+/// (`LELEKA_POOL_SPIN_US=0`; with the 20 ms default the worker spins on the caller's only CPU and costs it half its
 /// time).
 pub(super) fn cell_env(p: &Proc) -> Vec<(String, String)> {
     let mut v = Vec::new();
     if p.tree == "avx2" {
-        v.push(("STRATA_FORCE_AVX2".to_owned(), "1".to_owned()));
+        v.push(("LELEKA_FORCE_AVX2".to_owned(), "1".to_owned()));
     }
     if p.imp == Impl::Rust {
         v.push(("LELEKA_CPU_POOL_PIN_HOST".to_owned(), "off".to_owned()));
-        v.push(("STRATA_POOL_SPIN_US".to_owned(), "0".to_owned()));
+        v.push(("LELEKA_POOL_SPIN_US".to_owned(), "0".to_owned()));
     }
     v.sort();
     v
 }
 
-/// A command whose environment is exactly: the parent's variables minus every STRATA_* / LELEKA_* one, plus the cell's
+/// A command whose environment is exactly: the parent's variables minus every LELEKA_* one, plus the cell's
 /// variables.
 pub(super) fn scrubbed_command(
     program: &Path,

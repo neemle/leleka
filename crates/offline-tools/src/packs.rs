@@ -105,9 +105,9 @@ pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
         return Err(format!("{name}: data size does not match its shape").into());
     }
     let kvs = [
-        kv_string("general.architecture", "strata-embd"),
+        kv_string("general.architecture", "leleka-embd"),
         kv_string("general.name", "token embedding, BF16 as shipped"),
-        kv_string("strata.embd.source", model_source(model)),
+        kv_string("leleka.embd.source", model_source(model)),
     ];
     let head = one_tensor_header(&kvs, "token_embd.weight", [dim, vocab], GGML_TYPE_BF16);
     write_published(out, &head, n, |writer| copy_range(&shard, base + t.start, n, writer))?;
@@ -182,17 +182,17 @@ fn ple_parts(model: &Path, map: &WeightMap, shards: &std::collections::BTreeMap<
 
 fn ple_header(model: &Path, scale: f32, shape: [u64; 2]) -> Vec<u8> {
     let kvs = [
-        kv_string("general.architecture", "strata-ple"),
+        kv_string("general.architecture", "leleka-ple"),
         kv_string("general.name", "PLE n-gram table, FP8 E4M3 as shipped"),
-        kv_string("strata.ple.format", "f8_e4m3"),
-        kv_f32("strata.ple.scale", scale),
-        kv_string("strata.ple.source", model_source(model)),
+        kv_string("leleka.ple.format", "f8_e4m3"),
+        kv_f32("leleka.ple.scale", scale),
+        kv_string("leleka.ple.source", model_source(model)),
     ];
     one_tensor_header(&kvs, "per_layer_token_embd.weight", shape, GGML_TYPE_I8)
 }
 
 /// `ple_fp8_pack.py`: `per_layer_token_embd.weight` `[dim, rows]` as I8 holding the FP8 E4M3 bytes, with
-/// `strata.ple.format` and the BF16 `weight_scale` as an F32 KV.
+/// `leleka.ple.format` and the BF16 `weight_scale` as an F32 KV.
 pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
     let map = weight_map(model)?;
     let (shards, scale_name) = ple_shard_names(model, &map)?;

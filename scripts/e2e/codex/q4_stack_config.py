@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write daemon.json and strata.json of the Qwen4-35B-A3B stack (test tooling; one place for the ports, ids and digests).
+"""Write daemon.json and api.json of the Qwen4-35B-A3B stack (test tooling; one place for the ports, ids and digests).
 
     q4_stack_config.py STATE_DIR API_KEY_FILE TOKENIZER_DIR [--context N] [--max-output N] [--temperature T]
 
@@ -41,7 +41,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.state_dir, exist_ok=True)
     for name, doc in (("daemon.json", daemon_config()),
-                      ("strata.json", api_config(a.api_key_file, a.tokenizer_dir, a.context, a.max_output, a.temperature))):
+                      ("api.json", api_config(a.api_key_file, a.tokenizer_dir, a.context, a.max_output, a.temperature))):
         with open(os.path.join(a.state_dir, name), "w") as f:
             json.dump(doc, f, indent=1)
             f.write("\n")

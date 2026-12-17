@@ -45,7 +45,7 @@ fn check_parent(directory: &Path) -> Result<(), String> {
 
 /// A new temporary file next to the target (never over an existing one) with the token written and synced.
 fn write_temporary(directory: &Path) -> Result<Temporary, String> {
-    let temporary = directory.join(format!(".strata-key-{}", hex::encode(random()?)));
+    let temporary = directory.join(format!(".leleka-key-{}", hex::encode(random()?)));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)

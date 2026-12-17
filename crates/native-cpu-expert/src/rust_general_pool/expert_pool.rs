@@ -52,7 +52,7 @@ impl ExpertPool {
         }
     }
     fn new_shared(n: usize) -> Result<Arc<Shared>> {
-        let spin = crate::settings::var("STRATA_POOL_SPIN_US")
+        let spin = crate::settings::var("LELEKA_POOL_SPIN_US")
             .map(|s| Duration::from_micros(super::super::rust_simd::atoi(&s).max(0) as u64))
             .unwrap_or(Duration::from_millis(20));
         let mut jobs = Vec::new();
@@ -80,7 +80,7 @@ impl ExpertPool {
     }
     fn spawn_worker(s: Arc<Shared>, i: usize, core: i32) -> Result<thread::JoinHandle<()>> {
         thread::Builder::new()
-            .name(format!("strata-general-expert-{i}"))
+            .name(format!("leleka-general-expert-{i}"))
             .spawn(move || {
                 if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.worker(i, core))).is_err() {
                     std::process::abort();

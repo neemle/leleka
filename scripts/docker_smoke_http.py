@@ -38,7 +38,7 @@ def prepare_probe():
 
 
 def request(container, route, body=None):
-    name = 'strata-http-probe-' + uuid.uuid4().hex
+    name = 'leleka-http-probe-' + uuid.uuid4().hex
     try:
         result = docker('run', '--rm', '--name', name, *ISOLATION,
                         '--network', f'container:{container}', '--entrypoint', 'python3',

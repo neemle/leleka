@@ -21,14 +21,14 @@ async fn assert_wrong_pids_refused(
 ) {
     for (value, status) in [("0".to_string(), 400), ("bad".into(), 400), ((std::process::id() + 1).to_string(), 409)] {
         let response =
-            client.post(format!("{url}/admin/{path}")).header("x-strata-expected-pid", value).send().await.unwrap();
+            client.post(format!("{url}/admin/{path}")).header("x-leleka-expected-pid", value).send().await.unwrap();
         assert_eq!(response.status().as_u16(), status);
         assert_eq!(state.lifecycle.snapshot().draining, initial);
     }
     let duplicate = client
         .post(format!("{url}/admin/{path}"))
-        .header("x-strata-expected-pid", std::process::id())
-        .header("x-strata-expected-pid", std::process::id())
+        .header("x-leleka-expected-pid", std::process::id())
+        .header("x-leleka-expected-pid", std::process::id())
         .send()
         .await
         .unwrap();
@@ -46,7 +46,7 @@ async fn conditional_admission_rejects_stale_or_ambiguous_pid_before_mutation() 
         assert_wrong_pids_refused(&client, &url, &state, (path, initial)).await;
         let response = client
             .post(format!("{url}/admin/{path}"))
-            .header("x-strata-expected-pid", std::process::id())
+            .header("x-leleka-expected-pid", std::process::id())
             .send()
             .await
             .unwrap();

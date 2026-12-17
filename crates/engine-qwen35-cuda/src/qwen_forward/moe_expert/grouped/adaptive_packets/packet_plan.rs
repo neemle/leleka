@@ -65,7 +65,7 @@ impl<'g> PacketPlan<'g> {
     ) -> Result<()> {
         let first = pairs[0];
         let weights = &rows[first.row].row().weights;
-        if cache.strata_adaptive_resident(binding, weights, MoeExpertSelection::Routed { slot: first.slot })? {
+        if cache.adaptive_resident(binding, weights, MoeExpertSelection::Routed { slot: first.slot })? {
             self.residents.push(pairs);
         } else {
             self.distinct_misses.push(pairs);

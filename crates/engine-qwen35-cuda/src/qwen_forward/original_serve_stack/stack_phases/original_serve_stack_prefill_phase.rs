@@ -10,7 +10,7 @@ use crate::model_binding::weight_binding::RoutedShape;
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Condition `prompt[resume..n-1]` through the batched Original prefill, one chunk transaction at a time
-    /// (the session and the draft ring stand at `resume`; with the conversation cache's `STRATA_CKPT_REREAD`
+    /// (the session and the draft ring stand at `resume`; with the conversation cache's `LELEKA_CKPT_REREAD`
     /// they stand at 0 and the reread segment comes first). After each published chunk the conversation cache
     /// takes its periodic and turn/root checkpoints.
     ///

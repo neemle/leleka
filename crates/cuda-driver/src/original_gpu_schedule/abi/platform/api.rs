@@ -92,7 +92,7 @@ impl Api {
     /// process, and the new thread inherits the CPU mask of the thread that made the call. The CPU expert pool later
     /// pins the host thread to one core (`rust_platform::pin`); a callback thread created after that would share the
     /// core with the host's spin-wait (upstream measured 985 us instead of 4 us per callback, `0e20d9ae`/`c08fd902`,
-    /// `STRATA_ADAPT_CALLBACK_WARMUP`). One no-op host function and a stream synchronize at the first stream's creation
+    /// `LELEKA_ADAPT_CALLBACK_WARMUP`). One no-op host function and a stream synchronize at the first stream's creation
     /// start the thread while the host thread is still unpinned. Windows CPU sets are per thread and not inherited, so
     /// nothing is done there. A failure is ignored: the first real callback creates the thread.
     #[cfg(target_os = "linux")]

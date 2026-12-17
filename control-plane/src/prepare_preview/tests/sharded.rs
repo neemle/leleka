@@ -110,7 +110,7 @@ async fn assert_tampering_is_rejected(
 #[cfg(unix)] // archive preparation is an offline Unix tool
 #[tokio::test]
 async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
-    let directory = scratch_dir("strata-preview-shards");
+    let directory = scratch_dir("leleka-preview-shards");
     let (mut manifest, dense, iq3) = mixed_shards(&directory);
     let output = directory.join("sharded.kar");
     let identity = derived_mixed::fingerprint_shards(&manifest, &directory).unwrap();
@@ -168,7 +168,7 @@ fn assert_partition_records(archive: &Path, dense: &[u8], provenance_path: PathB
 #[cfg(unix)] // archive preparation is an offline Unix tool
 #[test]
 fn streamed_sharded_archive_roundtrips_partitioned_tensor_records() {
-    let directory = scratch_dir("strata-stream-split");
+    let directory = scratch_dir("leleka-stream-split");
     let (manifest, dense) = split_shards(&directory);
     let archive = directory.join("split.kar");
     let result = prepare_sharded_streamed_with_limit(&manifest, &directory, &archive, 2, 256).unwrap();

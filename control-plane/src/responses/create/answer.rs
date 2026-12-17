@@ -71,7 +71,7 @@ pub(super) async fn generate_buffered(
             "server_error",
             "worker_not_ready",
             None,
-            "the Strata worker stopped before completing the request",
+            "the Leleka worker stopped before completing the request",
         )),
     }
 }
@@ -84,7 +84,7 @@ fn terminal_done(events: &[Event]) -> Result<&Done, Response> {
             "server_error",
             "missing_terminal_event",
             None,
-            "the Strata worker did not report DONE",
+            "the Leleka worker did not report DONE",
         ));
     };
     if done.finish == Finish::Cancel {

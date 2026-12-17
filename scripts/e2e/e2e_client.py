@@ -5,7 +5,7 @@ Sends Codex-shaped Responses requests and checks the wire behaviour. Standard li
 The API key is read from --key-file and is never printed or written to the results.
 
   e2e_client.py --base http://127.0.0.1:8081 --key-file KEY --model qwen-iq3 --out results.json \
-      [--scenarios endpoints,simple,tools,...|all] [--context-dir DIR] [--pids inference=1,strata=2] [--soak-n 40]
+      [--scenarios endpoints,simple,tools,...|all] [--context-dir DIR] [--pids inference=1,api=2] [--soak-n 40]
 
 Exit status 0 when every check passed, 1 otherwise. results.json holds every check, measurement and a /metrics snapshot.
 """

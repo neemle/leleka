@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A scripted stand-in "model" for the e2e client: a stdio token engine for `fake_runtime` (TEST TOOLING ONLY, not shipped).
 
-    fake_runtime ... --engine fake_llm_engine.py --engine-arg TOKENIZER_DIR --engine-arg STRATA_NEXT_BINARY
+    fake_runtime ... --engine fake_llm_engine.py --engine-arg TOKENIZER_DIR --engine-arg LELEKA_API_BINARY
 
 It speaks the stdio wire protocol (`READY`, `GEN <max> [k=v...] ids`, `T <id>`, `DONE ...`, `STOP`, `QUIT`), decodes the prompt with
 `leleka-api model detokenize`, picks a canned reply from the last user turn and streams it token by token. It exists so the e2e

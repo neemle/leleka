@@ -17,7 +17,7 @@ import tempfile
 
 async def main():
     root = Path(__file__).resolve().parents[2]
-    binary = root / "desktop-core/target/debug/strata-desktop"
+    binary = root / "desktop-core/target/debug/leleka-desktop"
     ssh = shutil.which("ssh")
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
     assert os.name != "nt" and ssh and Path(sshd).is_file()
@@ -25,7 +25,7 @@ async def main():
     installed = Path.home() / ".leleka-api/installations" / slot
     assert not installed.exists()
     processes = []
-    with tempfile.TemporaryDirectory(prefix="strata-install-test-") as folder:
+    with tempfile.TemporaryDirectory(prefix="leleka-install-test-") as folder:
         p = Path(folder)
         env = os.environ.copy()
 
@@ -88,7 +88,7 @@ async def main():
             current = lambda: (installed / "current").read_text().strip()
             assert current() == first["release"]
             assert (installed.stat().st_mode & 0o777) == 0o700
-            assert hashlib.file_digest((installed / "releases" / current() / "strata-desktop").open("rb"), "sha256").hexdigest() == config["runtime_sha256"]
+            assert hashlib.file_digest((installed / "releases" / current() / "leleka-desktop").open("rb"), "sha256").hexdigest() == config["runtime_sha256"]
             repeated = await command("remote-install", config)
             assert repeated["release"] == first["release"] and repeated["outcome"] == "reused"
             # A new profile creates a separate immutable bundle.
@@ -101,7 +101,7 @@ async def main():
             assert (await command("remote-activate", rollback))["outcome"] == "activated"
             assert current() == first["release"]
             # Target-side profile failure cannot replace a working selection.
-            profile["executable"] = "/nonexistent-strata-test-worker"
+            profile["executable"] = "/nonexistent-leleka-test-worker"
             (p / "worker.json").write_text(json.dumps(profile))
             await command("remote-install", config, False)
             assert current() == first["release"]

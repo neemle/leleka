@@ -102,7 +102,7 @@ pub fn check_compute_capability(name: &str, major: u32, minor: u32, experimental
     let (min, need) = min_compute_capability(experimental_sm60);
     if major * 10 + minor < min {
         return Err(format!(
-            "device {name} reports compute capability {major}.{minor}; Strata needs compute capability {need}"
+            "device {name} reports compute capability {major}.{minor}; Leleka needs compute capability {need}"
         ));
     }
     Ok(())
@@ -190,7 +190,7 @@ mod tests {
         assert!(check_compute_capability("RTX 2080", 7, 5, false).is_ok());
         assert_eq!(
             check_compute_capability("V100", 7, 0, false).unwrap_err(),
-            "device V100 reports compute capability 7.0; Strata needs compute capability 7.5 or newer \
+            "device V100 reports compute capability 7.0; Leleka needs compute capability 7.5 or newer \
              (RTX 20 / 30 / 40 / 50 series)"
         );
         assert!(check_compute_capability("V100", 7, 0, true).is_ok());

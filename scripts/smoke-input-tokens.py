@@ -18,7 +18,7 @@ def main():
     spec = importlib.util.spec_from_file_location('fixture', Path(__file__).with_name('smoke-worker-cancel.py'))
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    with tempfile.TemporaryDirectory(prefix='strata-input-tokens-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-input-tokens-') as directory:
         root = Path(directory)
         fixture.tokenizer(root)
         key = 'fixture-only-input-count-key-00001'
@@ -39,11 +39,11 @@ done
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = {'PATH': os.defpath, 'STRATA_BIND': f'127.0.0.1:{port}',
-               'STRATA_MODEL_ID': 'fixture', 'STRATA_API_KEY_FILE': str(root / 'key'),
-               'STRATA_ENGINE_EXE': str(engine), 'STRATA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
-               'STRATA_TOKENIZER_DIR': str(root), 'STRATA_MAX_WORKER_RESTARTS': '0',
-               'STRATA_RESPONSE_HISTORY_DIR': str(root / 'history'), 'STRATA_MAX_IN_FLIGHT_REQUESTS': '1'}
+        env = {'PATH': os.defpath, 'LELEKA_BIND': f'127.0.0.1:{port}',
+               'LELEKA_MODEL_ID': 'fixture', 'LELEKA_API_KEY_FILE': str(root / 'key'),
+               'LELEKA_ENGINE_EXE': str(engine), 'LELEKA_ENGINE_ARGS_JSON': json.dumps([str(root)]),
+               'LELEKA_TOKENIZER_DIR': str(root), 'LELEKA_MAX_WORKER_RESTARTS': '0',
+               'LELEKA_RESPONSE_HISTORY_DIR': str(root / 'history'), 'LELEKA_MAX_IN_FLIGHT_REQUESTS': '1'}
 
         def request(method, path, payload=None, auth=True, raw=None):
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
@@ -80,7 +80,7 @@ done
             return data
 
         payload = {'model': 'fixture', 'input': 'Привіт 🌍', 'max_output_tokens': 8, 'reasoning': {'effort': 'none'}}
-        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
+        env = fixture.runtime_stack(env, root)  # no-op unless LELEKA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs)
             try:

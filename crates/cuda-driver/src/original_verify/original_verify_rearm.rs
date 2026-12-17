@@ -92,7 +92,7 @@ impl Book {
 /// The memory a fresh bank starts zeroed, and so a re-armed one: every mapped staging allocation (the token, step and
 /// position words, the commit record, the PLE rows, the doorbell and the three flag words, the CPU rows and output,
 /// the published GPU plan), the arena (all journals, tail and history snapshots, plan copy, expert staging, the
-/// logits) and, with `STRATA_VERIFY_PROFILE`, the stamp words.
+/// logits) and, with `LELEKA_VERIFY_PROFILE`, the stamp words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ResetPlan {
     pub mapped: usize,

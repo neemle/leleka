@@ -57,7 +57,7 @@ export LELEKA_ORIGINAL_SERVE_GGUF_PLE=1 LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=${LEL
 export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_ORIGINAL_SERVE_SEED=0
 export LELEKA_SPEC_STATS=1 LELEKA_LOG_LEGACY=1 RUST_BACKTRACE=1
 # synthetic prompts only: the raw text of a generation that fails (a tool call that breaks its schema) goes to the API log
-export STRATA_DEBUG_FAILED_OUTPUT=1
+export LELEKA_DEBUG_FAILED_OUTPUT=1
 if [ "$ARM" = B ]; then
   # target-only: the adaptive window off, one row per round, no suffix drafter (record da64d861)
   export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4 LELEKA_SPEC_MTP_MAX_T=1 LELEKA_SPEC_SUFFIX=0
@@ -128,7 +128,7 @@ done
 [ "$ready" = 1 ] || { log "model did not become ready in 1800 s"; echo "$st" | head -20; tail -30 "$OUT/inference.log"; exit 5; }
 LOAD_S=$(( $(date +%s) - T_LOAD ))
 log "model ready after ${LOAD_S}s"; echo "load_seconds=$LOAD_S" >"$OUT/load.txt"
-"$BIN/leleka-api" serve --config "$STATE/strata.json" >"$OUT/leleka-api.log" 2>&1 9>&- &
+"$BIN/leleka-api" serve --config "$STATE/api.json" >"$OUT/leleka-api.log" 2>&1 9>&- &
 PID_API=$!
 "$BIN/leleka-api" wait-ready --url http://127.0.0.1:8081 --model qwen4-35b --key-file "$KEYFILE" --timeout-s 180 >"$OUT/wait-ready.log" 2>&1 \
   || { log "leleka-api never became ready"; tail -20 "$OUT/wait-ready.log"; tail -30 "$OUT/leleka-api.log"; exit 6; }

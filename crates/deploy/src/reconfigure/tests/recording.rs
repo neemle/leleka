@@ -104,8 +104,8 @@ fn persisting_writes_a_private_config_that_reads_back_and_refreshes_the_api_cont
 }
 
 fn check_strata_and_mode(paths: &Paths) {
-    let strata: Value = serde_json::from_str(&std::fs::read_to_string(paths.strata_config()).unwrap()).unwrap();
-    assert_eq!(strata["runtime"]["max_context"], 100000);
+    let api: Value = serde_json::from_str(&std::fs::read_to_string(paths.api_config()).unwrap()).unwrap();
+    assert_eq!(api["runtime"]["max_context"], 100000);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

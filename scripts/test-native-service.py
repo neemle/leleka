@@ -98,7 +98,7 @@ def ctl_main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('status')
-# Strata Next native Responses integration v1
+# Leleka native Responses integration v1
 '''
 
     def test_install_reinstall_backup_and_no_profile_write(self):

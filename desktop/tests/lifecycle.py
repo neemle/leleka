@@ -13,15 +13,15 @@ import uuid
 def fixture():
     from http.server import BaseHTTPRequestHandler, HTTPServer
     import threading
-    assert "STRATA_NODE_TOKEN" not in os.environ
-    host, port = os.environ["STRATA_WORKER_ENDPOINT"].rsplit(":", 1)
+    assert "LELEKA_NODE_TOKEN" not in os.environ
+    host, port = os.environ["LELEKA_WORKER_ENDPOINT"].rsplit(":", 1)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
         def do_GET(self):
-            body = json.dumps({"status": "ok", "loaded": True, "model": os.environ["STRATA_WORKER_MODEL"]}).encode()
+            body = json.dumps({"status": "ok", "loaded": True, "model": os.environ["LELEKA_WORKER_MODEL"]}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -45,17 +45,17 @@ def fixture():
 
 async def main():
     root = Path(__file__).resolve().parents[2]
-    binary = root / "desktop-core/target/debug" / ("strata-desktop.exe" if os.name == "nt" else "strata-desktop")
-    dll = root / "desktop/bin/Debug/net10.0/Strata.Desktop.dll"
+    binary = root / "desktop-core/target/debug" / ("leleka-desktop.exe" if os.name == "nt" else "leleka-desktop")
+    dll = root / "desktop/bin/Debug/net10.0/Leleka.Desktop.dll"
     env = os.environ.copy()
-    env.pop("STRATA_NODE_ENDPOINT", None)
-    env["STRATA_NODE_TOKEN"] = secrets.token_hex(32)
+    env.pop("LELEKA_NODE_ENDPOINT", None)
+    env["LELEKA_NODE_TOKEN"] = secrets.token_hex(32)
     node = app = None
     endpoint = None
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         worker_port = listener.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix="strata-lifecycle-") as temp:
+    with tempfile.TemporaryDirectory(prefix="leleka-lifecycle-") as temp:
         profile = Path(temp) / "profile.json"
         profile.write_text(json.dumps({
             "schema_version": 1, "id": "fixture", "model": "synthetic",
@@ -64,7 +64,7 @@ async def main():
         }))
         async def launch():
             process = await asyncio.create_subprocess_exec(
-                str(binary), "node", "--listen", "127.0.0.1:0", "--token-env", "STRATA_NODE_TOKEN",
+                str(binary), "node", "--listen", "127.0.0.1:0", "--token-env", "LELEKA_NODE_TOKEN",
                 "--worker-profile", str(profile), "--journal", str(Path(temp) / "operations.jsonl"), env=env,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             )
@@ -74,7 +74,7 @@ async def main():
         async def cli(*args):
             process = await asyncio.create_subprocess_exec(
                 str(binary), "worker", "--node", endpoint.removeprefix("http://"),
-                "--token-env", "STRATA_NODE_TOKEN", *args, env=env,
+                "--token-env", "LELEKA_NODE_TOKEN", *args, env=env,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             stdout, _ = await asyncio.wait_for(process.communicate(), 6)
             assert process.returncode == 0, "CLI failed"
@@ -82,7 +82,7 @@ async def main():
 
         try:
             node, endpoint = await launch()
-            env["STRATA_NODE_ENDPOINT"] = endpoint
+            env["LELEKA_NODE_ENDPOINT"] = endpoint
             app = await asyncio.create_subprocess_exec(
                 "dotnet", str(dll), "--self-check-worker", env=env,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -115,7 +115,7 @@ async def main():
                 try:
                     if endpoint:
                         cmd = [str(binary), "worker", "--node", endpoint.removeprefix("http://"),
-                               "--token-env", "STRATA_NODE_TOKEN"]
+                               "--token-env", "LELEKA_NODE_TOKEN"]
                         child = await asyncio.create_subprocess_exec(
                             *cmd, "stop", str(uuid.uuid4()), env=env,
                             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)

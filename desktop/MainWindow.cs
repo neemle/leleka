@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using System.Text.Json.Nodes;
 
-namespace Strata.Desktop;
+namespace Leleka.Desktop;
 
 public sealed class MainWindow : Window
 {
@@ -27,12 +27,12 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "Strata · " + CoreClient.SourceLabel;
+        Title = "Leleka· " + CoreClient.SourceLabel;
         Width = 1200; Height = 840; MinWidth = 900; MinHeight = 650;
         Background = Brush.Parse("#10151C");
         var root = new Grid { ColumnDefinitions = new ColumnDefinitions("220,*") };
         var sidebar = new StackPanel { Margin = new Thickness(24, 32), Spacing = 24 };
-        sidebar.Children.Add(Text("strata", 34, Accent, FontWeight.Bold));
+        sidebar.Children.Add(Text("leleka", 34, Accent, FontWeight.Bold));
         sidebar.Children.Add(Text("ЛОКАЛЬНИЙ ІНТЕЛЕКТ", 10, Muted));
         sidebar.Children.Add(new Border { Background = Brush.Parse("#243830"), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(14, 12), Child = Text(CoreClient.SourceLabel, 15, Accent, FontWeight.SemiBold) });
