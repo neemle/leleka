@@ -1,7 +1,7 @@
 //! Pins that the store keeps a session, not one pool: on a full store two alternating sessions each resume from
 //! their own last state, and the states of a session that stopped give way to them.
 
-use super::{Consider, G, MINUTE, PrefixStore, Payload, put, store, tokens};
+use super::{Consider, G, MINUTE, Payload, PrefixStore, put, store, tokens};
 
 /// The shared system prompt, then a session that ran to ten blocks and stopped: the store ends full of the states of
 /// a session nobody uses any more, and they are the deepest it holds.

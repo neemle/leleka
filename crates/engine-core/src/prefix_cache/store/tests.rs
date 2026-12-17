@@ -80,7 +80,13 @@ const MINUTE: u64 = 60_000;
 
 #[path = "tests/hit_by_another_session.rs"]
 mod hit_by_another_session;
+#[path = "tests/new_sessions_at_a_branch_point.rs"]
+mod new_sessions_at_a_branch_point;
 #[path = "tests/request_resumes_from.rs"]
 mod request_resumes_from;
+#[path = "tests/sessions_and_nodes_agree.rs"]
+mod sessions_and_nodes_agree;
 #[path = "tests/sessions_on_a_full_store.rs"]
 mod sessions_on_a_full_store;
+#[path = "tests/two_tails_under_one_parent.rs"]
+mod two_tails_under_one_parent;

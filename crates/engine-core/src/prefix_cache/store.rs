@@ -9,15 +9,20 @@
 //!   deepest node that is a prefix of its prompt, whichever session created it.
 //! * A node belongs to a **session**: the session of the node its request resumed from, or a fresh one when the
 //!   request starts a session or branches below a node another session has already continued. The store keeps when
-//!   each session was last seen and which node is its current state, so the newest state of a session that is still
+//!   each session was last seen and how many of its nodes it holds, so the newest state of a session that is still
 //!   running is never refused in favour of a state no session uses.
+//! * A session is **live** while it is still taking turns for the room: the store has seen `S` sessions, and a session
+//!   used within the last `S` requests is in that rotation. The state of a session outside it is worth nothing
+//!   to the next admission and gives way first (see [`PrefixStore::live_floor`]); the states of a live session are
+//!   displaced only by the ordinary value comparison. A write with no candidate in front of it (`set_budget`) uses the
+//!   same floor; a read that only ranks the store (`heads_by_value`) discounts nothing.
 //! * Admission and eviction work on expected tokens saved per byte (see [`PolicyParams`]); the store never holds
 //!   more than `budget_bytes` of payload.
 //!
 //! The payload types are the caller's (host images in production, tiny structs in the tests); the store only needs
 //! their sizes.
 
-use super::hash::{CHAIN_SEED, chain_step};
+use super::hash::{CHAIN_SEED, chain, chain_step};
 use std::collections::{HashMap, HashSet};
 
 /// Bytes a payload pins in host memory.
@@ -122,12 +127,11 @@ struct Node<N, B> {
 /// What the store knows about a session: when its nodes were last used, and how many of them it holds.
 #[derive(Clone, Debug)]
 struct SessionUse {
-    /// Request clock of the most recent request that used one of this session's nodes.
+    /// Request clock of the most recent request that used one of this session's nodes. The session is live while this
+    /// is inside the live window of the store (see [`PrefixStore::live_floor`]).
     seen_at: u64,
-    /// Request clock of the request before that. A candidate judges its victims against this: a session idle longer
-    /// than the requesting session had been when it sent this request is not coming back to what it left behind.
-    last_seen: u64,
-    /// Nodes of this session the store holds; the entry goes with the last one.
+    /// Nodes of this session the store holds. 0 for a session the budget has taken everything from: it stays tracked
+    /// until it leaves the live window, because it is still asking.
     nodes: u32,
 }
 
@@ -173,7 +177,8 @@ pub struct Candidate {
     frontier: bool,
     /// The session this node belongs to.
     session: u64,
-    /// `SessionUse::last_seen` of that session: the clock a victim must be at least as current as to be worth keeping.
+    /// The live floor of the request that made this candidate (see [`PrefixStore::live_floor`]): the clock a victim's
+    /// session must have been used at for its state to be worth keeping.
     floor: u64,
 }
 
@@ -205,7 +210,8 @@ pub struct PrefixStore<N, B> {
     nodes: HashMap<u64, Node<N, B>>,
     /// Tail nodes by the chain value of the last full block they extend.
     tails: HashMap<u64, Vec<u64>>,
-    /// The sessions the nodes belong to, by session id; an entry lives as long as one of its nodes does.
+    /// The sessions the store has seen, by session id: every session that holds a node, plus the ones that lost their
+    /// last node to the budget and have not yet left the live window. This is what the live window counts.
     sessions: HashMap<u64, SessionUse>,
     /// The next fresh session id.
     next_session: u64,

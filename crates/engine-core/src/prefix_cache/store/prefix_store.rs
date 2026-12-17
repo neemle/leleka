@@ -3,7 +3,7 @@
 
 use super::{
     Block, ByteSize, CHAIN_SEED, Candidate, Consider, HashMap, HashSet, KeptTail, Match, Node, NodePayload,
-    PrefixStore, Reject, Scored, SessionUse, Stats, StoreConfig, Tail, chain_step, decayed,
+    PrefixStore, Reject, Scored, SessionUse, Stats, StoreConfig, Tail, chain, chain_step, decayed,
 };
 
 mod admit;

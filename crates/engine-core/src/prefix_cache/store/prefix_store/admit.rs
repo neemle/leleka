@@ -107,7 +107,8 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         if need > self.cfg.budget_bytes {
             return self.reject(Reject::TooLarge);
         }
-        let (session, floor) = self.candidate_session(&path, tokens);
+        let session = self.candidate_session(&path, tokens);
+        let floor = self.live_floor();
         let protect: HashSet<u64> = path.iter().copied().collect();
         match self.select_victims(need, (&path, tail_len, frontier), &protect, floor) {
             Err(why) => return self.reject(why),
@@ -116,41 +117,23 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         Consider::Admit(Candidate { key, path, tail_len, missing, frontier, session, floor })
     }
 
-    /// The deepest node that is a token prefix of `tokens`: the state this request would resume from.
-    fn resume_point(&self, path: &[u64], tokens: &[i32]) -> Option<u64> {
-        let g = self.cfg.block_tokens;
-        for i in (0..path.len()).rev() {
-            let start = (i + 1) * g;
-            for key in self.tails.get(&path[i]).into_iter().flatten() {
-                if let Some(tail) = self.nodes.get(key).and_then(|node| node.tail.as_ref())
-                    && start + tail.tokens.len() < tokens.len()
-                    && tokens[start..start + tail.tokens.len()] == *tail.tokens
-                {
-                    return Some(*key);
-                }
-            }
-            if self.nodes.contains_key(&path[i]) {
-                return Some(path[i]);
-            }
-        }
-        None
-    }
-
-    /// The session a candidate belongs to and the clock its victims are judged against: the session of the node the
-    /// request resumes from, unless that node is a branch point - a shared prefix several sessions continue below is
-    /// nobody's continuation, so the request starts a session of its own there. A fresh session has no past to compare
-    /// with, so it discounts nothing: it earns its bytes on their own value.
-    fn candidate_session(&mut self, path: &[u64], tokens: &[i32]) -> (u64, u64) {
-        if let Some(key) = self.resume_point(path, tokens) {
-            let session = self.nodes[&key].session;
-            if !self.is_branch_point(key) {
-                self.use_session(session);
-                return (session, self.sessions[&session].last_seen);
-            }
+    /// The session a candidate belongs to: the session of the node the request resumes from - the node
+    /// [`Self::deepest_match`] picks, the same one the lookup answers with - unless that node is a branch point: a
+    /// shared prefix several sessions continue below is nobody's continuation, so the request starts a session of its
+    /// own there. Which session that is decides only whose states the new node joins; the room it takes is judged
+    /// against the store's live window either way (see [`Self::live_floor`]), so a request that resumes from a branch
+    /// point and has no history of its own is not measured against nothing.
+    fn candidate_session(&mut self, path: &[u64], tokens: &[i32]) -> u64 {
+        if let Some(m) = self.deepest_match(path, tokens, tokens.len())
+            && !self.is_branch_point(m.key)
+            && let Some(session) = self.nodes.get(&m.key).map(|node| node.session)
+        {
+            self.use_session(session);
+            return session;
         }
         let session = self.next_session;
         self.next_session += 1;
-        (session, 0)
+        session
     }
 
     /// The candidate and the payloads handed over describe the same new node.
