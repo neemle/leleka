@@ -17,6 +17,11 @@ impl ResidentTensor {
     pub(crate) fn charged_bytes(&self) -> usize {
         self.charged_bytes
     }
+    /// The index entry these bytes were read from: the only proof a caller has that a tensor is the one it asked
+    /// for, since the run returns them in the order it read them.
+    pub(crate) fn tensor_number(&self) -> usize {
+        self.tensor_number
+    }
     pub(crate) fn len(&self) -> usize {
         self.bytes.len()
     }
@@ -45,6 +50,16 @@ impl ResidentStorage {
             Self::Mapped(span) => span.as_slice(),
             #[cfg(target_os = "linux")]
             Self::Huge(buffer) => buffer.as_slice(),
+        }
+    }
+    /// The writable view of an owned copy. A read-only file mapping is never writable and is never a destination,
+    /// so it hands back no bytes at all: a write aimed at one finds no room and is refused.
+    pub(super) fn as_mut_slice(&mut self) -> &mut [u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Mapped(_) => &mut [],
+            #[cfg(target_os = "linux")]
+            Self::Huge(buffer) => buffer.as_mut_slice(),
         }
     }
     pub(super) fn len(&self) -> usize {

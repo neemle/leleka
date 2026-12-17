@@ -46,6 +46,46 @@ pub(crate) struct FileSpan {
 mod sdet;
 
 #[cfg(test)]
+mod bulk_run_tests;
+
+/// The memory `length` bytes of a resident tensor will live in: the huge-page mapping where `LELEKA_HUGEPAGES`
+/// asks for one, the heap otherwise. Charged against `ceiling` exactly as `load_resident_tensor` charges it, and
+/// never filled here — whoever allocates reads the bytes into what comes back.
+fn allocate_resident(
+    length: usize,
+    ceiling: usize,
+) -> std::result::Result<(ResidentStorage, usize), ResidentLoadError> {
+    #[cfg(target_os = "linux")]
+    if crate::huge_pages::mode() != crate::huge_pages::Mode::Off {
+        return allocate_huge(length, ceiling);
+    }
+    allocate_heap(length, ceiling)
+}
+
+/// The heap copy, reserved to the exact length and admitted against `ceiling` before a byte of it is read.
+fn allocate_heap(length: usize, ceiling: usize) -> std::result::Result<(ResidentStorage, usize), ResidentLoadError> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(length).map_err(|_| ResidentLoadError::Allocation)?;
+    let charged_bytes = bytes.capacity();
+    if charged_bytes > ceiling {
+        return Err(ResidentLoadError::Budget);
+    }
+    bytes.resize(length, 0);
+    Ok((ResidentStorage::Owned(bytes.into_boxed_slice()), charged_bytes))
+}
+
+/// The huge-page mapping, admitted against `ceiling` before a byte of it is read.
+#[cfg(target_os = "linux")]
+fn allocate_huge(length: usize, ceiling: usize) -> std::result::Result<(ResidentStorage, usize), ResidentLoadError> {
+    let buffer = crate::huge_pages::HugeBuffer::allocate(length).map_err(|_| ResidentLoadError::Allocation)?;
+    let charged_bytes = buffer.charged_len();
+    if charged_bytes > ceiling {
+        return Err(ResidentLoadError::Budget);
+    }
+    Ok((ResidentStorage::Huge(buffer), charged_bytes))
+}
+
+#[cfg(test)]
 mod retained_lease_test {
     use super::*;
 
@@ -190,5 +230,6 @@ mod retained_lease_test {
 
 mod next_source_id;
 use next_source_id::*;
+mod verified_gguf_bulk_run;
 mod verified_gguf_capture_retention;
 mod verified_gguf_file;

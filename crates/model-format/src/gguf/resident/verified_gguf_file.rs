@@ -1,9 +1,11 @@
 //! Resident tensor loading from the verified GGUF file: heap or huge-page copies, read-only file mappings (Linux and
 //! Windows), and copy-out of a resident span, all under the indexed bounds and same-descriptor size checks.
 
+#[cfg(target_os = "linux")]
+use super::allocate_huge;
 use super::{
     FileSpan, GgufSourceFence, ResidentLoadError, ResidentStorage, ResidentTensor, Result, VerifiedGgufFile,
-    next_source_id,
+    allocate_heap, next_source_id,
 };
 
 type LoadResult<T> = std::result::Result<T, ResidentLoadError>;
@@ -29,7 +31,7 @@ impl VerifiedGgufFile {
     }
 
     /// The length of an indexed, non-empty tensor that fits the address space.
-    fn resident_extent(&self, tensor_number: usize) -> LoadResult<usize> {
+    pub(super) fn resident_extent(&self, tensor_number: usize) -> LoadResult<usize> {
         let tensor = self
             .index
             .tensors
@@ -50,14 +52,10 @@ impl VerifiedGgufFile {
         length: usize,
         capacity_ceiling: usize,
     ) -> LoadResult<ResidentTensor> {
-        let mut buffer = crate::huge_pages::HugeBuffer::allocate(length).map_err(|_| ResidentLoadError::Allocation)?;
-        let charged_bytes = buffer.charged_len();
-        if charged_bytes > capacity_ceiling {
-            return Err(ResidentLoadError::Budget);
-        }
-        self.read_tensor_into(tensor_number, 0, buffer.as_mut_slice()).map_err(ResidentLoadError::Source)?;
+        let (mut bytes, charged_bytes) = allocate_huge(length, capacity_ceiling)?;
+        self.read_tensor_into(tensor_number, 0, bytes.as_mut_slice()).map_err(ResidentLoadError::Source)?;
         let source = self.source_id().map_err(ResidentLoadError::Source)?;
-        Ok(ResidentTensor { source, tensor_number, bytes: ResidentStorage::Huge(buffer), charged_bytes })
+        Ok(ResidentTensor { source, tensor_number, bytes, charged_bytes })
     }
 
     fn load_heap(
@@ -66,22 +64,15 @@ impl VerifiedGgufFile {
         length: usize,
         capacity_ceiling: usize,
     ) -> LoadResult<ResidentTensor> {
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(length).map_err(|_| ResidentLoadError::Allocation)?;
-        let charged_bytes = bytes.capacity();
-        if charged_bytes > capacity_ceiling {
-            return Err(ResidentLoadError::Budget);
-        }
-        bytes.resize(length, 0);
-        let bytes =
-            self.read_tensor_owned(tensor_number, 0, bytes.into_boxed_slice()).map_err(ResidentLoadError::Source)?;
+        let (mut bytes, charged_bytes) = allocate_heap(length, capacity_ceiling)?;
+        self.read_tensor_into(tensor_number, 0, bytes.as_mut_slice()).map_err(ResidentLoadError::Source)?;
         // The immutable real source owns this identity; no default allocation.
         let source = self.source_id().map_err(ResidentLoadError::Source)?;
-        Ok(ResidentTensor { source, tensor_number, bytes: ResidentStorage::Owned(bytes), charged_bytes })
+        Ok(ResidentTensor { source, tensor_number, bytes, charged_bytes })
     }
 
     /// The identity of this source, assigned on first use.
-    fn source_id(&mut self) -> Result<u64> {
+    pub(super) fn source_id(&mut self) -> Result<u64> {
         if let Some(source) = self.resident_source_id {
             return Ok(source);
         }

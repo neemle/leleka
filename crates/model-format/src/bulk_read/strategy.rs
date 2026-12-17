@@ -55,6 +55,16 @@ impl Report {
     }
 }
 
+impl Plan {
+    /// The bytes this plan holds at its peak while reading `len` of file: one aligned block per reader, plus the
+    /// probe. A caller sizing a memory admission adds it to what it keeps.
+    pub fn transient_bytes(&self, len: u64) -> usize {
+        let chunk = self.chunk.max(ALIGN) / ALIGN * ALIGN;
+        let readers = self.threads.clamp(1, usize::try_from(len).unwrap_or(usize::MAX).div_ceil(chunk));
+        readers.checked_mul(chunk + 3 * ALIGN).and_then(|n| n.checked_add(2 * ALIGN)).unwrap_or(usize::MAX)
+    }
+}
+
 impl Aligned {
     pub(super) fn new(len: usize) -> io::Result<Aligned> {
         let mut raw = Vec::new();
