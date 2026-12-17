@@ -18,6 +18,9 @@ compile_commands.json
 target/
 desktop/**/bin/
 desktop/**/obj/
+# .NET tools (tools/chunk-identity): dotnet build writes here
+tools/**/bin/
+tools/**/obj/
 .cache/
 __pycache__/
 .pytest_cache/

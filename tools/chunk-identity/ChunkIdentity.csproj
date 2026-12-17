@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- STRA-435: one driver for the shipped-prefill-chunk measurement, native on Windows (the 3080 laptop) and on Linux (the 5090).
+       No PackageReference on purpose: dotnet build and dotnet run work with the SDK alone, with no network at build time. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>chunk-identity</AssemblyName>
+    <RootNamespace>Leleka.Tools.ChunkIdentity</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RollForward>Major</RollForward>
+    <!-- The Roslyn compiler server talks over a named pipe; a sandboxed or restricted session cannot open one (the desktop project sets the same). -->
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
+</Project>
