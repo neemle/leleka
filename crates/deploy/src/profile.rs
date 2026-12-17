@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, path::Path};
 pub const ARCHIVE_BYTES: u64 = 55_295_529_472;
 /// SHA-256 of the pinned level-2 archive (`qwen4exp_kar_ple.rs` `ARCHIVE_DIGEST`): what the verification stamp of the
 /// archive file is keyed by.
-pub const ARCHIVE_SHA256_HEX: &str = "536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5";
+pub const ARCHIVE_SHA256_HEX: &str = "d5889a354658226b638fc86d48185db5e68d753ea5f4bcb5a06d7a76a4d36b1c";
 
 /// SHA-256 of the two pinned IQ3_S shards (`backend.rs` `SHARD0`, `SHARD1`).
 pub const SHARD_SHA256_HEX: [&str; 2] = [

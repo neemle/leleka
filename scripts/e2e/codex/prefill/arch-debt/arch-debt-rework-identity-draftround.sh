@@ -8,6 +8,6 @@ export SECOND_ENV="LELEKA_ORIGINAL_SERVE_CPU_WORKERS=15"
 unset LELEKA_KAR_SPARSE_EXTENTS_SHA256
 if [ -n "${LELEKA_STRA169_KAR_FD:-}" ] && [ -e "/proc/self/fd/$LELEKA_STRA169_KAR_FD" ]; then
   read -r kar_size kar_blocks < <(stat -L -c "%s %b" "/proc/self/fd/$LELEKA_STRA169_KAR_FD")
-  if [ $(( kar_blocks * 512 * 2 )) -lt "$kar_size" ]; then export LELEKA_KAR_SPARSE_EXTENTS_SHA256=7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143; fi
+  if [ $(( kar_blocks * 512 * 2 )) -lt "$kar_size" ]; then export LELEKA_KAR_SPARSE_EXTENTS_SHA256=ba8cdbeee42d9249352f6264291ecb7e4fb12722e71b87c81d8680e05dd2089b; fi
 fi
 exec bash /data/leleka-e2e/prefill-latency/arch-debt-identity/tools/draftround-id-two-binaries.sh

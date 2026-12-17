@@ -57,7 +57,7 @@ command -v fincore >/dev/null || { echo "fincore (util-linux) is needed" >&2; ex
 if pgrep -u "$USER" -f 'kar_holder2?\.py' >/dev/null || [ -d "$MODELLOCK" ]; then echo "refusing to start: the holder is running (MODEL.lock/kar_holder): stop it first, its 51.5 GiB memfd and the arms do not fit" >&2; exit 3; fi
 shmem_gib=$(awk '/^Shmem:/{print int($2/1048576)}' /proc/meminfo)
 [ "$shmem_gib" -lt 8 ] || { echo "refusing to start: Shmem is $shmem_gib GiB (a sealed memfd is still resident)" >&2; exit 3; }
-EXTENTS_SHA256=${EXTENTS_SHA256:-7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143}   # the pin compiled into the binary (kar_census --hash-extents, 2026-11-02)
+EXTENTS_SHA256=${EXTENTS_SHA256:-ba8cdbeee42d9249352f6264291ecb7e4fb12722e71b87c81d8680e05dd2089b}   # the pin compiled into the binary (kar_rename_parts dry run, 2026-12-16)
 case " $ARMS_SET " in *" file "*)
   if [ "$(stat -c %h "$KAR")" != 1 ] || [ "$(( 0$(stat -c %a "$KAR") & 0222 ))" != 0 ]; then
     echo "the file arm needs the archive as a single-link file without write bits: chmod 0400 $KAR (changes its ctime: old verification stamps of it are void, once)" >&2; exit 3

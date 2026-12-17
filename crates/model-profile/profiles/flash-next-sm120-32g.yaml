@@ -43,7 +43,7 @@ model:
     - form: kar
       level: 2
       bytes: 55295529472
-      sha256: 536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5
+      sha256: d5889a354658226b638fc86d48185db5e68d753ea5f4bcb5a06d7a76a4d36b1c
     - form: gguf
   experts:
     form: gguf
