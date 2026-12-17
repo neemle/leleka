@@ -162,9 +162,14 @@ impl Tuning {
             return Ok(());
         }
         let before = applied.next.prefix_cache.clone();
-        let prefix = self.prefix_members(before.clone().unwrap_or_default())?;
+        // A switched-off cache leaves no options in force, but its members are not forgotten: switching it back on
+        // with one member (the budget) restores the tail, block and retention that were in force before it went off,
+        // rather than the engine's defaults.
+        let in_force = before.clone().or_else(|| applied.next.prefix_cache_off.clone());
+        let prefix = self.prefix_members(in_force.unwrap_or_default())?;
         let off = prefix.budget_bytes == Some(0);
-        applied.next.prefix_cache = if off { None } else { Some(prefix) };
+        applied.next.prefix_cache = if off { None } else { Some(prefix.clone()) };
+        applied.next.prefix_cache_off = if off { Some(prefix) } else { None };
         if applied.next.prefix_cache != before {
             self.note_prefix_members(&mut applied.changed);
         }

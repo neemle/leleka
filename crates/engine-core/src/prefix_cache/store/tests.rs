@@ -82,3 +82,5 @@ const MINUTE: u64 = 60_000;
 mod hit_by_another_session;
 #[path = "tests/request_resumes_from.rs"]
 mod request_resumes_from;
+#[path = "tests/sessions_on_a_full_store.rs"]
+mod sessions_on_a_full_store;

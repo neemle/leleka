@@ -59,10 +59,22 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         freed
     }
 
+    /// Whether the session that owns the node has been idle longer than the requesting session had been when it sent
+    /// this request: nobody is coming back to this state, so it saves nothing and has to give way first.
+    fn idle_session(&self, session: u64, floor: u64) -> bool {
+        self.sessions.get(&session).is_some_and(|used| used.seen_at < floor)
+    }
+
     /// Value of every node not in `removed`: expected tokens saved per byte its eviction frees. A node's saving is
     /// measured against its nearest SURVIVING ancestor, so thinning a chain makes what is left worth more.
     /// `protect`: blocks that stay whatever happens (the path of an entry being admitted).
-    pub(in super::super) fn scores(&self, removed: &HashSet<u64>, protect: &HashSet<u64>) -> Vec<Scored> {
+    /// `floor`: a node of a session idle before this clock is worth nothing (see [`Self::idle_session`]).
+    pub(in super::super) fn scores(
+        &self,
+        removed: &HashSet<u64>,
+        protect: &HashSet<u64>,
+        floor: u64,
+    ) -> Vec<Scored> {
         let cover = self.cover_counts(removed);
         let (ancestor, children) = self.surviving_ancestors(removed);
         let mut out = Vec::with_capacity(ancestor.len());
@@ -72,7 +84,12 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             };
             let freed = self.freed_by(node, &cover, protect);
             let marginal = (self.tokens_of(node) - anc) as f64;
-            let p = self.probability(node, children.get(key).copied().unwrap_or(0));
+            let p =
+                if self.idle_session(node.session, floor) {
+                    0.0
+                } else {
+                    self.probability(node, children.get(key).copied().unwrap_or(0))
+                };
             out.push(Scored { key: *key, score: p * marginal / freed.max(1) as f64, value: p * marginal, freed });
         }
         out

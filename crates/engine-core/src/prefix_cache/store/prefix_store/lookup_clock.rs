@@ -16,6 +16,8 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             blocks: HashMap::new(),
             nodes: HashMap::new(),
             tails: HashMap::new(),
+            sessions: HashMap::new(),
+            next_session: 0,
             clock: 0,
             now_ms: 0,
             node_bytes: 0,
@@ -194,13 +196,24 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// The heads ranked by value (best first), for a summary that has to leave some out.
     pub fn heads_by_value(&self) -> Vec<(u64, usize)> {
-        let mut scored = self.scores(&HashSet::new(), &HashSet::new());
+        let mut scored = self.scores(&HashSet::new(), &HashSet::new(), 0);
         scored.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.key.cmp(&b.key)));
         scored
             .iter()
             .filter(|s| self.nodes[&s.key].tail.is_none())
             .map(|s| (s.key, self.nodes[&s.key].path.len() * self.cfg.block_tokens))
             .collect()
+    }
+
+    /// A request used one of the session's nodes: it is current again, and the clock it was last seen at becomes the
+    /// yardstick its own candidates judge their victims against.
+    pub(in super::super) fn use_session(&mut self, session: u64) {
+        if let Some(used) = self.sessions.get_mut(&session)
+            && used.seen_at != self.clock
+        {
+            used.last_seen = used.seen_at;
+            used.seen_at = self.clock;
+        }
     }
 
     pub fn record_miss(&mut self) {
@@ -232,6 +245,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         let weight = if shared { self.cfg.policy.shared_weight } else { self.cfg.policy.continuation_weight };
         let clock = self.clock;
         let half_life = self.cfg.policy.half_life;
+        let session = self.nodes.get(&m.key).map(|node| node.session);
         if let Some(node) = self.nodes.get_mut(&m.key) {
             node.hit_mass = decayed(node.hit_mass, clock - node.hit_stamp, half_life) + weight;
             node.hit_stamp = clock;
@@ -242,6 +256,9 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             self.stats.hits += 1;
             self.stats.shared_hits += u64::from(shared);
             self.stats.reused_tokens += m.tokens as u64;
+        }
+        if let Some(session) = session {
+            self.use_session(session);
         }
     }
 

@@ -96,6 +96,10 @@ pub struct OriginalServeOptions {
     /// `--prefix-cache-mib`: the cross-session prefix cache. `None` leaves the conversation cache above in charge;
     /// `Some` replaces it (the prompt is then read on a token grid).
     pub prefix_cache: Option<PrefixCacheOptions>,
+    /// The members of a prefix cache that was switched off (`--prefix-cache-mib 0` / a reconfigure): kept while the
+    /// cache is off so that switching it back on restores the tail, block and retention that were in force instead of
+    /// the engine's defaults. Nothing reads it while the cache is on.
+    pub prefix_cache_off: Option<PrefixCacheOptions>,
     /// CPU expert workers (1..=64); `None` takes `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` or the stack default.
     pub cpu_workers: Option<i32>,
 }

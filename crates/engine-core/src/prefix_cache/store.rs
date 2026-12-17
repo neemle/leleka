@@ -7,6 +7,10 @@
 //! * A **node** is a checkpoint: the model's recurrent state after a whole number of blocks `k`, keyed by the chain
 //!   value after block `k - 1`. Restoring it needs its `k` blocks and nothing else, so a request resumes from the
 //!   deepest node that is a prefix of its prompt, whichever session created it.
+//! * A node belongs to a **session**: the session of the node its request resumed from, or a fresh one when the
+//!   request starts a session or branches below a node another session has already continued. The store keeps when
+//!   each session was last seen and which node is its current state, so the newest state of a session that is still
+//!   running is never refused in favour of a state no session uses.
 //! * Admission and eviction work on expected tokens saved per byte (see [`PolicyParams`]); the store never holds
 //!   more than `budget_bytes` of payload.
 //!
@@ -111,6 +115,20 @@ struct Node<N, B> {
     shared_hits: u64,
     /// Built as the deepest node of its request (the likeliest resume point of the session's next request).
     frontier: bool,
+    /// The session whose request created this node (see [`PrefixStore::sessions`]).
+    session: u64,
+}
+
+/// What the store knows about a session: when its nodes were last used, and how many of them it holds.
+#[derive(Clone, Debug)]
+struct SessionUse {
+    /// Request clock of the most recent request that used one of this session's nodes.
+    seen_at: u64,
+    /// Request clock of the request before that. A candidate judges its victims against this: a session idle longer
+    /// than the requesting session had been when it sent this request is not coming back to what it left behind.
+    last_seen: u64,
+    /// Nodes of this session the store holds; the entry goes with the last one.
+    nodes: u32,
 }
 
 /// The deepest cached node that is a prefix of a prompt.
@@ -153,6 +171,10 @@ pub struct Candidate {
     /// Block indices (0-based) whose payload the store does not hold yet.
     pub missing: Vec<usize>,
     frontier: bool,
+    /// The session this node belongs to.
+    session: u64,
+    /// `SessionUse::last_seen` of that session: the clock a victim must be at least as current as to be worth keeping.
+    floor: u64,
 }
 
 /// The payloads of a node being inserted: its recurrent state and the blocks the store did not hold yet.
@@ -183,6 +205,10 @@ pub struct PrefixStore<N, B> {
     nodes: HashMap<u64, Node<N, B>>,
     /// Tail nodes by the chain value of the last full block they extend.
     tails: HashMap<u64, Vec<u64>>,
+    /// The sessions the nodes belong to, by session id; an entry lives as long as one of its nodes does.
+    sessions: HashMap<u64, SessionUse>,
+    /// The next fresh session id.
+    next_session: u64,
     clock: u64,
     /// Wall time in milliseconds as of the last `tick_at` / `set_now`; supplied by the caller so the policy is
     /// deterministic.
