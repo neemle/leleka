@@ -252,7 +252,7 @@ pub use extents::{
 
 mod rename_parts;
 pub use rename_parts::{
-    ArchiveState, Direction, Digests, NamePatch, PLE_PART_NAMES_LEGACY, Plan, Region, RenameError, apply,
+    ArchiveState, Digests, Direction, NamePatch, PLE_PART_NAMES_LEGACY, Plan, Region, RenameError, apply,
     archive_sha256, digests, plan, verify_after,
 };
 

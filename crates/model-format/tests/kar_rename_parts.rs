@@ -26,10 +26,18 @@ const ROWS1: u64 = 260;
 
 enum Kind {
     /// A PLE partition: dims `[160, rows]`, `stored` planes.
-    Ple { rows: u64, stored: u8 },
+    Ple {
+        rows: u64,
+        stored: u8,
+    },
     /// Another nested record.
-    Nested { elements: u64, stored: u8 },
-    Raw { elements: u64 },
+    Nested {
+        elements: u64,
+        stored: u8,
+    },
+    Raw {
+        elements: u64,
+    },
 }
 struct Spec {
     name: String,
@@ -147,7 +155,15 @@ struct Totals {
     f32_offset: u64,
 }
 
-fn write_record(b: &mut [u8], i: usize, spec: &Spec, lay: &Lay, name_at: usize, directory_offset: u64, totals: &mut Totals) {
+fn write_record(
+    b: &mut [u8],
+    i: usize,
+    spec: &Spec,
+    lay: &Lay,
+    name_at: usize,
+    directory_offset: u64,
+    totals: &mut Totals,
+) {
     let r = directory_offset as usize + i * 192;
     put32(b, r, name_at as u32);
     put16(b, r + 4, spec.name.len() as u16);
@@ -250,10 +266,7 @@ fn build(specs: &[Spec]) -> Vec<u8> {
 /// Where a name sits in the name table of a built archive.
 fn name_at(bytes: &[u8], name: &str) -> Option<usize> {
     let string_offset = usize::try_from(u64::from_le_bytes(bytes[40..48].try_into().unwrap())).ok()?;
-    bytes[string_offset..]
-        .windows(name.len())
-        .position(|window| window == name.as_bytes())
-        .map(|at| string_offset + at)
+    bytes[string_offset..].windows(name.len()).position(|window| window == name.as_bytes()).map(|at| string_offset + at)
 }
 
 /// The pinned profile shape for a miniature archive: the record digests and source offsets the builder wrote.
@@ -393,16 +406,20 @@ fn the_predicted_digests_are_the_real_ones() {
     assert_eq!(predicted.archive_now, sha256(&bytes));
 
     // the extents digest of the archive as it is, measured by the format's own function
-    let reads_before = KarInspection::inspect(temp.open()).expect("inspect").serve_reads(&[PART0, PART1]).expect("reads");
-    assert_eq!(predicted.extents_now, Some(digest_extents(&temp.open(), &reads_before.extents, |_| {}).expect("extents")));
-
+    let reads_before =
+        KarInspection::inspect(temp.open()).expect("inspect").serve_reads(&[PART0, PART1]).expect("reads");
+    assert_eq!(
+        predicted.extents_now,
+        Some(digest_extents(&temp.open(), &reads_before.extents, |_| {}).expect("extents"))
+    );
     apply(&temp.open_write(), &before).expect("apply");
     let after = temp.bytes();
     assert_eq!(predicted.archive_after, sha256(&after), "the predicted whole-archive SHA-256 is the real one");
     let back = plan(&temp.open(), Direction::NewToOld).expect("back plan");
     assert_eq!(back.header_digest_now, before.header_digest_after, "the header now holds the digest the plan wrote");
     assert_eq!(back.header_crc_now, before.header_crc_after);
-    let reads_after = KarInspection::inspect(temp.open()).expect("inspect").serve_reads(&PLE_PART_NAMES).expect("reads");
+    let reads_after =
+        KarInspection::inspect(temp.open()).expect("inspect").serve_reads(&PLE_PART_NAMES).expect("reads");
     assert_eq!(
         predicted.extents_after,
         Some(digest_extents(&temp.open(), &reads_after.extents, |_| {}).expect("extents")),

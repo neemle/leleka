@@ -15,7 +15,7 @@
 //!
 //! Nothing here repacks or copies the archive: the only writes are the bytes that change.
 use leleka_model_format::kar::{
-    ArchiveState, Direction, Digests, Plan, PLE_PART_NAMES, PLE_PART_NAMES_LEGACY, apply, archive_sha256, digests,
+    ArchiveState, Digests, Direction, PLE_PART_NAMES, PLE_PART_NAMES_LEGACY, Plan, apply, archive_sha256, digests,
     plan, verify_after,
 };
 use std::{
@@ -148,18 +148,16 @@ fn changed_bytes(plan: &Plan) -> usize {
 
 /// A torn archive: what happened, and what the operator can now do about it.
 fn torn_help(options: &Options, plan: &Plan) -> ExitCode {
-    let opposite =
-        match options.direction { Direction::OldToNew => "new-to-old", Direction::NewToOld => "old-to-new" };
+    let opposite = match options.direction {
+        Direction::OldToNew => "new-to-old",
+        Direction::NewToOld => "old-to-new",
+    };
     eprintln!(
         "this archive is the residue of an interrupted apply: {} name bytes and the 36 header bytes that cover them \
          are not in the same state.",
         plan.names[0].target.len() + plan.names[1].target.len()
     );
-    eprintln!(
-        "finish it: kar_rename_parts {} {} --apply --recover",
-        options.path,
-        options.direction.as_str()
-    );
+    eprintln!("finish it: kar_rename_parts {} {} --apply --recover", options.path, options.direction.as_str());
     eprintln!("undo it: kar_rename_parts {} {} --apply --recover", options.path, opposite);
     eprintln!(
         "--recover writes those bytes before the reader can validate the archive, which is why it is a separate word."

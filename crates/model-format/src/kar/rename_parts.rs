@@ -27,9 +27,7 @@
 //! original bytes. A span interrupted in the middle ([`ArchiveState::TornName`]) is finished the same way when the
 //! other span is intact, because the intact one says which partition the torn one was.
 
-use super::{
-    Extent, KarInspection, PLE_PART_NAMES, crc32, extents_digest_state, u16_at, u32_at, u64_at,
-};
+use super::{Extent, KarInspection, PLE_PART_NAMES, crc32, extents_digest_state, u16_at, u32_at, u64_at};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -38,10 +36,8 @@ use std::{
 
 /// The two partitions as the pinned archive carries them today: the same records, the same byte length as
 /// [`PLE_PART_NAMES`], the tag between `#` and `-part-` spelled the way that conversion spelled it.
-pub const PLE_PART_NAMES_LEGACY: [&str; 2] = [
-    "per_layer_token_embd.weight#strata-part-001-of-002",
-    "per_layer_token_embd.weight#strata-part-002-of-002",
-];
+pub const PLE_PART_NAMES_LEGACY: [&str; 2] =
+    ["per_layer_token_embd.weight#strata-part-001-of-002", "per_layer_token_embd.weight#strata-part-002-of-002"];
 
 const HEADER_BYTES: usize = 256;
 const RECORD_BYTES: usize = 192;
@@ -276,7 +272,9 @@ pub fn plan(archive: &File, direction: Direction) -> Result<Plan, RenameError> {
         if record.name_len != target.len() {
             return Err(RenameError::Refused(format!(
                 "record {} names a partition with {} bytes; {} are needed, so the name cannot be rewritten in place",
-                record.index, record.name_len, target.len()
+                record.index,
+                record.name_len,
+                target.len()
             )));
         }
         new_names[record.name_at..record.name_at + record.name_len].copy_from_slice(&target);
@@ -289,9 +287,9 @@ pub fn plan(archive: &File, direction: Direction) -> Result<Plan, RenameError> {
             target,
         });
     }
-    let names_pair: [NamePatch; 2] = patches
-        .try_into()
-        .map_err(|left: Vec<NamePatch>| RenameError::Refused(format!("built {} name patches, expected 2", left.len())))?;
+    let names_pair: [NamePatch; 2] = patches.try_into().map_err(|left: Vec<NamePatch>| {
+        RenameError::Refused(format!("built {} name patches, expected 2", left.len()))
+    })?;
 
     let digest_now = digest_of(&names, &directory);
     let digest_start = digest_of(&start_names, &directory);
@@ -438,9 +436,8 @@ fn scan_records(names: &[u8], directory: &[u8]) -> Result<Vec<Record>, RenameErr
     for (index, record) in records.iter().enumerate() {
         let name_at = u32_at(record, 0) as usize;
         let name_len = u16_at(record, 4) as usize;
-        let name_end = name_at
-            .checked_add(name_len)
-            .ok_or_else(|| RenameError::Format("KAR name offset overflow".into()))?;
+        let name_end =
+            name_at.checked_add(name_len).ok_or_else(|| RenameError::Format("KAR name offset overflow".into()))?;
         if name_end >= names.len() || names[name_end] != 0 {
             return Err(RenameError::Format("invalid KAR tensor name bounds".into()));
         }
@@ -475,10 +472,7 @@ fn pick_partitions(
 ) -> Result<([usize; 2], ArchiveState), RenameError> {
     let parts: Vec<&Record> = records.iter().filter(|record| record.partition).collect();
     if parts.len() != 2 {
-        return Err(RenameError::Refused(format!(
-            "expected exactly two PLE partition records, found {}",
-            parts.len()
-        )));
+        return Err(RenameError::Refused(format!("expected exactly two PLE partition records, found {}", parts.len())));
     }
     let mut found: [Option<(usize, bool)>; 2] = [None, None];
     for (slot, record) in parts.iter().enumerate() {
@@ -488,11 +482,8 @@ fn pick_partitions(
             found[slot] = Some((part, true));
         }
     }
-    let known: Vec<(usize, usize, bool)> = found
-        .iter()
-        .enumerate()
-        .filter_map(|(slot, hit)| hit.map(|(part, target)| (slot, part, target)))
-        .collect();
+    let known: Vec<(usize, usize, bool)> =
+        found.iter().enumerate().filter_map(|(slot, hit)| hit.map(|(part, target)| (slot, part, target))).collect();
     match known.len() {
         2 => {
             let (slot_a, part_a, target_a) = known[0];
@@ -539,11 +530,7 @@ fn check_spellings(from: &[&str; 2], to: &[&str; 2]) -> Result<(), RenameError> 
 
 /// The plan is built from the raw header; confirm the format's own reader agrees with what was parsed, and that the
 /// records picked here as partitions are the ones the reader names.
-fn cross_check(
-    inspection: &KarInspection,
-    frame: &Frame,
-    patches: &[NamePatch; 2],
-) -> Result<(), RenameError> {
+fn cross_check(inspection: &KarInspection, frame: &Frame, patches: &[NamePatch; 2]) -> Result<(), RenameError> {
     let summary = inspection.summary();
     if summary.archive_bytes != frame.archive_bytes
         || summary.tensor_count != frame.tensor_count
@@ -585,11 +572,7 @@ fn read_at(archive: &File, offset: u64, length: usize) -> Result<Vec<u8>, Rename
 /// One pass over the file in bounded buffers: the SHA-256 it has now, the SHA-256 it would have with `plan` applied,
 /// and the same pair for the digest of the serve extents ([`super::digest_extents_with`], whose first extent is the
 /// metadata that holds the names). Nothing is written.
-pub fn digests(
-    archive: &File,
-    plan: &Plan,
-    mut progress: impl FnMut(u64),
-) -> Result<Digests, RenameError> {
+pub fn digests(archive: &File, plan: &Plan, mut progress: impl FnMut(u64)) -> Result<Digests, RenameError> {
     let mut file = archive.try_clone()?;
     file.seek(SeekFrom::Start(0))?;
     let mut buffer = vec![0u8; HASH_CHUNK];
@@ -687,12 +670,9 @@ pub fn apply(archive: &File, plan: &Plan) -> Result<(), RenameError> {
 pub fn verify_after(archive: &File, plan: &Plan, payloads: bool) -> Result<(), RenameError> {
     let mut inspection = KarInspection::inspect(archive.try_clone()?)
         .map_err(|error| RenameError::Format(format!("the reader still refuses the archive: {error}")))?;
-    let names: Vec<String> =
-        inspection.tensor_sources().iter().map(|source| source.name.clone()).collect();
+    let names: Vec<String> = inspection.tensor_sources().iter().map(|source| source.name.clone()).collect();
     for patch in &plan.names {
-        let name = names
-            .get(patch.record)
-            .ok_or_else(|| RenameError::Format("the directory changed size".into()))?;
+        let name = names.get(patch.record).ok_or_else(|| RenameError::Format("the directory changed size".into()))?;
         if name.as_bytes() != patch.target {
             return Err(RenameError::Refused(format!(
                 "record {} holds {name}, not {}",
@@ -756,14 +736,7 @@ fn restore(buffer: &mut [u8], saved: &[(usize, Vec<u8>)]) {
 
 /// Feed the bytes of every extent that falls in this window. The extents are sorted and disjoint and the file is read
 /// in increasing offset order, so the bytes reach the hash in the order [`super::digest_extents_with`] reads them.
-fn feed_extents(
-    hash: &mut Sha256,
-    extents: &[Extent],
-    cursor: &mut usize,
-    base: u64,
-    len: usize,
-    buffer: &[u8],
-) {
+fn feed_extents(hash: &mut Sha256, extents: &[Extent], cursor: &mut usize, base: u64, len: usize, buffer: &[u8]) {
     let end = base + len as u64;
     while *cursor < extents.len() {
         let extent = extents[*cursor];
