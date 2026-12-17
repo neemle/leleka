@@ -150,7 +150,10 @@ fn close_assembly<'ctx>(
     if owners_home {
         let DecodeResources { verifier, qsa, .. } = resources;
         if let Err(error) = verifier.close() {
-            broken.get_or_insert(ServeFailure::from(error).error);
+            // the owners are already home, so this line is the only trace the leg leaves: it has to carry the cause
+            let lost = ServeFailure::from(error).in_phase("verifier.close");
+            operator_line("close the verifier", &lost);
+            broken.get_or_insert(lost.error);
         }
         drop(qsa);
         return;

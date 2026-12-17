@@ -119,6 +119,35 @@ fn driver_refusals_keep_their_words_and_a_stable_class() {
     assert_eq!(ServeFailure::from(Error::NonFinite).describe(), "NonFinite");
 }
 
+// STRA-507: the engine log carried only `CudaExecution`, which names no call and no CUDA code. The same line has to
+// say what the driver said.
+#[test]
+fn a_cuda_execution_failure_names_the_call_the_code_and_the_phase() {
+    let lost = ServeFailure::from(D::Driver { operation: "cuGraphExecDestroy", code: 700 });
+    assert_eq!(lost.error, Error::CudaExecution);
+    let line = lost.in_phase("decode.disassemble").describe();
+    assert!(line.starts_with("CudaExecution: "), "{line}");
+    assert!(line.contains("call=cuGraphExecDestroy"), "{line}");
+    assert!(line.contains("cuda_code=700"), "{line}");
+    assert!(line.contains("cuda_error=Driver"), "{line}");
+    assert!(line.ends_with("phase=decode.disassemble"), "{line}");
+    // a cleanup that failed behind the failure that matters is named too, the primary first
+    let both = ServeFailure::from(D::Multiple {
+        primary: Box::new(D::Driver { operation: "cuStreamSynchronize", code: 700 }),
+        secondary: Box::new(D::InvalidDriverValue("Verifier release timeout")),
+    });
+    let line = both.describe();
+    assert!(line.contains("call=cuStreamSynchronize cuda_code=700"), "{line}");
+    assert!(line.contains("subsequent=cuda_error=InvalidDriverValue"), "{line}");
+    // a class the driver already explained keeps its own detail and gains no CUDA fields
+    assert_eq!(ServeFailure::from(D::ContextMismatch).detail, None);
+    // a failure with no driver behind it gains only the phase, never a CUDA field
+    assert_eq!(
+        ServeFailure::from(Error::IdentityMismatch).in_phase("verifier.close").describe(),
+        "IdentityMismatch: phase=verifier.close"
+    );
+}
+
 #[test]
 fn the_ple_history_image_is_nine_slots_of_the_channel_width() {
     let bytes = |dims| leleka_cuda_driver::OriginalHcShape::of(dims).unwrap().ple_history_bytes();

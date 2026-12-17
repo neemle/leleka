@@ -161,6 +161,8 @@ fn settle_state_into<'a, 'ctx, P: OriginalServePool<'ctx>>(
         Ok(()) if tail => *env.tail_consumed = Some(host.committed().to_vec()),
         Ok(()) => {}
         Err(error) => {
+            // settling is the last device work of the request: without this line the leg leaves no trace at all
+            operator_text(&format!("settle state after the decode: {error:?}"));
             env.broken.get_or_insert(error);
         }
     }

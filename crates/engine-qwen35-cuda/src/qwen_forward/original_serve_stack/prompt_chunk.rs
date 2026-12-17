@@ -38,7 +38,9 @@ fn forward_outcome<P>(pending: Result<P>, cancel: &mut impl FnMut() -> bool) -> 
     match pending {
         Ok(pending) => Ok(pending),
         Err(error) if cancel() => {
-            let _ = error;
+            // the cancel owns the outcome, but a CUDA failure under it must still be seen (STRA-507): the class is
+            // all that is left at this point, the driver's own line was printed where the driver error was mapped
+            operator_note(&format!("forward under cancel: {error:?}"));
             Err(SpecError::Cancelled)
         }
         Err(error) => Err(SpecError::Forward(error)),
