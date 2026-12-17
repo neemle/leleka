@@ -60,7 +60,25 @@ impl Qwen4ExpArtifact {
     }
 
     /// Reads every planned tensor into a resident bank under the memory admission; returns (charged, remaining) bytes.
+    /// A bank keeps its bytes where they stay: a run of neighbouring expert tensors is one large parallel read
+    /// placed straight into the banks, never a buffer the size of the file copied out afterwards.
     fn load_banks(
+        &mut self,
+        plan: Vec<BankDescriptor>,
+        banks: &mut Vec<Bank>,
+        metadata: usize,
+        source_bytes: usize,
+    ) -> Result<(usize, usize), ResidentExpertSourceError> {
+        // `LELEKA_LOAD_READ=legacy` keeps the tensor-by-tensor read; so does a source whose tensors are files of
+        // their own, where one descriptor does not reach every byte.
+        if crate::settings::legacy_sequential_read() || self.expert_file().has_external_tensors() {
+            return self.load_banks_one_by_one(plan, banks, metadata, source_bytes);
+        }
+        self.load_banks_in_runs(plan, banks, metadata, source_bytes)
+    }
+
+    /// The read that came before this item, kept whole behind the legacy setting: one tensor at a time.
+    fn load_banks_one_by_one(
         &mut self,
         plan: Vec<BankDescriptor>,
         banks: &mut Vec<Bank>,
@@ -72,10 +90,7 @@ impl Qwen4ExpArtifact {
         for descriptor in plan {
             // The current snapshot reflects already initialized bank pages too.
             admit(remaining, memory_available()?)?;
-            let ceiling = usize::try_from(
-                SOURCE_CAP.checked_sub(charged as u64).ok_or(ResidentExpertSourceError::MemoryAdmission)?,
-            )
-            .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
+            let ceiling = bank_ceiling(charged)?;
             let tensor = self
                 .expert_file_mut()
                 .load_resident_tensor(descriptor.tensor_number, ceiling)
@@ -86,6 +101,34 @@ impl Qwen4ExpArtifact {
             }
             remaining = remaining.checked_sub(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
             banks.push(Bank { descriptor, tensor: tensor.into_retained() });
+        }
+        Ok((charged, remaining))
+    }
+
+    /// The largest runs of neighbouring expert tensors the memory still admits, each read once and placed as it
+    /// arrives. Where the whole does not fit, the largest piece that does is read first and the layout is finished
+    /// by the next run, never by reading the tensors one at a time.
+    fn load_banks_in_runs(
+        &mut self,
+        plan: Vec<BankDescriptor>,
+        banks: &mut Vec<Bank>,
+        metadata: usize,
+        source_bytes: usize,
+    ) -> Result<(usize, usize), ResidentExpertSourceError> {
+        let numbers: Vec<usize> = plan.iter().map(|descriptor| descriptor.tensor_number).collect();
+        let mut charged = metadata;
+        let mut remaining = source_bytes;
+        let mut from = 0usize;
+        while from < numbers.len() {
+            // The current snapshot reflects already initialized bank pages too.
+            admit(remaining, memory_available()?)?;
+            let ceiling = bank_ceiling(charged)?;
+            let loaded = self
+                .expert_file_mut()
+                .load_resident_run(&numbers, &mut from, ceiling)
+                .map_err(load_error_to_source_error)?;
+            let first = from.checked_sub(loaded.len()).ok_or(ResidentExpertSourceError::Geometry)?;
+            (charged, remaining) = file_run(&plan[first..from], loaded, banks, charged, remaining)?;
         }
         Ok((charged, remaining))
     }
@@ -183,6 +226,32 @@ impl Qwen4ExpArtifact {
         }
         Ok(Bank { descriptor, tensor: mapped.into_retained() })
     }
+}
+
+/// The bytes still admissible under the source cap once `charged` bytes of bank are held.
+/// Files the tensors a run places as banks, charging each against the same admission the tensor-by-tensor read
+/// charges; returns the bytes charged and the bytes still to read once this run is filed.
+fn file_run(
+    descriptors: &[BankDescriptor],
+    loaded: Vec<gguf::ResidentTensor>,
+    banks: &mut Vec<Bank>,
+    mut charged: usize,
+    mut remaining: usize,
+) -> Result<(usize, usize), ResidentExpertSourceError> {
+    for (descriptor, tensor) in descriptors.iter().zip(loaded) {
+        charged = charged.checked_add(tensor.charged_bytes()).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        if charged as u64 > SOURCE_CAP {
+            return Err(ResidentExpertSourceError::MemoryAdmission);
+        }
+        remaining = remaining.checked_sub(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
+        banks.push(Bank { descriptor: *descriptor, tensor: tensor.into_retained() });
+    }
+    Ok((charged, remaining))
+}
+
+fn bank_ceiling(charged: usize) -> Result<usize, ResidentExpertSourceError> {
+    usize::try_from(SOURCE_CAP.checked_sub(charged as u64).ok_or(ResidentExpertSourceError::MemoryAdmission)?)
+        .map_err(|_| ResidentExpertSourceError::MemoryAdmission)
 }
 
 fn load_error_to_source_error(error: gguf::ResidentLoadError) -> ResidentExpertSourceError {

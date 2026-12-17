@@ -47,6 +47,16 @@ impl ResidentStorage {
             Self::Huge(buffer) => buffer.as_slice(),
         }
     }
+    /// The writable view of an owned copy. A read-only file mapping is never writable and is never a destination,
+    /// so it hands back no bytes at all: a write aimed at one finds no room and is refused.
+    pub(super) fn as_mut_slice(&mut self) -> &mut [u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Mapped(_) => &mut [],
+            #[cfg(target_os = "linux")]
+            Self::Huge(buffer) => buffer.as_mut_slice(),
+        }
+    }
     pub(super) fn len(&self) -> usize {
         self.as_slice().len()
     }
