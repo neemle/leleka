@@ -3,13 +3,13 @@
 
 #[cfg(any(test, feature = "testing"))]
 use super::HashMap;
-use super::{ByteSize, Candidate, HashSet, Node, PrefixStore};
+use super::{ByteSize, Candidate, HashSet, Node, PrefixStore, SessionUse};
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
-    pub(in super::super) fn enforce_budget(&mut self, fresh: u64) {
+    pub(in super::super) fn enforce_budget(&mut self, fresh: u64, floor: u64) {
         while self.bytes() > self.cfg.budget_bytes || self.nodes.len() > self.cfg.max_nodes {
             let victim = self
-                .scores(&HashSet::new(), &HashSet::new())
+                .scores(&HashSet::new(), &HashSet::new(), floor)
                 .into_iter()
                 .min_by(|a, b| a.score.total_cmp(&b.score).then(a.key.cmp(&b.key)));
             let Some(victim) = victim else { break };
@@ -39,6 +39,29 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// Remove a node and every block only it covered.
     pub(in super::super) fn evict(&mut self, key: u64) {
         self.evict_keeping(key, &HashSet::new());
+    }
+
+    /// The store holds one more node of `session`, current as of this request.
+    pub(in super::super) fn hold_session(&mut self, session: u64) {
+        let entry = self.sessions.entry(session).or_insert(SessionUse { seen_at: self.clock, nodes: 0 });
+        entry.nodes += 1;
+    }
+
+    /// The node is gone: its session has one node less. The entry stays: a session that lost its last state to the
+    /// budget is still in the rotation if it keeps asking, and the live window counts the sessions the store has seen
+    /// (see [`Self::forget_stale_sessions`]), not only the ones it still holds state for.
+    fn session_released(&mut self, node: &Node<N, B>) {
+        if let Some(entry) = self.sessions.get_mut(&node.session) {
+            entry.nodes = entry.nodes.saturating_sub(1);
+        }
+    }
+
+    /// One sweep per request: a session that holds no state any more and has not been seen for a whole window has
+    /// left the rotation and stops counting towards it. A session that still holds a node is never dropped here.
+    pub(in super::super) fn forget_stale_sessions(&mut self) {
+        let window = self.sessions.len() as u64;
+        let clock = self.clock;
+        self.sessions.retain(|_, used| used.nodes > 0 || clock.saturating_sub(used.seen_at) <= window);
     }
 
     /// Take the tail node `key` out of the list of its parent block.
@@ -75,6 +98,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         };
         self.node_bytes -= node.bytes;
         self.stats.evicted += 1;
+        self.session_released(&node);
         if node.tail.is_some() {
             self.unlink_tail(&node, key);
         }
@@ -89,26 +113,36 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.blocks.clear();
         self.nodes.clear();
         self.tails.clear();
+        self.sessions.clear();
         self.node_bytes = 0;
         self.block_bytes = 0;
     }
 
-    /// Change the budget (e.g. the operator or the memory guard); evicts down to it.
+    /// Change the budget (e.g. the operator or the memory guard); evicts down to it. There is no candidate to earn
+    /// the room here, so the eviction still discounts only the sessions outside the live window: a squeeze takes a
+    /// stopped session's states before a running session's newest one.
     pub fn set_budget(&mut self, bytes: usize) {
         self.cfg.budget_bytes = bytes;
-        self.enforce_budget(0);
+        let floor = self.live_floor();
+        self.enforce_budget(0, floor);
     }
 
     #[cfg(any(test, feature = "testing"))]
     pub fn check_invariants(&self) {
         let mut refs: HashMap<u64, u32> = HashMap::new();
+        let mut held: HashMap<u64, u32> = HashMap::new();
         let mut node_bytes = 0;
         for node in self.nodes.values() {
             node_bytes += node.bytes;
+            assert!(self.sessions.contains_key(&node.session), "a node's session has no entry");
+            *held.entry(node.session).or_default() += 1;
             for h in node.path.iter() {
                 assert!(self.blocks.contains_key(h), "a node's block is missing");
                 *refs.entry(*h).or_default() += 1;
             }
+        }
+        for (session, used) in &self.sessions {
+            assert_eq!(held.get(session).copied().unwrap_or(0), used.nodes, "the node count of a session");
         }
         let mut block_bytes = 0;
         for (h, b) in &self.blocks {

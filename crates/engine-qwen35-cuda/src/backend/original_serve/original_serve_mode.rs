@@ -68,6 +68,7 @@ impl Default for OriginalServeOptions {
             turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
             expert_source: ExpertSource::default(),
             prefix_cache: None,
+            prefix_cache_off: None,
             cpu_workers: None,
         }
     }

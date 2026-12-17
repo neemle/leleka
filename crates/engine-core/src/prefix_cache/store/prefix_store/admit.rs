@@ -35,18 +35,22 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// The node is already cached: it just counts as used.
     fn touch_existing(&mut self, key: u64) -> bool {
-        let Some(node) = self.nodes.get_mut(&key) else {
+        let Some(session) = self.nodes.get(&key).map(|node| node.session) else {
             return false;
         };
+        let node = self.nodes.get_mut(&key).expect("the session id was just read");
         node.touched = self.clock;
         node.last_used_ms = self.now_ms;
         self.stats.already_cached += 1;
+        self.use_session(session);
         true
     }
 
     /// The cheapest node to give up, by value per byte freed (the key breaks a tie).
-    fn cheapest_victim(&self, removed: &HashSet<u64>, protect: &HashSet<u64>) -> Option<Scored> {
-        self.scores(removed, protect).into_iter().min_by(|a, b| a.score.total_cmp(&b.score).then(a.key.cmp(&b.key)))
+    fn cheapest_victim(&self, removed: &HashSet<u64>, protect: &HashSet<u64>, floor: u64) -> Option<Scored> {
+        self.scores(removed, protect, floor)
+            .into_iter()
+            .min_by(|a, b| a.score.total_cmp(&b.score).then(a.key.cmp(&b.key)))
     }
 
     /// The victims to evict so that `need` bytes (and a node slot) fit: take victims while the sacrifice stays
@@ -56,6 +60,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         need: usize,
         (path, tail_len, frontier): (&[u64], usize, bool),
         protect: &HashSet<u64>,
+        floor: u64,
     ) -> Result<Vec<u64>, Reject> {
         let mut removed: Vec<u64> = Vec::new();
         let mut removed_set: HashSet<u64> = HashSet::new();
@@ -63,7 +68,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         let mut need_slot = self.nodes.len() >= self.cfg.max_nodes;
         let free = self.cfg.budget_bytes.saturating_sub(self.bytes());
         while need > free + freed_total || need_slot {
-            let victim = self.cheapest_victim(&removed_set, protect).ok_or(Reject::NoRoom)?;
+            let victim = self.cheapest_victim(&removed_set, protect, floor).ok_or(Reject::NoRoom)?;
             // What the candidate would be worth once this victim is gone (a victim that is its own ancestor raises its
             // saving) against everything given up so far.
             let mut after = removed_set.clone();
@@ -102,13 +107,33 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         if need > self.cfg.budget_bytes {
             return self.reject(Reject::TooLarge);
         }
+        let session = self.candidate_session(&path, tokens);
+        let floor = self.live_floor();
         let protect: HashSet<u64> = path.iter().copied().collect();
-        let removed = match self.select_victims(need, (&path, tail_len, frontier), &protect) {
-            Ok(removed) => removed,
+        match self.select_victims(need, (&path, tail_len, frontier), &protect, floor) {
             Err(why) => return self.reject(why),
-        };
-        removed.into_iter().for_each(|victim| self.evict_keeping(victim, &protect));
-        Consider::Admit(Candidate { key, path, tail_len, missing, frontier })
+            Ok(removed) => removed.into_iter().for_each(|victim| self.evict_keeping(victim, &protect)),
+        }
+        Consider::Admit(Candidate { key, path, tail_len, missing, frontier, session, floor })
+    }
+
+    /// The session a candidate belongs to: the session of the node the request resumes from - the node
+    /// [`Self::deepest_match`] picks, the same one the lookup answers with - unless that node is a branch point: a
+    /// shared prefix several sessions continue below is nobody's continuation, so the request starts a session of its
+    /// own there. Which session that is decides only whose states the new node joins; the room it takes is judged
+    /// against the store's live window either way (see [`Self::live_floor`]), so a request that resumes from a branch
+    /// point and has no history of its own is not measured against nothing.
+    fn candidate_session(&mut self, path: &[u64], tokens: &[i32]) -> u64 {
+        if let Some(m) = self.deepest_match(path, tokens, tokens.len())
+            && !self.is_branch_point(m.key)
+            && let Some(session) = self.nodes.get(&m.key).map(|node| node.session)
+        {
+            self.use_session(session);
+            return session;
+        }
+        let session = self.next_session;
+        self.next_session += 1;
+        session
     }
 
     /// The candidate and the payloads handed over describe the same new node.
@@ -149,14 +174,15 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// Enter the node of the candidate (its blocks are already held).
     fn add_node(&mut self, candidate: Candidate, tokens: &[i32], state: N, tail: Option<B>) {
+        let (session, key) = (candidate.session, candidate.key);
         let tail = tail.map(|payload| Tail { tokens: tokens[tokens.len() - candidate.tail_len..].into(), payload });
         let bytes = state.byte_size() + tail.as_ref().map_or(0, |t| t.payload.byte_size());
         self.node_bytes += bytes;
         if tail.is_some() {
-            self.tails.entry(*candidate.path.last().expect("a tail extends a block")).or_default().push(candidate.key);
+            self.tails.entry(*candidate.path.last().expect("a tail extends a block")).or_default().push(key);
         }
         self.nodes.insert(
-            candidate.key,
+            key,
             Node {
                 path: candidate.path.into_boxed_slice(),
                 tail,
@@ -169,8 +195,10 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                 hits: 0,
                 shared_hits: 0,
                 frontier: candidate.frontier,
+                session,
             },
         );
+        self.hold_session(session);
     }
 
     pub(in super::super) fn insert(
@@ -188,6 +216,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         if !self.candidate_fits(&candidate, tokens, &blocks) {
             return Err(Reject::Mismatch);
         }
+        let floor = candidate.floor;
         self.add_blocks(&candidate, tokens, blocks);
         self.hold_path(&candidate.path)?;
         let superseded =
@@ -198,7 +227,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         for old in superseded {
             self.evict(old);
         }
-        self.enforce_budget(key);
+        self.enforce_budget(key, floor);
         Ok(())
     }
 }

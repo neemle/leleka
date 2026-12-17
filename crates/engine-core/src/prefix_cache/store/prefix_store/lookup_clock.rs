@@ -1,9 +1,10 @@
 //! Construction, statistics, request clock and expiry of the prefix store, and its lookups: the longest token-exact
 //! match, the hash-only prefix match a router uses, the node heads, and the hit and miss records that feed admission.
 
-use super::{
-    ByteSize, CHAIN_SEED, HashMap, HashSet, Match, Node, PrefixStore, Stats, StoreConfig, chain_step, decayed,
-};
+use super::{ByteSize, HashMap, HashSet, Match, Node, PrefixStore, Stats, StoreConfig, chain, decayed};
+
+/// Turns of slack the live window carries on top of the rotation it estimates (see [`PrefixStore::live_floor`]).
+const SLACK_TURNS: u64 = 2;
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn new(cfg: StoreConfig) -> Self {
@@ -16,6 +17,8 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             blocks: HashMap::new(),
             nodes: HashMap::new(),
             tails: HashMap::new(),
+            sessions: HashMap::new(),
+            next_session: 0,
             clock: 0,
             now_ms: 0,
             node_bytes: 0,
@@ -49,9 +52,11 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.clock
     }
 
-    /// A new request begins: ages every prior and hit mass by one tick.
+    /// A new request begins: ages every prior and hit mass by one tick, and drops the sessions that have left the
+    /// rotation.
     pub fn tick(&mut self, prompt_tokens: usize) {
         self.clock += 1;
+        self.forget_stale_sessions();
         self.stats.requests += 1;
         self.stats.prompt_tokens += prompt_tokens as u64;
     }
@@ -150,26 +155,28 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         best
     }
 
-    /// The deepest node that is a prefix of `tokens` and covers at most `limit` tokens. The blocks are compared
-    /// token for token, so a hash collision cannot produce a hit.
+    /// The deepest node that is a prefix of `tokens` and covers at most `limit` tokens.
     pub fn longest_match(&self, tokens: &[i32], limit: usize) -> Option<Match> {
+        self.deepest_match(&chain(tokens, self.cfg.block_tokens), tokens, limit)
+    }
+
+    /// THE resume-node selector, called by the lookup and by the admission path so they cannot pick different nodes:
+    /// the deepest node that is a token prefix of `tokens` and covers at most `limit` of them, walked over `path` (the
+    /// chain values of `tokens`' full blocks). The walk stops at the first block the store does not hold token for
+    /// token, so a hash collision cannot produce a hit, and where several request-end nodes of one block match the
+    /// same prompt the DEEPEST of them wins, never the first one inserted.
+    pub(in super::super) fn deepest_match(&self, path: &[u64], tokens: &[i32], limit: usize) -> Option<Match> {
         let g = self.cfg.block_tokens;
-        let mut prev = CHAIN_SEED;
-        let mut best = None;
-        for (j, block) in tokens.chunks_exact(g).enumerate() {
+        let mut best: Option<Match> = None;
+        for (j, h) in path.iter().enumerate() {
             let end = (j + 1) * g;
-            if end > limit {
+            if end > limit || !self.blocks.get(h).is_some_and(|b| *b.tokens == tokens[j * g..end]) {
                 break;
             }
-            let h = chain_step(prev, block);
-            if !self.blocks.get(&h).is_some_and(|b| *b.tokens == *block) {
-                break;
+            if self.nodes.contains_key(h) {
+                best = Some(Match { key: *h, tokens: end });
             }
-            prev = h;
-            if self.nodes.contains_key(&h) {
-                best = Some(Match { key: h, tokens: end });
-            }
-            best = self.best_tail(h, (end, limit), tokens, best);
+            best = self.best_tail(*h, (end, limit), tokens, best);
         }
         best
     }
@@ -192,15 +199,45 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         heads
     }
 
-    /// The heads ranked by value (best first), for a summary that has to leave some out.
+    /// The heads ranked by value (best first), for a summary that has to leave some out. It ranks what the store
+    /// holds and decides nothing, so it discounts no session (floor 0) rather than using [`Self::live_floor`].
     pub fn heads_by_value(&self) -> Vec<(u64, usize)> {
-        let mut scored = self.scores(&HashSet::new(), &HashSet::new());
+        let mut scored = self.scores(&HashSet::new(), &HashSet::new(), 0);
         scored.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.key.cmp(&b.key)));
         scored
             .iter()
             .filter(|s| self.nodes[&s.key].tail.is_none())
             .map(|s| (s.key, self.nodes[&s.key].path.len() * self.cfg.block_tokens))
             .collect()
+    }
+
+    /// The clock a session had to be used at to still count as live: a victim whose session was last used before this
+    /// belongs to a session that has stopped taking turns, and its state saves nothing for anybody asking for room.
+    ///
+    /// THE rule: the store has seen `S` sessions - every one that holds a node, plus the ones whose states the budget
+    /// has already taken from it, since such a session is still asking and a window that forgot it would call every
+    /// session too small to keep its state stopped and turn the store into a churn - so a session used within the last
+    /// `S + SLACK_TURNS` requests is still in that rotation, while one that has missed the whole rotation and the slack
+    /// has been passed over by every session the store knows about and counts as stopped; the floor is that clock. The
+    /// window is a property of the store and not of the requester, so a session that asks less often than the one now
+    /// admitting stays live as long as its own gap stays inside it, and a session with no history of its own - one
+    /// resuming from a shared branch point - is measured exactly as one with a long history, which is what lets a
+    /// session starting at the branch point take room from a session that stopped. `S` only grows with new sessions, so
+    /// a burst of them widens the window instead of narrowing it and can take room only from sessions already out of
+    /// the rotation, never from every live session at once. The slack is there because `S` estimates the rotation and
+    /// can lag: entries are pruned as sessions fall out, and a session's clock is stamped when it is admitted rather
+    /// than when it asks. What the rule costs is that `S` also counts sessions that stopped asking while still holding
+    /// state, so a store crowded with those is slow to call a session stopped, and the retention clock
+    /// (`retention_ms`) is what clears them.
+    pub(in super::super) fn live_floor(&self) -> u64 {
+        self.clock.saturating_sub(self.sessions.len() as u64 + SLACK_TURNS)
+    }
+
+    /// A request used one of the session's nodes: it is in the rotation again as of this request.
+    pub(in super::super) fn use_session(&mut self, session: u64) {
+        if let Some(used) = self.sessions.get_mut(&session) {
+            used.seen_at = self.clock;
+        }
     }
 
     pub fn record_miss(&mut self) {
@@ -232,6 +269,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         let weight = if shared { self.cfg.policy.shared_weight } else { self.cfg.policy.continuation_weight };
         let clock = self.clock;
         let half_life = self.cfg.policy.half_life;
+        let session = self.nodes.get(&m.key).map(|node| node.session);
         if let Some(node) = self.nodes.get_mut(&m.key) {
             node.hit_mass = decayed(node.hit_mass, clock - node.hit_stamp, half_life) + weight;
             node.hit_stamp = clock;
@@ -242,6 +280,9 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             self.stats.hits += 1;
             self.stats.shared_hits += u64::from(shared);
             self.stats.reused_tokens += m.tokens as u64;
+        }
+        if let Some(session) = session {
+            self.use_session(session);
         }
     }
 

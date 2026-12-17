@@ -130,6 +130,26 @@ fn the_prefix_cache_can_be_switched_off_and_back_on() {
 }
 
 #[test]
+fn switching_the_prefix_cache_off_and_back_on_keeps_the_members_that_were_in_force() {
+    let (mut options, mut context) = base();
+    let on = concat!(
+        r#"{"prefill_capacity":8192,"prefix_cache_mib":"6144","prefix_cache_tail":"reply","#,
+        r#""prefix_cache_block":8192,"prefix_retention_min":30}"#
+    );
+    Tuning::parse(on).unwrap().apply(&mut options, &mut context).unwrap();
+    Tuning::parse(r#"{"prefix_cache_mib":"0"}"#).unwrap().apply(&mut options, &mut context).unwrap();
+    assert!(options.prefix_cache.is_none(), "the cache is off");
+    // back on with the budget alone: the members that were in force come back, not the engine's defaults
+    Tuning::parse(r#"{"prefix_cache_mib":"12288"}"#).unwrap().apply(&mut options, &mut context).unwrap();
+    let prefix = options.prefix_cache.as_ref().unwrap();
+    assert_eq!(
+        (prefix.budget_bytes, prefix.tail, prefix.block_tokens, prefix.retention_s),
+        (Some(12_288 << 20), PrefixTail::Reply, 8192, Some(1_800))
+    );
+    assert!(options.prefix_cache_off.is_none(), "nothing is remembered while the cache runs");
+}
+
+#[test]
 fn describe_reports_the_defaults_the_engine_applies() {
     let (options, context) = base();
     let doc = describe(&options, context, 16, Some(13 << 30));
