@@ -95,25 +95,25 @@ class Run:
                        "wall": wall, "wall_norm": wall, "ttft_sum": 125.0}
         if replay_edit:
             replay_edit(self.replay)
-        strata, inf = [], []
+        leleka, inf = [], []
         gpu_lines = list(GPU_LINES)
         inf += (CPU_LINES if cpu else []) + gpu_lines + (FACT_LINES if facts else []) + list(inference_extra)
         t = 1790000000000
         for k in range(5):
             p, c = PROMPTS[k], CACHED[k]
-            strata.append("generation start: t_unix_ms=%d prompt_tokens=%d max_new=700" % (t, p))
+            leleka.append("generation start: t_unix_ms=%d prompt_tokens=%d max_new=700" % (t, p))
             inf.append("prefill_phase start n=%d resume=%d" % (p, c))
             inf.append("PREFILL-PROFILE first=%d tokens=%d total_ms=%.1f" % (c, p - c, (p - c) / 2.0))
             inf.append("leleka-serve request outcome=completed produced=700 rounds=300 reused=%d" % c)
             inf.append("expert tier: 12 layer groups, entries vram %d hit, pcie %d hit, cpu %d hit, 3 adaptations, %d swaps" % (80 * (k + 1), 15 * (k + 1), 5 * (k + 1), k))
             t += 27000 + 5000 * k
-            strata.append("generation done: t_unix_ms=%d finish=Stop prompt_tokens=%d reused=%d generated=700 prompt_ms=%d decode_ms=7000 disconnected=false"
+            leleka.append("generation done: t_unix_ms=%d finish=Stop prompt_tokens=%d reused=%d generated=700 prompt_ms=%d decode_ms=7000 disconnected=false"
                           % (t, p, c, (20 + 5 * k) * 1000))
             t += 1000
         if engine_edit:
-            strata, inf = engine_edit(strata, inf)
+            leleka, inf = engine_edit(leleka, inf)
         self.paths = {}
-        for name, body in (("leleka-api.log", "\n".join(strata) + "\n"), ("inference.log", "\n".join(inf) + "\n")):
+        for name, body in (("leleka-api.log", "\n".join(leleka) + "\n"), ("inference.log", "\n".join(inf) + "\n")):
             self._write(name, body.replace("\n", nl))
         self._write("meta.json", json.dumps(self.meta))
         self._write("replay.json", json.dumps(self.replay))

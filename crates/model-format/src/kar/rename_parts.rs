@@ -13,7 +13,7 @@
 //!
 //! Nothing else does: the per-record CRC-32 (`record[108]`) covers that record's payload section only, the per-record
 //! digest (`record[128..160]`) is the digest of the tensor's source bytes, `header[128..160]` is the digest of the
-//! virtual source, and the format has no trailer. So a rename writes 44 + 44 name bytes and 36 header bytes, and the
+//! virtual source, and the format has no trailer. So a rename writes 50 + 50 name bytes (both spellings are 50 bytes) and 36 header bytes, and the
 //! payload CRCs and every record digest stay exactly as they were.
 //!
 //! **What lives outside the file and changes with it.** The whole-archive SHA-256 the engine pins

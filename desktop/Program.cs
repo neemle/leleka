@@ -49,7 +49,7 @@ public sealed class App : Application
 {
     public override void Initialize()
     {
-        Name = "Strata";
+        Name = "Leleka";
         RequestedThemeVariant = ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
     }

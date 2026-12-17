@@ -101,8 +101,9 @@ fn the_cublas_pin_matches_the_tool_and_the_recipe() {
 
 #[test]
 fn the_pinned_archive_digest_of_the_stamps_is_the_one_the_engine_pins() {
-    // the pin is spelled out in the pinned-profile test module, which sits in a child file of qwen4exp_kar_ple.rs
-    let engine = read("crates/engine-qwen35-cuda/src/model_binding/kar_ple_source/pinned_profile_tests.rs");
+    // the engine pins this archive as bytes in kar_ple_source.rs and as this hex in the model profiles it loads
+    let engine = read("crates/model-profile/profiles/flash-next-sm120-32g.yaml")
+        + &read("crates/model-profile/profiles/flash-next-sm86-16g.yaml");
     assert!(
         engine.contains(leleka_deploy::profile::ARCHIVE_SHA256_HEX),
         "the archive digest the supervisor stamps differs from the engine's pin"

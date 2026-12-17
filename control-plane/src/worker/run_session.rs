@@ -127,7 +127,7 @@ impl Session<'_> {
             biased;
             _ = self.shutdown.changed() => return Err(self.stopped_by_shutdown().await),
             _ = &mut deadline => {
-                crate::elog!("Strata engine did not become ready before the startup timeout");
+                crate::elog!("Leleka engine did not become ready before the startup timeout");
                 return Err(self.startup_failed().await);
             }
             message = self.control.recv(), if !self.control_closed => {
@@ -171,13 +171,13 @@ impl Session<'_> {
             Ok(Some(line)) if line.starts_with("READY") => self.on_ready(&line).await.map(Some),
             Ok(Some(_)) => Ok(None),
             Ok(None) => {
-                crate::elog!("Strata engine exited before READY");
+                crate::elog!("Leleka engine exited before READY");
                 terminate(&mut self.child, &mut self.stdin).await;
                 update(self.status, WorkerState::Failed, None).await;
                 Err(SessionExit::StartupFailed)
             }
             Err(error) => {
-                crate::elog!("failed to read Strata engine output: {error}");
+                crate::elog!("failed to read Leleka engine output: {error}");
                 Err(self.startup_failed().await)
             }
         }
@@ -185,7 +185,7 @@ impl Session<'_> {
 
     async fn on_ready(&mut self, line: &str) -> Result<usize, SessionExit> {
         let Some(max_context) = parse_ready(line) else {
-            crate::elog!("Strata engine sent an invalid READY line");
+            crate::elog!("Leleka engine sent an invalid READY line");
             return Err(self.startup_failed().await);
         };
         update(self.status, WorkerState::Ready, Some(max_context)).await;
@@ -202,7 +202,7 @@ impl Session<'_> {
             tokio::select! {
                 _ = self.shutdown.changed() => return self.stopped_by_shutdown().await,
                 result = self.child.wait() => {
-                    crate::elog!("Strata engine exited: {result:?}");
+                    crate::elog!("Leleka engine exited: {result:?}");
                     update(self.status, WorkerState::Failed, None).await;
                     return SessionExit::RuntimeFailed;
                 },
@@ -328,7 +328,7 @@ impl Session<'_> {
         result: Result<(), String>,
     ) -> Option<SessionExit> {
         if let Err(error) = result {
-            crate::wlog!("Strata engine protocol failed: {error}");
+            crate::wlog!("Leleka engine protocol failed: {error}");
             command.request.obs.error(&error);
             command.request.obs.engine_restarted();
             command.request.obs.finalize();

@@ -15,7 +15,7 @@ ln -sf $E2E/leleka-cli $CP/bin-e2e/leleka-cli
 export E2E_BIN=$CP/bin-e2e
 export E2E_OUT=$CP/runs/9f1-cp-live-ab
 export CP_BINS=$CP/bin CP_SESSION=$CP/data/s945.json CP_SIZE=${CP_SIZE:-100000} CP_TURNS=${CP_TURNS:-20}
-export STRATA_STAGE_TRACE=log
+export LELEKA_STAGE_TRACE=log
 export LELEKA_BRINGUP_TRACE=1
 export E2E_SAMPLE_S=10
 export E2E_RUN_CMD="bash $CP/scripts/cp/live-ab.sh"

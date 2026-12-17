@@ -164,7 +164,7 @@ async fn initialize(transport: &Transport, timeout: Duration) -> Result<Map<Stri
         .request(
             "initialize",
             json!({"protocolVersion": PROTOCOL, "capabilities": {},
-                   "clientInfo": {"name": "strata", "title": "Strata", "version": "1"}}),
+                   "clientInfo": {"name": "leleka", "title": "Leleka", "version": "1"}}),
             timeout,
             None,
         )

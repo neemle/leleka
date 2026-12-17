@@ -56,7 +56,7 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         leleka_obs::Level::Info,
         "gateway",
         "listening",
-        &[("addr", listener.local_addr()?.to_string().as_str().into()), ("msg", "Strata pool listening".into())],
+        &[("addr", listener.local_addr()?.to_string().as_str().into()), ("msg", "Leleka pool listening".into())],
     );
     axum::serve(listener, g.router())
         .with_graceful_shutdown(async {

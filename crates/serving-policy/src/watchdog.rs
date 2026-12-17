@@ -112,7 +112,7 @@ pub fn stage_text(location: &str, detail: i64, chunk: i64) -> String {
 /// The line the watchdog prints before it stops the engine.
 pub fn stall_message(limit_s: i64, stage: &str) -> String {
     format!(
-        "strata serve: no progress for {limit_s} s during a request ({stage}) - stopping the engine so the server \
+        "leleka serve: no progress for {limit_s} s during a request ({stage}) - stopping the engine so the server \
             starts it again (issue #29)"
     )
 }
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(stage_text("prefill", 3, 8192), "prefill 3 of the prompt chunk from token 8192");
         assert_eq!(
             stall_message(60, "layer 12"),
-            "strata serve: no progress for 60 s during a request (layer 12) - stopping the engine so the server starts \
+            "leleka serve: no progress for 60 s during a request (layer 12) - stopping the engine so the server starts \
                 it again (issue #29)"
         );
     }

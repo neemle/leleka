@@ -18,7 +18,7 @@ pub(super) async fn ensure_ready(state: &AppState) -> Result<(), Response> {
     if state.engine.worker.read().await.state != WorkerState::Ready {
         return Err(server_refusal(
             "worker_not_ready",
-            "the Strata worker is not ready",
+            "the Leleka worker is not ready",
             StatusCode::SERVICE_UNAVAILABLE,
         ));
     }

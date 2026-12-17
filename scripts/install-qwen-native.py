@@ -50,7 +50,7 @@ replace("    models = read('/v1/models')['data']", '''    if selected['backend']
             raise RuntimeError('Native preview requires a loopback URL; use an SSH tunnel for the GPU server')
         observed = read('/status')
         if observed.get('service') != 'leleka-control-plane' or not observed.get('ready'):
-            raise RuntimeError('Native Strata runtime is not ready')
+            raise RuntimeError('Native Leleka runtime is not ready')
         model = observed.get('model', '')
         if not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,180}', model):
             raise RuntimeError('Native runtime must configure its model ID')
@@ -65,7 +65,7 @@ replace("    models = read('/v1/models')['data']", '''    if selected['backend']
 replace("def status():\n", """def status():
     if connection()['backend'] == 'leleka-native':
         live = discover()
-        print(f"Strata Native: {live['model']} · 1 × 256К · Responses API ready")
+        print(f"Leleka Native: {live['model']} · 1 × 256К · Responses API ready")
         return {}, live
 """)
 replace("choices=['strata', 'llama']", "choices=['strata', 'llama', 'leleka-native']")
@@ -81,14 +81,14 @@ replace("    elif args.command == 'logs':\n", """    elif args.command == 'logs'
 """)
 replace("    if state.get('backend') == 'strata':\n", '''    if state.get('backend') == 'leleka-native':
         overrides = ['--config', 'model_provider="qwen_native"',
-                     '--config', 'model_providers.qwen_native.name="Strata Native"',
+                     '--config', 'model_providers.qwen_native.name="Leleka Native"',
                      '--config', 'model_providers.qwen_native.wire_api="responses"',
                      '--config', 'model_providers.qwen_native.base_url=' + json.dumps(selected['url'] + '/v1'),
                      '--config', 'model_providers.qwen_native.stream_idle_timeout_ms=900000',
                      '--config', 'web_search="disabled"']
         offset = len(command) - len(args) if args else len(command)
         command[offset:offset] = overrides
-        print('Strata Native Responses · direct connection', flush=True)
+        print('Leleka Native Responses · direct connection', flush=True)
         os.execvpe(binary, command, env)
     if state.get('backend') == 'strata':
 ''')

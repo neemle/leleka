@@ -306,8 +306,8 @@ $dProc = New-Scenario 'post-proc' @{ processes = '[{"Name":"leleka-serve","Id":4
 $r = Invoke-State $dProc @('-PostAbort')
 Assert-That 'post-abort leftover leleka-serve: not clean, named, exit 5' ($r.Exit -eq 5 -and $r.Json.post_abort.clean -eq $false -and $r.Json.post_abort.leftover_processes[0].name -eq 'leleka-serve' -and $r.Json.post_abort.leftover_processes[0].id -eq 4242 -and ($r.Json.post_abort.reasons -join ' ') -match 'leleka-serve')
 
-$dStrata = New-Scenario 'post-strata' @{ processes = '[{"Name":"leleka-engine","Id":77,"CpuPercent":0.0}]' }
-$r = Invoke-State $dStrata @('-PostAbort')
+$dLeleka = New-Scenario 'post-leleka' @{ processes = '[{"Name":"leleka-engine","Id":77,"CpuPercent":0.0}]' }
+$r = Invoke-State $dLeleka @('-PostAbort')
 Assert-That 'post-abort leftover leleka-engine: not clean, named' ($r.Exit -eq 5 -and $r.Json.post_abort.clean -eq $false -and $r.Json.post_abort.leftover_processes[0].name -eq 'leleka-engine')
 
 $dApp = New-Scenario 'post-app' @{ apps = '1234, C:\work\x\engine.exe, 2048 MiB' }

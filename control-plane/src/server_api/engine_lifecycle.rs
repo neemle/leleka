@@ -124,7 +124,7 @@ pub async fn api_health(State(state): State<AppState>) -> Response {
         StatusCode::OK,
         json!({"status": "ok", "max_context": context_of(&worker), "model": state.model.name,
                "images": state.model.vision.is_some(), "api_key": state.http.api_key.is_some(),
-               "loaded": is_loaded(&worker), "service": "strata"}),
+               "loaded": is_loaded(&worker), "service": "leleka"}),
     )
 }
 

@@ -66,13 +66,13 @@ fn shutdown_grace(file: &FileConfig) -> Result<u64, crate::BoxError> {
 /// The servers of Claude Desktop's file: `mcpServers` (or `mcp_servers`) at the top.
 fn servers_of_file(path: &Path) -> Result<Servers, crate::BoxError> {
     let location = format!("mcp_config_file {}", path.display());
-    let text = std::fs::read_to_string(path).map_err(|error| format!("[strata] {location}: {error}"))?;
+    let text = std::fs::read_to_string(path).map_err(|error| format!("[leleka] {location}: {error}"))?;
     let data: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("[strata] {location}: {error}"))?;
+        .map_err(|error| format!("[leleka] {location}: {error}"))?;
     let block = data
         .get("mcpServers")
         .or_else(|| data.get("mcp_servers"))
-        .ok_or_else(|| format!("[strata] {location}: expected {{\"mcpServers\": {{...}}}}"))?;
+        .ok_or_else(|| format!("[leleka] {location}: expected {{\"mcpServers\": {{...}}}}"))?;
     Ok(crate::mcp::servers_from(block, &location)?)
 }
 

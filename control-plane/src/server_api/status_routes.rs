@@ -58,7 +58,7 @@ pub(super) async fn status_value(state: &AppState) -> Value {
     let context = context_of(&worker);
     let started = state.services.started_at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let mut body = json!({
-        "service": "strata", "model": state.model.name,
+        "service": "leleka", "model": state.model.name,
         "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some(),
         "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
                               "constrained_decoding": false, "stream_buffered": true},

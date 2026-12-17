@@ -44,9 +44,9 @@ pub(super) fn check_persisted_numbers_survive(service: &Service, gateway: u64, a
     check_the_base_profile_is_kept(config);
     check_the_cpu_workers_are_three(config);
     // the API advertises the new context: its process was restarted on the same port, the gateway was not
-    let api: serde_json::Value =
+    let leleka: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(fixture.dirs.paths().api_config()).unwrap()).unwrap();
-    assert_eq!(strata["runtime"]["max_context"], 4096);
+    assert_eq!(leleka["runtime"]["max_context"], 4096);
     let after = fixture.wait_for("ready again", Duration::from_secs(60), |s| s["phase"] == "ready");
     assert_ne!(after["api_pid"].as_u64().unwrap(), api);
     assert_eq!(after["gateway_pid"].as_u64().unwrap(), gateway);

@@ -9,7 +9,7 @@ if (( used > 1024 )); then
 fi
 cmake -S "${repo_root}/gpu/kar" -B "${build_dir}" \
   -DCMAKE_CUDA_ARCHITECTURES="${LELEKA_CUDA_ARCHITECTURES:-native}"
-cmake --build "${build_dir}" --parallel "${BUILD_JOBS:-2}" --target strata-kar-expert-test strata-kar-expert-miss-test
+cmake --build "${build_dir}" --parallel "${BUILD_JOBS:-2}" --target leleka-kar-expert-test leleka-kar-expert-miss-test
 rm -f "${build_dir}/expert-fixture.kar"
 cargo run --locked --manifest-path "${repo_root}/control-plane/Cargo.toml" \
   --example kar-expert-fixture -- "${build_dir}/expert-fixture.kar"

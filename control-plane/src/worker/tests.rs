@@ -31,7 +31,7 @@ async fn wait_for(status: &RwLock<WorkerStatus>, wanted: WorkerState) {
 }
 
 fn restart_fixture(mode: &str, label: &str, max_restarts: u32) -> (WorkerConfig, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("strata-restart-{label}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("leleka-restart-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir(&root).unwrap();
     let mut config = fixture_config(mode, 5);
@@ -56,7 +56,7 @@ fn command(token_ids: Vec<u32>, max_new: u32) -> (GenerationCommand, oneshot::Re
 // ---- load, unload, lazy start, reload gate, reasoning budget, stall watchdog -----------------
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("strata-worker-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("leleka-worker-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

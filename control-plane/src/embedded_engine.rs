@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn external_selection_never_materializes_an_engine() {
-        assert!(resolve(OsStr::new("/external/strata")).unwrap().is_none());
+        assert!(resolve(OsStr::new("/external/leleka")).unwrap().is_none());
         assert_eq!(info()["shared_libraries_bundled"], false);
         if payload::BYTES.is_empty() {
             assert!(resolve(OsStr::new("@embedded")).is_err());

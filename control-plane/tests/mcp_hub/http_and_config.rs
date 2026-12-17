@@ -98,7 +98,7 @@ fn config_accepts_both_spellings_and_checks_every_entry() {
     for (bad, why) in bad_configs() {
         let error = servers_from(&bad, "config mcpServers").unwrap_err();
         assert!(error.contains(why), "{error}");
-        assert!(error.starts_with("[strata] config mcpServers: MCP server 'a'"), "{error}");
+        assert!(error.starts_with("[leleka] config mcpServers: MCP server 'a'"), "{error}");
     }
     assert!(settings_from(&json!({"max_rounds": 0})).unwrap_err().contains("positive integer"));
 }

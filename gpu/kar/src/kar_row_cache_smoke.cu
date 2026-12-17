@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
     const bool trust_verified = argc == 7 &&
         std::strcmp(argv[6], "--trust-previously-verified-archive") == 0;
     if (argc != 6 && !trust_verified) {
-        std::fprintf(stderr, "usage: strata-kar-row-cache-smoke ARCHIVE.kar TENSOR LEVEL CACHE_MIB|slots:N TRACE.txt [--trust-previously-verified-archive]\n");
+        std::fprintf(stderr, "usage: leleka-kar-row-cache-smoke ARCHIVE.kar TENSOR LEVEL CACHE_MIB|slots:N TRACE.txt [--trust-previously-verified-archive]\n");
         return 2;
     }
     uint32_t level = 0, budget_mib = 0;

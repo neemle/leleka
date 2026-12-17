@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     const bool trust_verified = argc == 5 &&
         std::strcmp(argv[4], "--trust-previously-verified-archive") == 0;
     if (argc != 4 && !trust_verified) {
-        std::fprintf(stderr, "usage: strata-kar-ple-cache-probe ARCHIVE PART_ONE PART_TWO [--trust-previously-verified-archive]\n");
+        std::fprintf(stderr, "usage: leleka-kar-ple-cache-probe ARCHIVE PART_ONE PART_TWO [--trust-previously-verified-archive]\n");
         return 2;
     }
     kar_archive* raw = nullptr;

@@ -39,7 +39,7 @@ impl Http {
             .timeout(timeout)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
-            .header("User-Agent", "strata");
+            .header("User-Agent", "leleka");
         for (key, value) in &self.headers {
             builder = builder.header(key.as_str(), value.as_str());
         }

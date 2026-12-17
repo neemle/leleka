@@ -65,7 +65,7 @@ pub(super) async fn spawn_engine(
     match spawned {
         Ok(child) => Ok(child),
         Err(error) => {
-            crate::elog!("failed to start Strata engine: {error}");
+            crate::elog!("failed to start Leleka engine: {error}");
             update(status, WorkerState::Failed, None).await;
             Err(SessionExit::StartupFailed)
         }

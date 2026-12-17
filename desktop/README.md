@@ -1,4 +1,4 @@
-# Strata desktop preview
+# Leleka desktop preview
 
 Shared Avalonia 12.1.3 / .NET 10 UI with an independent Rust 1.99 core.
 The preview reads local hardware and evaluates explicit memory requirements.

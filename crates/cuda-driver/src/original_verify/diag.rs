@@ -215,13 +215,13 @@ fn note_released(f: &mut (impl Write + ?Sized), drained: bool, start: Instant, t
     let _ = if drained {
         writeln!(
             f,
-            "strata: released the verify window's GPU waits (#267): the GPU finished in {} ms",
+            "leleka: released the verify window's GPU waits (#267): the GPU finished in {} ms",
             start.elapsed().as_millis()
         )
     } else {
         writeln!(
             f,
-            "strata: released the verify window's GPU waits (#267): the GPU did not finish within {} s",
+            "leleka: released the verify window's GPU waits (#267): the GPU did not finish within {} s",
             timeout.as_secs()
         )
     };

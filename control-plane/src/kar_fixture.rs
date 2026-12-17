@@ -105,7 +105,7 @@ fn ple_summary(destination: &Path) -> Result<PleFixtureSummary, String> {
     Ok(PleFixtureSummary { archive_digest: file_digest(destination)?, row_fnv1a64 })
 }
 
-/// Four PLE-shaped rows in two KAR parts, for the optional Strata PLE reader.
+/// Four PLE-shaped rows in two KAR parts, for the optional Leleka PLE reader.
 pub fn write_ple(destination: &Path) -> Result<PleFixtureSummary, String> {
     let weights = ple_weights();
     let raw = raw_bytes(&weights);

@@ -1,4 +1,4 @@
-//! The gateway and API doubles: the strata process and its HTTP readiness answers.
+//! The gateway and API doubles: the leleka process and its HTTP readiness answers.
 
 use super::{Duration, Path, TcpListener, TcpStream, alive, fetch_shards, fs};
 use std::io::{Read, Write};
@@ -13,7 +13,7 @@ pub(super) fn api(fake: &Path, args: &[String]) {
             ensure_streamed_archive(source_dir, kar)
         }
         ["model", "extract-tokenizer", _, "--output", dir] => extract_tokenizer(dir),
-        ["serve", "--config", config] => api(fake, config),
+        ["serve", "--config", config] => serve(fake, config),
         other => {
             eprintln!("fake leleka-api: unsupported {other:?}");
             std::process::exit(2);
@@ -56,7 +56,7 @@ fn ensure_streamed_archive(source_dir: &str, kar: &str) {
     println!("created and verified experimental streamed KAR-2: {kar}");
 }
 
-pub(super) fn api(fake: &Path, config: &str) {
+pub(super) fn serve(fake: &Path, config: &str) {
     let config: serde_json::Value =
         fs::read_to_string(config).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let bind = config["bind"].as_str().unwrap_or("127.0.0.1:0").to_owned();

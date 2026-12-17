@@ -26,7 +26,7 @@ pub(super) fn queue_error(error: crate::queue::Error) -> Response {
             "server_error",
             "worker_not_ready",
             None,
-            "the Strata worker command queue closed before request claim",
+            "the Leleka worker command queue closed before request claim",
         ),
     }
 }

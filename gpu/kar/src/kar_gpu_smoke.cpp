@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
         (batch_rows && (!parse_uint(argv[argc - 2], &row_count) ||
                         !parse_uint(argv[argc - 1], &row_seed) ||
                         row_count == 0 || row_count > 100'000))) {
-        std::cerr << "usage: strata-kar-gpu-smoke BASE.kar TENSOR LEVEL ITERATIONS "
+        std::cerr << "usage: leleka-kar-gpu-smoke BASE.kar TENSOR LEVEL ITERATIONS "
                      "[OVERLAY.kar] [--row ROW_ID | --rows COUNT SEED | "
                      "--rows-ple COUNT SEED | --rows-ple-vary COUNT SEED]\n";
         return 2;

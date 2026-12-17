@@ -90,7 +90,7 @@ impl Shared {
         self.state(id, -1);
     }
     pub(super) fn stall(&self, what: &str) -> ! {
-        eprintln!("strata: the CPU expert pool stalled {what}");
+        eprintln!("leleka: the CPU expert pool stalled {what}");
         std::process::abort()
     }
     pub(super) fn wait_parked(&self) {

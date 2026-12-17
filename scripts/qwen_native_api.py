@@ -92,7 +92,7 @@ def wait_ready(url, token, wait, transport, clock, sleep):
         if result is not None:
             if (not isinstance(result, dict) or result.get('service') != 'leleka-control-plane'
                     or type(result.get('ready')) is not bool):
-                raise RuntimeError('Endpoint is not a native Strata control plane')
+                raise RuntimeError('Endpoint is not a native Leleka control plane')
             worker = result.get('worker')
             if not isinstance(worker, str) or worker not in {'unconfigured', 'starting', 'restarting', 'ready', 'stopping', 'failed'}:
                 raise RuntimeError('Invalid native worker status')
@@ -124,7 +124,7 @@ def control(action, target, read_key, *, wait=0, transport=request, clock=time.m
         return {'action': action, 'url': url, 'connection_changed': False, 'runtime': result}
     observed = transport(url, 'GET', '/status', token)
     if observed.get('service') != 'leleka-control-plane' or type(observed.get('ready')) is not bool:
-        raise RuntimeError('Endpoint is not a native Strata control plane')
+        raise RuntimeError('Endpoint is not a native Leleka control plane')
     if action == 'status':
         result = observed
     else:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline independent archive decode and FP64 expert oracle; no serving use.
 
-Consumes private output from strata-kar-expert-probe. It does not compare with
+Consumes private output from leleka-kar-expert-probe. It does not compare with
 the source GGUF or establish model quality, native arithmetic parity or speed.
 """
 import argparse
