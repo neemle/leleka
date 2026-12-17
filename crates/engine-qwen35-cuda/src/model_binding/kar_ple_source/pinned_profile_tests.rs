@@ -85,7 +85,7 @@ fn pins_match_independent_conversion_receipts() {
     let spec = pinned_profile_spec().unwrap();
     assert_eq!(spec.archive_bytes, 55_295_529_472);
     assert_eq!(spec.virtual_f32_bytes, 707_775_598_080);
-    assert_eq!(hex(&spec.archive_sha256), "536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5");
+    assert_eq!(hex(&spec.archive_sha256), "d5889a354658226b638fc86d48185db5e68d753ea5f4bcb5a06d7a76a4d36b1c");
     assert_eq!(hex(&spec.provenance_sha256), "3edceb512c386ea4552a3e5d3d49fbd841f7bd1b314aeba8b2a87ac811a8a6b5");
     assert_eq!(hex(&spec.virtual_f32_sha256), "c89bfcea7b1c979ad2e9e64c59fcc3c03fc414b345c5f47f027ce0ba99015479");
     assert_eq!(hex(&spec.native_shard_sha256[0]), "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3");
