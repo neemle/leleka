@@ -17,6 +17,11 @@ impl ResidentTensor {
     pub(crate) fn charged_bytes(&self) -> usize {
         self.charged_bytes
     }
+    /// The index entry these bytes were read from: the only proof a caller has that a tensor is the one it asked
+    /// for, since the run returns them in the order it read them.
+    pub(crate) fn tensor_number(&self) -> usize {
+        self.tensor_number
+    }
     pub(crate) fn len(&self) -> usize {
         self.bytes.len()
     }

@@ -228,9 +228,10 @@ impl Qwen4ExpArtifact {
     }
 }
 
-/// The bytes still admissible under the source cap once `charged` bytes of bank are held.
 /// Files the tensors a run places as banks, charging each against the same admission the tensor-by-tensor read
 /// charges; returns the bytes charged and the bytes still to read once this run is filed.
+/// A tensor is filed against the descriptor it was read from: a run whose tensors are not the descriptors it was
+/// planned from is refused whole, and no bank is filed with another tensor's bytes.
 fn file_run(
     descriptors: &[BankDescriptor],
     loaded: Vec<gguf::ResidentTensor>,
@@ -238,6 +239,14 @@ fn file_run(
     mut charged: usize,
     mut remaining: usize,
 ) -> Result<(usize, usize), ResidentExpertSourceError> {
+    if descriptors.len() != loaded.len()
+        || !descriptors
+            .iter()
+            .zip(loaded.iter())
+            .all(|(descriptor, tensor)| descriptor.tensor_number == tensor.tensor_number())
+    {
+        return Err(ResidentExpertSourceError::Geometry);
+    }
     for (descriptor, tensor) in descriptors.iter().zip(loaded) {
         charged = charged.checked_add(tensor.charged_bytes()).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
         if charged as u64 > SOURCE_CAP {
@@ -249,6 +258,7 @@ fn file_run(
     Ok((charged, remaining))
 }
 
+/// The bytes still admissible under the source cap once `charged` bytes of bank are held.
 fn bank_ceiling(charged: usize) -> Result<usize, ResidentExpertSourceError> {
     usize::try_from(SOURCE_CAP.checked_sub(charged as u64).ok_or(ResidentExpertSourceError::MemoryAdmission)?)
         .map_err(|_| ResidentExpertSourceError::MemoryAdmission)
@@ -337,5 +347,108 @@ impl ResidentExpertBankMember {
             .ok()
             .and_then(|n| lease.banks.get(n))
             .is_some_and(|bank| bank.descriptor == self.descriptor && Rc::ptr_eq(&bank.tensor, &self.tensor))
+    }
+}
+
+#[cfg(test)]
+mod run_pairing_tests {
+    use super::*;
+    use crate::qwen4exp::LayerRole;
+    use sha2::{Digest, Sha256};
+
+    /// A GGUF of two small tensors, tiled with the data-section alignment, each a pattern of its own.
+    struct TwoBanks {
+        path: std::path::PathBuf,
+        bytes: Vec<u8>,
+        sizes: [usize; 2],
+    }
+
+    impl TwoBanks {
+        fn write() -> TwoBanks {
+            let sizes = [64usize, 96];
+            let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let path = std::env::temp_dir().join(format!("leleka-file-run-{}-{nonce}.gguf", std::process::id()));
+            let mut bytes = b"GGUF".to_vec();
+            bytes.extend(3u32.to_le_bytes());
+            bytes.extend((sizes.len() as u64).to_le_bytes());
+            bytes.extend(0u64.to_le_bytes());
+            let mut fields = Vec::new();
+            for (number, &size) in sizes.iter().enumerate() {
+                let name = format!("bank.{number}");
+                bytes.extend((name.len() as u64).to_le_bytes());
+                bytes.extend(name.bytes());
+                bytes.extend(1u32.to_le_bytes());
+                bytes.extend((size as u64).to_le_bytes());
+                bytes.extend(24u32.to_le_bytes());
+                fields.push(bytes.len());
+                bytes.extend(0u64.to_le_bytes());
+            }
+            let mut place = 0u64;
+            for (at, &size) in sizes.iter().enumerate() {
+                bytes[fields[at]..fields[at] + 8].copy_from_slice(&place.to_le_bytes());
+                place = (place + size as u64).div_ceil(32) * 32;
+            }
+            bytes.resize((fields[1] + 8).div_ceil(32) * 32, 0);
+            for (number, &size) in sizes.iter().enumerate() {
+                let tensor: Vec<u8> = (0..size).map(|at| ((at % 251) as u8).wrapping_add((number * 7) as u8)).collect();
+                bytes.extend_from_slice(&tensor);
+                bytes.resize(bytes.len().div_ceil(32) * 32, 0);
+            }
+            std::fs::write(&path, &bytes).unwrap();
+            TwoBanks { path, bytes, sizes }
+        }
+
+        fn open(&self) -> gguf::VerifiedGgufFile {
+            let hex = Sha256::digest(&self.bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            gguf::VerifiedGgufFile::open(&self.path, &format!("sha256:{hex}")).unwrap()
+        }
+
+        /// The descriptor of tensor `number`, as the bank plan holds it.
+        fn descriptor(&self, number: usize) -> BankDescriptor {
+            BankDescriptor {
+                role: TensorRole::Layer { layer: 0, role: LayerRole::FfnGateInp },
+                tensor_number: number,
+                raw_kind: 24,
+                experts: 1,
+                absolute_start: 0,
+                file_size: self.bytes.len() as u64,
+                bytes: self.sizes[number],
+            }
+        }
+    }
+
+    impl Drop for TwoBanks {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
+    /// A run is filed against the descriptors it was planned from. Filed against the other pair it is refused
+    /// whole, and no bank is filed with another tensor's bytes.
+    #[test]
+    fn a_run_filed_against_descriptors_it_was_not_read_from_is_refused() {
+        let file = TwoBanks::write();
+        let descriptors = [file.descriptor(0), file.descriptor(1)];
+        let total = file.sizes.iter().sum();
+        let mut source = file.open();
+        let loaded = vec![
+            source.load_resident_tensor(0, usize::MAX).unwrap(),
+            source.load_resident_tensor(1, usize::MAX).unwrap(),
+        ];
+        let mut banks = Vec::new();
+        let (charged, remaining) = file_run(&descriptors, loaded, &mut banks, 0, total).unwrap();
+        assert_eq!(banks.len(), 2, "the descriptors that match the run file both banks");
+        assert_eq!(charged, 64 + 96, "each bank is charged for what it keeps");
+        assert_eq!(remaining, 0);
+        let mut source = file.open();
+        let loaded = vec![
+            source.load_resident_tensor(0, usize::MAX).unwrap(),
+            source.load_resident_tensor(1, usize::MAX).unwrap(),
+        ];
+        let mut banks = Vec::new();
+        let swapped = [descriptors[1], descriptors[0]];
+        let refused = file_run(&swapped, loaded, &mut banks, 0, total);
+        assert!(matches!(refused, Err(ResidentExpertSourceError::Geometry)), "a shifted pairing is refused");
+        assert!(banks.is_empty(), "a refused run files no bank");
     }
 }

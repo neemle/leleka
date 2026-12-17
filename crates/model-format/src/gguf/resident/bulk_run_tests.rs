@@ -167,6 +167,29 @@ fn a_ceiling_smaller_than_the_bank_reads_the_largest_piece_that_fits() {
     }
 }
 
+/// A ceiling that holds the tensors of a run but not the blocks the reader holds over them: the run is shortened
+/// until the reader fits, and the layout is finished by the next run. The ceiling is computed from the plan, so
+/// the test says nothing about the machine it runs on.
+#[test]
+fn a_ceiling_that_fits_the_tensors_but_not_the_read_blocks_shortens_the_run() {
+    let sizes = [64 * MIB + 1, 64 * MIB + 1];
+    let bank = Bank::write("blocks", &sizes);
+    // One tensor plus the blocks the reader holds over it: both tensors fit under this, both plus their blocks do
+    // not, so the run is shortened rather than refused.
+    let ceiling = sizes[0] + Plan::from_env().transient_bytes(sizes[0] as u64);
+    let mut source = bank.open();
+    let mut from = 0usize;
+    let first = source.load_resident_run(&[0, 1], &mut from, ceiling).unwrap();
+    assert_eq!(first.len(), 1, "the read blocks are charged, so the run is shortened to what fits");
+    assert_eq!(from, 1);
+    let second = source.load_resident_run(&[0, 1], &mut from, ceiling).unwrap();
+    assert_eq!(second.len(), 1, "the layout is finished by the next run");
+    assert_eq!(from, 2);
+    for (number, tensor) in first.iter().chain(second.iter()).enumerate() {
+        assert_eq!(tensor.retained_bytes(), bank.tensors[number], "tensor {number} differs from the file");
+    }
+}
+
 #[test]
 fn a_ceiling_below_one_tensor_refuses_and_loads_nothing() {
     let bank = Bank::write("refuse", &[8 * MIB + 1]);
