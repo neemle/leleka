@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generates the five holder-queue jobs (905..909-roofline-*.sh) in the directory given as $1.
+# Generates the six holder-queue jobs (905..910-roofline-*.sh) in the directory given as $1.
 #   make_jobs.sh ~/work/gpu-runs/holder2/jobs
 # Each job is model-free (no model process, no KAR memfd use) but runs inside the holder so the GPU is not shared.
 set -euo pipefail
@@ -25,4 +25,11 @@ gen 906 gpu gpu
 gen 907 h2d h2d
 gen 908 dram dram
 gen 909 mix mix
+# 910 runs the model-switch probe (STRA-502 S0) directly: it is not a suite of run_all.sh, and it needs the service stopped.
+cat > "$dir/910-roofline-switch.sh" <<EOF
+# claude/schedule: model-free switch probe (tools/microbench/mb_switch_probe), not a model process.
+set -uo pipefail
+cd \$HOME/work/roofline-bin
+./mb_switch_probe
+EOF
 ls -la "$dir"/9*-roofline-*.sh

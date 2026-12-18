@@ -11,6 +11,8 @@ cd "$here"
 for f in mb_h2d mb_h2d2 mb_dram_pcie mb_lat; do
   "$nvcc" -O3 -std=c++17 $gen -Xcompiler -pthread -Xcompiler -Wall "$f.cu" -o "$out/$f"
 done
+# mb_switch_probe calls the CUDA driver API as well as the runtime (a second context, cuModuleLoad), so it links -lcuda.
+"$nvcc" -O3 -std=c++17 $gen -Xcompiler -pthread -Xcompiler -Wall mb_switch_probe.cu -lcuda -o "$out/mb_switch_probe"
 "$nvcc" -O3 -std=c++17 $gen -Xcompiler -pthread mb_gpu.cu -lcublas -o "$out/mb_gpu"
 g++ -O3 -std=c++17 -Wall -pthread mb_dram.cpp -o "$out/mb_dram"
 ls -la "$out"
