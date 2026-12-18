@@ -2,21 +2,40 @@
 
 use super::{ARCHIVE_BYTES, KarSource, MemfdExtents, PREFILL_CAPACITIES, Profile, SPARSE_MEMFD_BYTES_ESTIMATE};
 
-/// The models one engine process intends to hold in host RAM at once. One today; the warm pair of STRA-502 is two.
-/// Declared at this scale and empty of behaviour beyond the holds a profile states today.
+/// The one page-locked host image of the second held model that a warm switch fills VRAM from (STRA-502). The swap
+/// keeps exactly one standby image; the active model is not copied out to make room for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StandbyImage {
+    /// Host RAM the image itself holds, as the second model's own model profile states it.
+    pub bytes: u64,
+    /// Host RAM the page-lock of that image costs on top of the image. An unpinned standby copies at the pageable
+    /// class and misses the switch, so the lock is part of what the gate has to carry.
+    pub pin_cost_bytes: u64,
+}
+
+/// The models one engine process holds in host RAM at once: the one it serves, and the one standby image of the
+/// second. Never two full images of the same model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldModels {
-    /// Host RAM the model the process serves asks the host to have free, as that model's profile states it
-    /// (`min_ram_available_bytes`: the memfd adjustment `min_ram_available` applies stays with the gate).
+    /// Host RAM the ACTIVE model keeps in host RAM while it serves. This is the active model's host-resident part,
+    /// not the raw `min_ram_available_bytes` the profile was written with: that field is a start gate, and the
+    /// `ple_only` memfd adjustment `min_ram_available` applies stays with the gate, not with the hold.
     pub primary_bytes: u64,
-    /// Host RAM the image of a second held model adds. `None` is NOT SET: whether the resident model keeps its image
-    /// in RAM is the owner's open question on STRA-502, so this scale writes no value for it.
+    /// Host RAM the ONE page-locked standby image of the second held model adds. `None` is NOT SET: the name in
+    /// `second_model_profile` is resolved by `Profile::standby_image`, which states no figure at this scale.
     pub second_bytes: Option<u64>,
 }
 
+impl StandbyImage {
+    /// Host RAM the standby asks the gate for: the image and its page-lock together.
+    pub fn held_bytes(&self) -> u64 {
+        self.bytes.saturating_add(self.pin_cost_bytes)
+    }
+}
+
 impl HeldModels {
-    /// The free host RAM the start gate must clear for every model held at once. At this scale the union of one model
-    /// is that model: the second hold is not set and adds nothing.
+    /// The host RAM the gate must clear for every model held at once: the active model's resident part plus the one
+    /// standby image. The standby is not set at this scale and adds nothing.
     pub fn union_ram(&self) -> u64 {
         self.primary_bytes.saturating_add(self.second_bytes.unwrap_or(0))
     }
@@ -42,9 +61,34 @@ impl Profile {
         self.min_ram_available_bytes.saturating_sub(saved)
     }
 
-    /// What this profile holds in host RAM at once: the model it serves, and no second model.
+    /// The standby image of the model this profile names in `second_model_profile`, as that model's own profile
+    /// states it. `None` is NOT SET: the name is a model-profile id and its host RAM comes from that profile, never
+    /// from a number written in the host profile. Resolving the name needs the `leleka-model-profile` catalog, which
+    /// `leleka-deploy` does not depend on yet, so this scale states no figure.
+    pub fn standby_image(&self) -> Option<StandbyImage> {
+        None
+    }
+
+    /// The cap on page-locked host RAM the engine may register, in GiB, as the engine names it
+    /// (`LELEKA_ARENA_PIN_GIB`). `None` is NOT SET: no shipped profile states a cap, and the standby image has to fit
+    /// under one before a switch can reach the pinned copy rate.
+    pub fn pin_cap_gib(&self) -> Option<u64> {
+        None
+    }
+
+    /// What this profile holds in host RAM at once: the model it serves, and the one standby image of the second.
     pub fn held_models(&self) -> HeldModels {
-        HeldModels { primary_bytes: self.min_ram_available_bytes, second_bytes: None }
+        HeldModels {
+            primary_bytes: self.min_ram_available_bytes,
+            second_bytes: self.standby_image().map(|image| image.held_bytes()),
+        }
+    }
+
+    /// The free host RAM the gate must clear once the engine is up: the union of the models held at once. Comparing
+    /// it with the governor's floors is the gate's own (`preflight::memory`), which is outside this slice's write
+    /// set. At this scale the union is the one model, so the figure is the profile's own unchanged.
+    pub fn ram_gate_after_load(&self) -> u64 {
+        self.held_models().union_ram()
     }
 
     pub fn validate(&self) -> Result<(), String> {

@@ -2,6 +2,12 @@
 
 use super::{BTreeMap, KarArg, KarSource, MTP_PROFILE, NATIVE_MTP_PROFILE, Paths, RUNTIME_TOKEN_ENV, RunConfig};
 
+/// The cap on page-locked host RAM the engine may register, in GiB. The name and its GiB form are read at
+/// `crates/model-format/src/pinned_arena_plan/fnv1a64.rs:147`; the registration itself is `cuMemHostRegister_v2` at
+/// `crates/cuda-driver/src/api/driver_backed.rs:105`. The standby image of the second held model has to fit under
+/// this cap to switch at the pinned copy rate.
+const ARENA_PIN_GIB_ENV: &str = "LELEKA_ARENA_PIN_GIB";
+
 impl RunConfig {
     /// Arguments of `leleka-inference`, in the order its parser requires (seven fixed pairs first, then the
     /// operator-source tuples). `{FD}` stays literal for [`KarArg::Fd`].
@@ -116,7 +122,19 @@ impl RunConfig {
     pub fn engine_environment(&self) -> BTreeMap<String, String> {
         let mut env = self.profile.memory.env();
         env.extend(self.profile.engine_env.clone());
+        env.extend(self.standby_pin_env());
         env.extend(self.engine_env.clone());
+        env
+    }
+
+    /// The cap the standby image of the second held model must fit under. Signature at this scale: the profile states
+    /// no cap (`Profile::pin_cap_gib`), so this adds nothing to the environment any profile ships today.
+    fn standby_pin_env(&self) -> BTreeMap<String, String> {
+        let Some(gib) = self.profile.pin_cap_gib() else {
+            return BTreeMap::new();
+        };
+        let mut env = BTreeMap::new();
+        env.insert(ARENA_PIN_GIB_ENV.into(), gib.to_string());
         env
     }
 }

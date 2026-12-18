@@ -253,6 +253,10 @@ pub fn apply(
     }
     if let Some(resident) = plan.mapped_resident_gib {
         apply_mapped_form(profile, resident);
+    } else {
+        // The sizing pass kept the pinned form (the sealed memfd or the resident bank). The floor is a different
+        // number for that form than for the mapped one, so the gate is applied per form and not once for both.
+        apply_pinned_form(profile);
     }
     if let Some(resident) = plan.resident_budget_gib {
         profile.memory.resident_budget_gib.get_or_insert(resident);
@@ -276,9 +280,16 @@ fn apply_mapped_form(profile: &mut Profile, resident: u32) {
     profile.memory.lock = Some("off".into());
     profile.memory.heal = Some(false);
     profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
-    // The floor is the union of the RAM of every model held at once; at this scale that union is the one model, so the
-    // figure is the profile's own unchanged. The call sites that hand in a second hold come at the next scale.
+    // The mapped form's floor: the union of the RAM of every model held at once, capped at what a host that has to
+    // map the archive can hold. At this scale that union is the one model, so the figure is the profile's own.
     profile.min_ram_available_bytes = profile.held_models().union_ram().min(MAPPED_MIN_AVAILABLE_BYTES);
+}
+
+/// The pinned form: the archive or the bank is in RAM for the life of the service, so the floor is the union of the
+/// RAM of every model held at once, uncapped. At this scale the standby image is not set, so the union is the one
+/// model and the figure is the profile's own unchanged.
+fn apply_pinned_form(profile: &mut Profile) {
+    profile.min_ram_available_bytes = profile.ram_gate_after_load();
 }
 
 /// The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or
