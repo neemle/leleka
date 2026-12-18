@@ -143,6 +143,8 @@ pub struct RequestMetrics {
     output_tokens: Histogram,
     decode_tps: Histogram,
     prefill_tps: Histogram,
+    /// The last finished requests, for the status page (`/ui-stats`): the same moment the line is written.
+    rows: Rows,
 }
 
 impl Default for RequestMetrics {
@@ -160,7 +162,15 @@ impl Default for RequestMetrics {
             output_tokens: Histogram::new(&[16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0]),
             decode_tps: Histogram::new(&[5.0, 10.0, 20.0, 40.0, 60.0, 80.0, 100.0, 150.0]),
             prefill_tps: Histogram::new(&[100.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]),
+            rows: Rows::default(),
         }
+    }
+}
+
+impl RequestMetrics {
+    /// The rows the status page lists: the last finished requests, numbers and fixed words only.
+    pub fn rows(&self) -> &Rows {
+        &self.rows
     }
 }
 
@@ -172,3 +182,5 @@ pub use request_context::*;
 mod observation;
 pub use observation::*;
 mod metrics_text;
+pub(crate) mod rows;
+pub use rows::{ErrorClass, Outcome, Row, Rows};

@@ -15,6 +15,10 @@ path = "src/main.rs"
 axum = "0.8"
 futures-core = "0.3"
 hex = "0.4"
+# The status page's WebSocket rides the upgrade hyper already speaks for `axum::serve`, plus its tokio bridge.
+# Both crates are already in Cargo.lock (axum and reqwest depend on them): no new crate enters the lock.
+hyper = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
 leleka-gguf = { path = "../crates/gguf" }
 leleka-gateway-domain = { path = "../crates/gateway-domain" }
 leleka-gateway-text = { path = "../crates/gateway-text" }
@@ -52,7 +56,7 @@ webpki-root-certs = "1.0"
 
 [target.'cfg(windows)'.dependencies]
 getrandom = "0.3"
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [build-dependencies]
 cc = "1"

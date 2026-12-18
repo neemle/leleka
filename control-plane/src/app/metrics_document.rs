@@ -158,6 +158,12 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
     let document = merged(document, gathered.requests_block(state, all_requests));
     merged(document, gathered.hardware_block(state))
 }
+/// Seconds since the supervisor that started this process began, when one did. The page shows it beside the
+/// uptime of the API and of the engine, because the service is older than either.
+pub(crate) fn supervisor_uptime_s() -> Option<u64> {
+    supervisor_block()["uptime_s"].as_u64()
+}
+
 /// Seconds since the API started, on the state's clock.
 pub(crate) fn uptime_s(state: &AppState) -> u64 {
     let now = state.services.clock.system_time();

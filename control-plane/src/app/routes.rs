@@ -31,6 +31,9 @@ fn server_routes(router: Routes) -> Routes {
         .route("/ready", get(ready))
         .route("/status", get(status))
         .route("/metrics", get(metrics))
+        // The status page and its socket: the only routes that answer without a key (auth.rs names both).
+        .route(crate::status_page::PAGE_PATH, get(crate::status_page::page_route))
+        .route(crate::status_page::SOCKET_PATH, get(crate::status_page::socket_route))
         .route("/api/health", get(crate::server_api::api_health))
         .route("/props", get(crate::server_api::props))
         .route("/slots", get(crate::server_api::slots))
