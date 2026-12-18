@@ -50,6 +50,7 @@ host:
   vram_mib_min: 30000
   vram_mib_max: 1048576
   ram_gib_min: 100
+host_profile: rtx5090-32g
 # Where the routed experts live: the KV of context_tokens (int8) and the working buffers come first, then as many
 # routed experts as the free VRAM holds (all of them when everything fits); the rest is staged from RAM.
 placement:

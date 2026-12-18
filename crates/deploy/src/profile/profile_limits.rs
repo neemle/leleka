@@ -2,6 +2,26 @@
 
 use super::{ARCHIVE_BYTES, KarSource, MemfdExtents, PREFILL_CAPACITIES, Profile, SPARSE_MEMFD_BYTES_ESTIMATE};
 
+/// The models one engine process intends to hold in host RAM at once. One today; the warm pair of STRA-502 is two.
+/// Declared at this scale and empty of behaviour beyond the holds a profile states today.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldModels {
+    /// Host RAM the model the process serves asks the host to have free, as that model's profile states it
+    /// (`min_ram_available_bytes`: the memfd adjustment `min_ram_available` applies stays with the gate).
+    pub primary_bytes: u64,
+    /// Host RAM the image of a second held model adds. `None` is NOT SET: whether the resident model keeps its image
+    /// in RAM is the owner's open question on STRA-502, so this scale writes no value for it.
+    pub second_bytes: Option<u64>,
+}
+
+impl HeldModels {
+    /// The free host RAM the start gate must clear for every model held at once. At this scale the union of one model
+    /// is that model: the second hold is not set and adds nothing.
+    pub fn union_ram(&self) -> u64 {
+        self.primary_bytes.saturating_add(self.second_bytes.unwrap_or(0))
+    }
+}
+
 impl Profile {
     /// Host RAM the sealed memfd holds for the life of the service (0 for a file-backed archive).
     pub fn memfd_bytes(&self) -> u64 {
@@ -20,6 +40,11 @@ impl Profile {
             _ => 0,
         };
         self.min_ram_available_bytes.saturating_sub(saved)
+    }
+
+    /// What this profile holds in host RAM at once: the model it serves, and no second model.
+    pub fn held_models(&self) -> HeldModels {
+        HeldModels { primary_bytes: self.min_ram_available_bytes, second_bytes: None }
     }
 
     pub fn validate(&self) -> Result<(), String> {

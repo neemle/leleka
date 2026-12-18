@@ -276,7 +276,9 @@ fn apply_mapped_form(profile: &mut Profile, resident: u32) {
     profile.memory.lock = Some("off".into());
     profile.memory.heal = Some(false);
     profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
-    profile.min_ram_available_bytes = profile.min_ram_available_bytes.min(MAPPED_MIN_AVAILABLE_BYTES);
+    // The floor is the union of the RAM of every model held at once; at this scale that union is the one model, so the
+    // figure is the profile's own unchanged. The call sites that hand in a second hold come at the next scale.
+    profile.min_ram_available_bytes = profile.held_models().union_ram().min(MAPPED_MIN_AVAILABLE_BYTES);
 }
 
 /// The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or
