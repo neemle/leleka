@@ -297,6 +297,11 @@ fn cancellation_before_verify_touches_nothing_and_after_verify_rolls_back() {
     assert_eq!(r.err(), Some(SpecError::Cancelled));
     assert_eq!((e.count("verify"), e.count("commit"), e.count("drain_verified")), (1, 0, 1));
     assert_eq!((e.count("restore_target"), e.count("restore_draft")), (1, 1));
+    assert_eq!(
+        e.count("discard_window"),
+        1,
+        "the window of the cancelled round is taken back here, not left for the close to abandon"
+    );
     assert_eq!(e.committed.len(), 4);
 }
 

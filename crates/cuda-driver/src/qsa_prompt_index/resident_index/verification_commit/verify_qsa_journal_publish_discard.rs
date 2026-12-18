@@ -64,6 +64,11 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     pub fn set_window_snapshots(&self, on: bool) {
         self.snapshots.set(on);
     }
+    /// Whether this journal was ever armed for the per-window snapshots. A journal that was not cannot put a window
+    /// back, and nothing in the serve path asks it to: only the NaN guard's retry does, and it arms them (STRA-507).
+    pub(crate) fn window_snapshots_armed(&self) -> bool {
+        self.snapshots.get()
+    }
     /// The PLE history image as it stands when a window begins (called right after `begin_window`, device idle);
     /// nothing unless the snapshots are on.
     pub(crate) fn snapshot_ple(&self, ple: &DeviceBuffer<'ctx>) -> Result<()> {

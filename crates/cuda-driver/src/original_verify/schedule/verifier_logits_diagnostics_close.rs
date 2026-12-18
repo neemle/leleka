@@ -86,7 +86,7 @@ fn drain_gave_up(elapsed: Duration) -> Option<&'static str> {
 /// What a verifier still holds when it is abandoned or closed: enough to tell "nothing was outstanding" from "a
 /// window nothing was ever committed for". Never any request content.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Outstanding {
+pub(super) struct Outstanding {
     window_ready: bool,
     commit_pending: bool,
     active: bool,
@@ -99,7 +99,7 @@ struct Outstanding {
 
 impl Outstanding {
     /// The same fields the operator reads in the log.
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         let bit = |b: bool| if b { "true" } else { "false" };
         let Self {
             window_ready,
@@ -209,7 +209,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.windows
     }
     /// What the verifier holds right now, for the abandon and poison lines.
-    fn outstanding(&self) -> Outstanding {
+    pub(super) fn outstanding(&self) -> Outstanding {
         Outstanding {
             window_ready: self.window_ready,
             commit_pending: self.commit_pending,
