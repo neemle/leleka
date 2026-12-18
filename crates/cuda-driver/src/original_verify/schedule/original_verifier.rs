@@ -45,7 +45,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         drop(span_commit);
         if let Err(primary) = operation {
             self.failed = true;
-            return combine(Err(primary), self.abort_gpu_waits());
+            return combine(Err(primary), self.abort_gpu_waits("verifier.commit", "the commit graph failed"));
         }
         Ok(())
     }

@@ -269,6 +269,58 @@ fn guarded(guard: NanGuard, max_new: usize) -> (Fake, OriginalSpecController, Ve
     (e, c, p)
 }
 
+// STRA-507: an aborted round left its completed window in the verifier. The teardown of the device owners then
+// closed the verifier by abandoning its graphs, and the bounded drain of that abandon poisoned the CUDA context, so
+// every later request in the process refused. An abort now takes the window back, as the NaN guard's retry does.
+#[test]
+fn an_aborted_round_takes_its_window_back_so_the_verifier_holds_nothing_afterwards() {
+    let p = prompt(5);
+    let mut e = Fake::new(&p[..4]);
+    let mut c = OriginalSpecController::new(config(4, 4, 0)).unwrap();
+    begin(&mut c, &p, 8, &[]);
+    let mut calls = 0;
+    let r = c.verify_commit(&mut e, &mut || {
+        calls += 1;
+        calls == 2
+    });
+    assert_eq!(r.err(), Some(SpecError::Cancelled));
+    assert_eq!(
+        (e.count("drain_verified"), e.count("restore_target"), e.count("restore_draft"), e.count("discard_window")),
+        (1, 1, 1, 1),
+        "drain, restore both, then take the window back"
+    );
+    assert!(!e.open, "the verifier holds no window once the cancelled round is undone");
+    assert_eq!(e.committed.len(), 4, "nothing of the cancelled round was committed");
+}
+
+#[test]
+fn an_aborted_round_whose_window_cannot_be_taken_back_keeps_the_primary_error() {
+    let p = prompt(5);
+    let mut e = Fake::new(&p[..4]);
+    e.fail = Some(("discard_window", Error::CudaExecution));
+    let mut c = OriginalSpecController::new(config(4, 4, 0)).unwrap();
+    begin(&mut c, &p, 8, &[]);
+    let mut calls = 0;
+    let r = c.verify_commit(&mut e, &mut || {
+        calls += 1;
+        calls == 2
+    });
+    assert_eq!(r.err(), Some(SpecError::Cancelled), "the cancel stays the error the request ends with");
+    assert_eq!(e.count("discard_window"), 1, "the take-back was attempted once");
+    assert!(e.open, "the verifier still holds it: the close that follows is the last resort, and it says so");
+}
+
+#[test]
+fn a_failed_commit_leaves_no_window_behind_it_either() {
+    let p = prompt(5);
+    let mut e = Fake::new(&p[..4]);
+    e.fail = Some(("commit", Error::CudaExecution));
+    let mut c = OriginalSpecController::new(config(4, 4, 0)).unwrap();
+    begin(&mut c, &p, 8, &[]);
+    assert!(c.verify_commit(&mut e, &mut || false).is_err());
+    assert!(!e.open, "the window of the failed commit was taken back too, not only a cancelled one");
+}
+
 mod adaptation_join_failure_is_reported;
 mod config_rejects_out_of_range;
 mod draft_idle_chain;

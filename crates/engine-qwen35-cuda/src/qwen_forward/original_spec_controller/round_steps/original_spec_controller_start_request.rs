@@ -166,6 +166,24 @@ impl OriginalSpecController {
         let target_restore = engine.restore_target(target);
         let draft_restore = engine.restore_draft(draft);
         self.failed |= target_restore.is_err() || draft_restore.is_err();
+        // STRA-507: the round's window ran on the device and nothing was committed for it. Left outstanding, the
+        // teardown of the device owners closes the verifier by abandoning its graphs, and the bounded drain of that
+        // abandon poisons the context: every later CUDA call in the process then refuses, and the worker restarts.
+        // Both checkpoints now stand where the request did, so the window is taken back exactly as the NaN guard's
+        // retry takes a refused window back between rounds.
+        if target_restore.is_ok() && draft_restore.is_ok() {
+            if let Err(error) = engine.discard_window() {
+                // The window is still in the verifier, so the close that follows is the last resort. It says so.
+                eprintln!("leleka-serve abort: the window of the aborted round was not taken back ({error:?})");
+            }
+        } else {
+            // A restore failure is the one driver failure of the cancel path that used to leave no trace at all:
+            // the primary error is a cancel, and the CUDA failure behind the restore would be swallowed with it.
+            eprintln!(
+                "leleka-serve abort: the aborted round was not restored to its checkpoints \
+                 (target {target_restore:?}, draft {draft_restore:?})"
+            );
+        }
         if let Some(r) = self.request.as_mut() {
             r.finished = true;
         }

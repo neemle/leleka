@@ -13,9 +13,28 @@ pub(super) fn transport(e: &Error) -> bool {
         _ => false,
     }
 }
+/// The GPU schedule's poison: the flag plus the retained driver API. `#[track_caller]` so the line the first poison
+/// prints names the driver call that gave up, not this helper (STRA-507).
+#[track_caller]
 pub(super) fn poison(c: &Context<'_>) {
     c.poison();
     c.retain_driver();
+}
+/// `poison` with the reason the failing driver call itself gives, so the line says which call gave up and with what
+/// CUDA code rather than only where the flag was written (STRA-507).
+#[track_caller]
+pub(super) fn poison_because(c: &Context<'_>, reason: String) {
+    c.poison_because(&reason, "", "");
+    c.retain_driver();
+}
+
+/// What a failed driver call says about itself: the operation and the CUDA code for a driver error, the error's own
+/// name for anything else. Never any request content.
+fn driver_reason(error: &Error) -> String {
+    match error {
+        Error::Driver { operation, code } => format!("the driver call {operation} returned {code}"),
+        other => format!("the driver call failed: {other:?}"),
+    }
 }
 pub(super) fn healthy(c: &Context<'_>) -> Result<()> {
     if c.is_poisoned() || c.handle.is_none() { Err(Error::ContextPoisoned) } else { Ok(()) }
@@ -46,11 +65,13 @@ pub(super) fn call_unless<T>(
     recoverable: fn(&Error) -> bool,
 ) -> Result<T> {
     healthy(c)?;
-    let guard = c.enter().inspect_err(|_| poison(c))?;
+    let guard = c.enter().inspect_err(|_| poison_because(c, "the current-context push failed".to_string()))?;
     let op = f(api);
     let pop = guard.finish();
     if poisons(&op, pop.is_err(), recoverable) {
-        poison(c);
+        let failed = op.as_ref().err().or_else(|| pop.as_ref().err());
+        let reason = failed.map_or_else(|| "the context could not be left".to_string(), driver_reason);
+        poison_because(c, reason);
     }
     combine(op, pop)
 }

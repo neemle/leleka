@@ -33,6 +33,9 @@ pub(in super::super) fn admit(c: &Context<'_>, b: &DeviceBuffer<'_>, bytes: usiz
     handle(b)?.validate_projection_extent(bytes, 4)?;
     Ok(handle(b)?.qwen_address())
 }
+/// The bank's poison: the flag plus the retained driver API. `#[track_caller]` so the line the first poison prints
+/// names the call that gave up, not this helper (STRA-507).
+#[track_caller]
 pub(in super::super) fn poison(c: &Context<'_>) {
     c.poison();
     c.retain_driver()

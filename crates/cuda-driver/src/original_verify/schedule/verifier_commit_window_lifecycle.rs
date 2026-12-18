@@ -25,7 +25,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.commit_pending = false;
         if let Err(primary) = operation {
             self.failed = true;
-            return combine(Err(primary), self.abort_gpu_waits());
+            return combine(
+                Err(primary),
+                self.abort_gpu_waits("verifier.commit.wait", "the pending commit's wait failed"),
+            );
         }
         Ok(())
     }
@@ -64,7 +67,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             }
             Err(primary) => {
                 self.failed = true;
-                combine(Err(primary), self.abort_gpu_waits())
+                combine(
+                    Err(primary),
+                    self.abort_gpu_waits("verifier.window.discard", "the refused window could not be taken back"),
+                )
             }
         }
     }
