@@ -102,8 +102,16 @@ fn volume(path: &Path) -> Option<(u64, u64)> {
     }
     // SAFETY: statvfs returned 0, which means it wrote the whole struct.
     let stat = unsafe { stat.assume_init() };
-    let block = stat.f_frsize as u64;
-    Some((block.checked_mul(stat.f_blocks as u64)?, block.checked_mul(stat.f_bavail as u64)?))
+    let block = to_u64(stat.f_frsize);
+    Some((block.checked_mul(to_u64(stat.f_blocks))?, block.checked_mul(to_u64(stat.f_bavail))?))
+}
+
+/// The width of a `statvfs` size field: `c_ulong`, so `u64` on a 64-bit target and `u32` on a
+/// 32-bit one. `Into` widens either to `u64`; an `as u64` would be a no-op cast, and a Clippy
+/// error, on the wide one.
+#[cfg(unix)]
+fn to_u64(value: impl Into<u64>) -> u64 {
+    value.into()
 }
 
 #[cfg(windows)]

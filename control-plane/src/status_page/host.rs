@@ -222,7 +222,7 @@ fn physical_cores(cpuinfo: &str) -> Option<u64> {
             core = None;
         }
     }
-    (cores.len() > 0).then_some(cores.len() as u64)
+    (!cores.is_empty()).then_some(cores.len() as u64)
 }
 
 /// The cores this process may actually run on (`Cpus_allowed_list`), which is what a profile pinning the
