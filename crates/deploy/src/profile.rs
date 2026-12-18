@@ -237,6 +237,12 @@ pub struct Profile {
     pub min_vram_free_mib: Option<u64>,
     pub min_ram_total_bytes: u64,
     pub min_ram_available_bytes: u64,
+    /// The second model this host profile holds in host RAM at once, named by its model-profile id (the `id` of a
+    /// shipped profile of `leleka-model-profile`, e.g. `qwen4-35b-sm120-32g`). It names the model, never a size: the RAM
+    /// the second hold adds is computed from that model's own profile, never written in this file. Absent: one model is
+    /// held, which is every profile shipped today.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_model_profile: Option<String>,
     /// Advice only: the `memory=` value for `.wslconfig` when WSL2 gives the VM too little.
     #[serde(default)]
     pub wsl_memory_gib: Option<u32>,
