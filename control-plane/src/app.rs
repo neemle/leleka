@@ -29,6 +29,10 @@ struct StatusResponse {
     max_context: Option<usize>,
 }
 
+/// The generations this server runs at once. It is one for every deployment it serves, and the same figure
+/// `/v1/status` answers as `concurrency.serving`.
+pub(crate) const SERVING_SLOTS: u64 = 1;
+
 /// The generations shown by default in `requests` (the Python Monitor shows twelve).
 const RECENT_REQUESTS: usize = 12;
 

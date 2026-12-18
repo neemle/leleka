@@ -44,21 +44,71 @@ async fn carry_the_markers(base: &str) {
     let _ = response.text().await;
 }
 
+/// Everything the page is sent, with the newest of every series in it: the rows, one sample, the header with
+/// its machine block, the busy periods, the heat strip and the disk walk.
+async fn everything_the_page_is_sent(state: &AppState, base: &str) -> String {
+    let now_ms = leleka_obs::now_ms();
+    state.services.stats.note_generating(true, now_ms);
+    state.services.stats.publish_cores(now_ms, &[10, 20, 30, 40]);
+    state.services.stats.publish_disk(&crate::status_page::machine::Disk {
+        at_ms: now_ms,
+        model_archive_mib: None,
+        state_mib: Some(1),
+        logs_mib: Some(2),
+        volume_total_mib: Some(3),
+        volume_free_mib: Some(4),
+    });
+    let mut pushed = serde_json::to_string(&state.services.request_metrics.rows().last(10)).unwrap();
+    pushed.push_str(&serde_json::to_string(&snapshot::sample(state).await).unwrap());
+    pushed.push_str(&serde_json::to_string(&snapshot::header(state).await).unwrap());
+    let (mut socket, head) = Raw::upgrade(base, SOCKET_PATH).await;
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    pushed.push_str(&socket.text().await.to_string());
+    pushed.push_str(&socket.text().await.to_string());
+    pushed
+}
+
 #[tokio::test]
 async fn nothing_a_request_carried_reaches_the_page() {
     let state = AppState::default();
     let (base, server) = serve(state.clone()).await;
     carry_the_markers(&base).await;
-    let rows = state.services.request_metrics.rows().last(10);
-    assert!(!rows.is_empty(), "the request left no row for the page");
-    let mut pushed = serde_json::to_string(&rows).unwrap();
-    pushed.push_str(&serde_json::to_string(&snapshot::sample(&state).await).unwrap());
-    let (mut socket, head) = Raw::upgrade(&base, SOCKET_PATH).await;
-    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    pushed.push_str(&socket.text().await.to_string());
-    pushed.push_str(&socket.text().await.to_string());
+    assert!(!state.services.request_metrics.rows().last(10).is_empty(), "the request left no row for the page");
+    let pushed = everything_the_page_is_sent(&state, &base).await;
     for marker in MARKERS {
         assert!(!pushed.contains(marker), "the page was sent {marker}");
+    }
+    server.abort();
+}
+
+/// The same search over the fields the page gained: the machine block, the engine mode flags, the busy periods,
+/// the heat strip and the disk walk. A model name, a profile, an archive path, a session tag or a chain hash
+/// must not survive any of them.
+#[tokio::test]
+async fn the_new_panels_carry_no_prompt_no_path_no_tag_and_no_hash() {
+    let state = AppState {
+        model: crate::app::ModelView { name: Some(MARKERS[2].to_owned()), ..Default::default() },
+        ..AppState::default()
+    };
+    let summary = serde_json::json!({
+        "version": 1,
+        "namespace": MARKERS[5],
+        "block_tokens": 2048,
+        "budget_bytes": 1_048_576,
+        "used_bytes": 524_288,
+        "nodes": 2,
+        "blocks": 6,
+        "heads": [{"h": MARKERS[5], "tokens": 4096}],
+        "stats": {"requests": 1, "hits": 1, "shared_hits": 0, "misses": 0, "evicted": 0},
+    });
+    state.model.prefix_cache.set(Some(summary.to_string()));
+    let (base, server) = serve(state.clone()).await;
+    let pushed = everything_the_page_is_sent(&state, &base).await;
+    for marker in MARKERS {
+        assert!(!pushed.contains(marker), "the new panels were sent {marker}");
+    }
+    for forbidden in ["heads", "namespace", "chain_version", "\\\\", "C:\\Users"] {
+        assert!(!pushed.contains(forbidden), "the new panels carry {forbidden}");
     }
     server.abort();
 }

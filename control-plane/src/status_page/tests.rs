@@ -15,9 +15,11 @@ use crate::{
     status_page::{SOCKET_PATH, Sample},
 };
 
+mod page;
 mod protocol;
 mod purity;
 mod routes;
+mod series;
 
 /// A `Sec-WebSocket-Key` of the shape the protocol asks for.
 pub(super) const WS_KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
@@ -149,35 +151,11 @@ pub(super) async fn joined(base: &str) -> Raw {
     socket
 }
 
-/// A sample with nothing in it but its moment, for the tests that count frames.
+/// A sample with nothing in it but its moment, for the tests that count frames. Every other figure is the
+/// default, which is "not measured" for all of them; the default sample is what a sample that measured nothing
+/// is, so a new field needs no mention here.
 pub(super) fn sample_at(at_ms: u64) -> Sample {
-    Sample {
-        at_ms,
-        ready: true,
-        worker: crate::worker::WorkerState::Ready,
-        uptime_s: 1,
-        queue_used: 0,
-        queue_capacity: 0,
-        generating: false,
-        generating_ms: 0,
-        queued: 0,
-        context_tokens: None,
-        context_max: None,
-        prompt_tokens: None,
-        reused_tokens: None,
-        reuse_rate: None,
-        prefill_tps: None,
-        decode_tps: None,
-        cache_blocks: None,
-        cache_used_mib: None,
-        cache_budget_mib: None,
-        cache_hits: None,
-        cache_misses: None,
-        ram_free_mib: None,
-        gpu_power_w: None,
-        gpu_temp_c: None,
-        gpu_clock_mhz: None,
-    }
+    Sample { at_ms, ready: true, worker: crate::worker::WorkerState::Ready, uptime_s: 1, ..Sample::default() }
 }
 
 /// Frames a client is given before an event the server pushes on its own can be expected. The sampler ticks

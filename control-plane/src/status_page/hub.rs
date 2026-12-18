@@ -1,9 +1,10 @@
 //! Who is watching the page, and what the server has to say to them.
 //!
-//! The hub holds the 30-minute ring and the open sockets. The sampler hands it a sample; the hub keeps it and
-//! hands it on. A socket has a short queue in front of it: when that queue is full the hub drops the frame for
-//! that one client instead of waiting, so a browser on a bad link cannot slow the sampler or the other clients,
-//! and a client that has gone away is noticed when its own write fails.
+//! The hub holds the 30-minute ring, the slower series kept beside it, the busy periods of the engine and the
+//! open sockets. The sampler hands it a sample; the hub keeps it and hands it on. A socket has a short queue in
+//! front of it: when that queue is full the hub drops the frame for that one client instead of waiting, so a
+//! browser on a bad link cannot slow the sampler or the other clients, and a client that has gone away is
+//! noticed when its own write fails.
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -12,14 +13,20 @@ use std::sync::{
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
-use super::ring::{Ring, WINDOW_SECS};
-use super::snapshot::{Header, Sample};
+use super::{
+    activity::Activity,
+    host,
+    machine::Disk,
+    rates::Span,
+    ring::{Cores, Ring, WINDOW_SECS},
+    snapshot::{Header, Sample, System},
+};
 use crate::request_log::{Row, Rows};
 
 /// Sockets the page may have open at once, for the whole process.
 pub const MAX_SOCKETS: usize = 8;
 /// Frames queued for one socket before the hub starts skipping them.
-const SOCKET_QUEUE: usize = 8;
+const SOCKET_QUEUE: usize = 16;
 /// The rows a socket is shown when it joins.
 pub const ROWS_ON_JOIN: usize = 50;
 /// Why the server closes a socket when the service stops: going away, the client may reconnect.
@@ -28,7 +35,7 @@ pub const GOING_AWAY: u16 = 1001;
 /// One frame the server sends to a socket.
 #[derive(Clone, Debug)]
 pub enum Out {
-    /// A JSON message: `hello`, `history`, `sample` or `request`.
+    /// A JSON message: `hello`, `history`, `cores`, `sample`, `request`, `busy` or `disk`.
     Text(String),
     /// The answer to a client ping.
     Pong(Vec<u8>),
@@ -46,6 +53,12 @@ struct Sockets {
 pub struct StatusHub {
     sockets: Mutex<Sockets>,
     ring: Ring,
+    cores: Cores,
+    activity: Mutex<Activity>,
+    disk: Mutex<Option<Disk>>,
+    /// What the machine is, read once here - when the service builds its state, before it serves anything -
+    /// and kept for every socket that joins. The hub owns it so that no module has to keep a global.
+    system: Mutex<System>,
     closing: AtomicBool,
     stopped: watch::Sender<bool>,
 }
@@ -56,6 +69,10 @@ impl Default for StatusHub {
         Self {
             sockets: Mutex::new(Sockets::default()),
             ring: Ring::default(),
+            cores: Cores::default(),
+            activity: Mutex::new(Activity::default()),
+            disk: Mutex::new(None),
+            system: Mutex::new(host::system()),
             closing: AtomicBool::new(false),
             stopped,
         }
@@ -99,9 +116,72 @@ impl StatusHub {
         self.broadcast(text(&json!({"t": "sample", "s": sample})));
     }
 
-    /// One finished request, to everyone watching.
+    /// One finished request, to everyone watching, and the busy period it belongs to.
     pub fn publish_request(&self, row: &Row) {
+        self.note_activity(|activity| activity.note_request(row));
         self.broadcast(text(&json!({"t": "request", "r": row})));
+        self.publish_span();
+    }
+
+    /// The engine started or stopped generating: the busy strip follows, and the page is told at once rather
+    /// than at the next sample.
+    pub fn note_generating(&self, generating: bool, at_ms: u64) {
+        self.note_activity(|activity| if generating { activity.started(at_ms) } else { activity.ended(at_ms) });
+        self.publish_span();
+    }
+
+    fn note_activity(&self, what: impl FnOnce(&mut Activity)) {
+        let Ok(mut activity) = self.activity.lock() else {
+            return;
+        };
+        what(&mut activity);
+    }
+
+    fn publish_span(&self) {
+        let span = self.activity.lock().ok().and_then(|activity| activity.newest());
+        if let Some(span) = span {
+            self.broadcast(text(&json!({"t": "busy", "s": span})));
+        }
+    }
+
+    /// The share of the last minute the engine was busy, for the tile and the chart.
+    pub fn busy_percent(&self, now_ms: u64) -> Option<f64> {
+        let Ok(mut activity) = self.activity.lock() else {
+            return None;
+        };
+        activity.prune(now_ms);
+        activity.busy_percent(now_ms)
+    }
+
+    /// The cached share of the prompt tokens of the requests that finished in the last minute, in percent, and
+    /// how many requests those were. Both are the last minute of the request rows, which is what the reuse tile
+    /// and the per-minute chart say they measure.
+    pub fn minute_of_requests(&self, now_ms: u64) -> (Option<f64>, u64) {
+        let Ok(mut activity) = self.activity.lock() else {
+            return (None, 0);
+        };
+        activity.prune(now_ms);
+        (activity.reuse_percent(now_ms), activity.requests_in_minute(now_ms))
+    }
+
+    /// One row of the per-core heat strip.
+    pub fn publish_cores(&self, at_ms: u64, load: &[u8]) {
+        self.cores.push(at_ms, load);
+        self.broadcast(text(&json!({"t": "cores", "at_ms": at_ms, "load": load})));
+    }
+
+    /// The disk bar, walked once a minute. The newest one is kept, because a socket that joins must be able
+    /// to draw it before the next walk.
+    pub fn publish_disk(&self, disk: &Disk) {
+        if let Ok(mut kept) = self.disk.lock() {
+            *kept = Some(*disk);
+        }
+        self.broadcast(text(&json!({"t": "disk", "d": disk})));
+    }
+
+    /// The machine block kept here: what this host said about itself when the service started.
+    pub fn system(&self) -> System {
+        self.system.lock().map(|kept| (*kept).clone()).unwrap_or_default()
     }
 
     fn broadcast(&self, frame: String) {
@@ -114,9 +194,18 @@ impl StatusHub {
         }
     }
 
-    /// The frames a socket gets before anything else: which service this is, and the history behind it.
+    /// The frames a socket gets before anything else: which service and machine this is, and the 30 minutes
+    /// behind it - the samples, the finished requests, the busy periods, the last disk walk and the heat strip.
     pub fn opening(&self, header: &Header, rows: &[Row]) -> Vec<String> {
-        let history = json!({"t": "history", "window_s": WINDOW_SECS, "samples": self.ring.all(), "requests": rows});
+        let history = json!({
+            "t": "history",
+            "window_s": WINDOW_SECS,
+            "samples": self.ring.all(),
+            "requests": rows,
+            "spans": self.spans(),
+            "disk": self.disk.lock().ok().and_then(|disk| *disk),
+            "cores": self.cores.all(),
+        });
         vec![text(&json!({"t": "hello", "h": header})), text(&history)]
     }
 
@@ -128,6 +217,14 @@ impl StatusHub {
     /// The last 30 minutes, oldest first.
     pub fn history(&self) -> Vec<Sample> {
         self.ring.all()
+    }
+
+    /// The busy periods inside the window.
+    pub fn spans(&self) -> Vec<Span> {
+        match self.activity.lock() {
+            Ok(activity) => activity.spans(leleka_obs::now_ms()),
+            Err(_) => Vec::new(),
+        }
     }
 
     /// Take a place for a new socket: `None` when the page already has as many as the server allows, or the

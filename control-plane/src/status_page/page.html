@@ -9,15 +9,20 @@
 html{
   --bg:#0e1116; --panel:#161b22; --panelAlt:#1b222b; --line:#2b333e; --fg:#e6edf3;
   --dim:#8b98a5; --acc:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --grid:#242c36;
+  --band:rgba(88,166,255,.16); --free:#39424e;
+  --c1:#58a6ff; --c2:#3fb950; --c3:#d29922; --c4:#bc8cff; --c5:#39c5cf; --c6:#f85149;
 }
 html[data-theme=light]{
   --bg:#eceff3; --panel:#ffffff; --panelAlt:#f5f7fa; --line:#c9d2dc; --fg:#111820;
   --dim:#5b6672; --acc:#0a5fbf; --ok:#137a37; --bad:#ad2318; --warn:#8a6100; --grid:#dde3ea;
+  --band:rgba(10,95,191,.14); --free:#c3ccd6;
+  --c1:#0a5fbf; --c2:#137a37; --c3:#8a6100; --c4:#6f42c1; --c5:#0f7c86; --c6:#ad2318;
 }
 body{margin:0;background:var(--bg);color:var(--fg);
   font:13px/1.45 ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
 .bar{display:flex;align-items:center;gap:10px;padding:10px 14px;
-  background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;
+  position:sticky;top:0;z-index:5}
 .bar .name{font-weight:600;letter-spacing:.02em}
 .bar .meta{color:var(--dim)}
 .spacer{flex:1}
@@ -32,26 +37,63 @@ button{font:inherit;color:inherit;background:var(--panelAlt);border:1px solid va
 button:hover{border-color:var(--acc)}
 #down{display:none;padding:7px 14px;background:var(--bad);color:#fff}
 #down.on{display:block}
-main{padding:12px 14px 20px}
+main{padding:12px 14px 40px}
 h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin:16px 0 8px;font-weight:600}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px}
 .tile,.panel{background:var(--panel);border:1px solid var(--line);border-radius:4px}
 .tile{padding:8px 10px}
 .tile .k{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim)}
-.tile .v{font-size:26px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.tile .v{font-size:24px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.tile .v .u{font-size:12px;font-weight:500;color:var(--dim);margin-left:3px}
 .tile .s{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(268px,1fr));gap:8px}
-.panel{padding:7px 9px 4px}
-.ph{display:flex;align-items:baseline;gap:8px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(288px,1fr));gap:8px}
+.panel{padding:7px 9px 6px}
+.ph{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .ph .pt{font-size:11px;color:var(--dim)}
 .ph .pv{margin-left:auto;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
-.panel svg{display:block;width:100%;height:64px;margin-top:3px}
-.panel .axis{font-size:10px;color:var(--dim);font-variant-numeric:tabular-nums}
-.line{fill:none;stroke:var(--acc);stroke-width:1.4;vector-effect:non-scaling-stroke}
+.ph .pv .u{font-size:11px;font-weight:500;color:var(--dim);margin-left:3px}
+.plot{display:flex;gap:5px;align-items:stretch;margin-top:3px}
+.yax{display:flex;flex-direction:column;justify-content:space-between;font-size:9px;color:var(--dim);
+  font-variant-numeric:tabular-nums;text-align:right;min-width:42px}
+.field{flex:1;position:relative}
+.field svg{display:block;width:100%;height:64px}
+.field .cross{position:absolute;top:0;bottom:0;width:1px;background:var(--acc);opacity:.5;display:none}
+.xax{display:flex;justify-content:space-between;font-size:9px;color:var(--dim);margin-left:47px;
+  font-variant-numeric:tabular-nums}
+.readout{font-size:10px;color:var(--dim);min-height:12px;font-variant-numeric:tabular-nums}
+.line{fill:none;stroke:var(--acc);stroke-width:1.3;vector-effect:non-scaling-stroke}
 .area{fill:var(--acc);opacity:.13;stroke:none}
+.band{fill:var(--band);stroke:none}
 .gline{stroke:var(--grid);stroke-width:1;vector-effect:non-scaling-stroke}
+.limit{stroke:var(--warn);stroke-width:1;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+.s0{stroke:var(--c1);fill:var(--c1)}
+.s1{stroke:var(--c2);fill:var(--c2)}
+.s2{stroke:var(--c3);fill:var(--c3)}
+.s3{stroke:var(--c4);fill:var(--c4)}
+.s4{stroke:var(--c5);fill:var(--c5)}
+.st0{stroke:var(--c1)}.st1{stroke:var(--c2)}.st2{stroke:var(--c3)}.st3{stroke:var(--c4)}.st4{stroke:var(--c5)}
+.ar0{fill:var(--c1)}.ar1{fill:var(--c2)}.ar2{fill:var(--c3)}.ar3{fill:var(--c4)}.ar4{fill:var(--c5)}
+.seg{opacity:.62;stroke:none}
+.free{background:var(--free)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:10px;color:var(--dim);margin-top:4px}
+.legend b{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+.bar3{height:16px;border-radius:3px;overflow:hidden;display:flex;background:var(--free);margin:4px 0 2px}
+.bar3 span{display:block;height:100%}
+.bar3 span.free{background:var(--free)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:2px 14px;font-size:12px}
+.kv div{display:flex;gap:8px;border-bottom:1px solid var(--line);padding:3px 0}
+.kv div span:first-child{color:var(--dim);min-width:96px}
+.kv div span:last-child{font-variant-numeric:tabular-nums}
+.miss{color:var(--warn)}
+#strip{position:relative;height:34px;margin-top:4px;background:var(--panelAlt);border-radius:3px}
+#strip .sp{position:absolute;top:4px;height:26px;min-width:3px;background:var(--acc);border-radius:2px;
+  opacity:.85}
+#strip .sp.run{background:var(--ok)}
+#heat{width:100%;height:auto;image-rendering:pixelated;display:block;margin-top:4px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);
-  border-radius:4px;overflow:hidden}
+  border-radius:4px;min-width:760px}
 th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);
   font-variant-numeric:tabular-nums;white-space:nowrap}
 th{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);background:var(--panelAlt)}
@@ -59,7 +101,14 @@ th:first-child,td:first-child{text-align:left}
 tr:last-child td{border-bottom:none}
 td.err{color:var(--bad)}
 td.stop{color:var(--ok)}
-footer{padding:10px 14px;color:var(--dim);font-size:11px}
+footer{padding:10px 14px 24px;color:var(--dim);font-size:11px}
+@media (max-width:430px){
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .charts{grid-template-columns:1fr}
+  .kv{grid-template-columns:1fr}
+  .tile .v{font-size:20px}
+  main{padding:10px 10px 56px}
+}
 </style>
 </head>
 <body>
@@ -78,10 +127,29 @@ footer{padding:10px 14px;color:var(--dim);font-size:11px}
 <main>
   <h2>now</h2>
   <div class="tiles" id="tiles"></div>
-  <h2>last 30 minutes</h2>
+  <h2>active now</h2>
+  <div class="panel" id="active"></div>
+  <h2>activity - busy periods, last 30 minutes</h2>
+  <div class="panel"><div id="strip"></div><div class="readout" id="stripRead"></div></div>
+  <h2>model and profile</h2>
+  <div class="panel"><div class="kv" id="modelPanel"></div></div>
+  <h2>system</h2>
+  <div class="panel"><div class="kv" id="systemPanel"></div></div>
+  <h2>storage</h2>
+  <div id="storage"></div>
+  <h2>memory, last 30 minutes</h2>
+  <div class="charts" id="memory"></div>
+  <h2>prefix cache</h2>
+  <div class="panel"><div class="kv" id="prefixPanel"></div></div>
+  <h2>load, last 30 minutes</h2>
   <div class="charts" id="charts"></div>
+  <h2>cpu and gpu utilisation, last 30 minutes</h2>
+  <div class="charts" id="cpu"></div>
+  <div class="panel"><div class="ph"><span class="pt">per-core load, 5 s steps, oldest left</span>
+    <span class="pv" id="heatNow">-</span></div>
+    <canvas id="heat" width="361" height="1"></canvas><div class="readout" id="heatRead"></div></div>
   <h2>recent requests</h2>
-  <table id="requests"><thead></thead><tbody></tbody></table>
+  <div class="scroll"><table id="requests"><thead></thead><tbody></tbody></table></div>
 </main>
 <footer id="foot"></footer>
 <script>
@@ -89,38 +157,70 @@ footer{padding:10px 14px;color:var(--dim);font-size:11px}
 var WINDOW_MS = 1800000;
 var samples = [];
 var rows = [];
+var spans = {};
+var coreRows = [];
+var disk = null;
 var socket = null;
-var retryAt = 0;
 var tries = 0;
 var lastHeard = 0;
 var queued = false;
+var upBase = null;
+var upAt = 0;
+var limitW = null;
+var SOCKET = '/ui-stats/stream';
+var FOOT = 'no key, no external asset, nothing sent by this page but a ping. every figure comes from the engine ' +
+  'and the operating system; a figure no source reports is drawn as a gap and says not reported.';
 
 var TILES = [
-  {k: 'decode_tps', label: 'decode tok/s', digits: 1},
-  {k: 'prefill_tps', label: 'prefill tok/s', digits: 0},
+  {k: 'decode_tps', label: 'decode now', unit: 'tok/s', digits: 1, idle: 'idle'},
+  {k: 'prefill_tps', label: 'prefill now', unit: 'tok/s', digits: 0, idle: 'idle'},
+  {k: 'context_tokens', label: 'context', digits: 0, of: 'context_max', live: true},
+  {k: 'busy_pct', label: 'engine busy', unit: '%', digits: 0},
   {k: 'queued', label: 'requests queued', digits: 0},
   {k: 'queue_used', label: 'queue used', digits: 0, of: 'queue_capacity'},
-  {k: 'context_tokens', label: 'context tokens', digits: 0, of: 'context_max'},
-  {k: 'reuse_rate', label: 'cache reuse', digits: 1, times: 100, unit: '%'},
-  {k: 'cache_used_mib', label: 'cache MiB', digits: 0, of: 'cache_budget_mib'},
-  {k: 'ram_free_mib', label: 'RAM free MiB', digits: 0},
-  {k: 'gpu_power_w', label: 'GPU power W', digits: 0},
-  {k: 'gpu_temp_c', label: 'GPU temp C', digits: 0},
-  {k: 'gpu_clock_mhz', label: 'GPU clock MHz', digits: 0},
-  {k: 'generating_ms', label: 'generation ms', digits: 0, only: 'generating'}
+  {k: 'gpu_power_w', label: 'GPU power', unit: 'W', digits: 0, limit: true},
+  {k: 'gpu_util_pct', label: 'GPU util', unit: '%', digits: 0},
+  {k: 'vram_used_mib', label: 'VRAM used', unit: 'MiB', digits: 0, of: 'vram_total_mib'},
+  {k: 'ram_free_mib', label: 'RAM free', unit: 'MiB', digits: 0, of: 'ram_total_mib'},
+  {k: 'cache_used_mib', label: 'prefix cache', unit: 'MiB', digits: 0, of: 'cache_budget_mib'},
+  {k: 'cache_token_hit_ratio', label: 'cache reuse', unit: '%', digits: 1, times: 100, reuse: true,
+   note: 'share of prompt tokens served from the prefix cache'},
+  {k: 'cpu_system_pct', label: 'CPU busy', unit: '%', digits: 0},
+  {k: 'gpu_temp_c', label: 'GPU temp', unit: 'C', digits: 0}
 ];
 
 var CHARTS = [
-  {k: 'decode_tps', t: 'decode tokens per second'},
-  {k: 'prefill_tps', t: 'prefill tokens per second'},
-  {k: 'queue_used', t: 'queue used'},
-  {k: 'queued', t: 'requests queued'},
-  {k: 'context_tokens', t: 'live context tokens'},
-  {k: 'gpu_power_w', t: 'GPU power W'},
-  {k: 'gpu_temp_c', t: 'GPU temperature C'},
-  {k: 'ram_free_mib', t: 'host RAM free MiB'},
-  {k: 'cache_used_mib', t: 'prefix cache MiB'},
-  {k: 'reuse_rate', t: 'cache reuse rate'}
+  {k: 'decode_tps', t: 'decode tokens per second', u: 'tok/s', d: 1},
+  {k: 'prefill_tps', t: 'prefill tokens per second', u: 'tok/s', d: 0},
+  {k: 'busy_pct', t: 'engine busy, percent of the minute', u: '%', d: 0},
+  {k: 'requests_min', t: 'requests finished in the last minute', u: '', d: 0},
+  {k: 'context_tokens', t: 'live context tokens', u: 'tok', d: 0},
+  {k: 'gpu_power_w', t: 'GPU power (mean, max band, limit)', u: 'W', d: 0, max: 'gpu_power_max_w',
+   limit: 'power'},
+  {k: 'gpu_temp_c', t: 'GPU temperature', u: 'C', d: 0},
+  {k: 'queue_used', t: 'queue used', u: '', d: 0},
+  {k: 'queued', t: 'requests queued', u: '', d: 0},
+  {k: 'ram_free_mib', t: 'host RAM free', u: 'MiB', d: 0},
+  {k: 'cache_used_mib', t: 'prefix cache MiB', u: 'MiB', d: 0},
+  {k: 'cache_token_hit_ratio', t: 'cache reuse rate (prompt tokens from cache)', u: '%', d: 1, times: 100}
+];
+
+var MEMORY = [
+  {t: 'GPU VRAM', u: 'MiB', total: 'vram_total_mib', free: ['vram_free_mib', 'free'],
+   stack: [['vram_used_mib', 'in use, split not reported', 0]],
+   miss: 'the split into weights / KV and state / prefix cache / buffers: not reported by the engine'},
+  {t: 'host RAM', u: 'MiB', total: 'ram_total_mib', free: ['ram_free_mib', 'available'],
+   stack: [['process_rss_mib', 'engine resident', 0], ['ram_other_mib', 'other processes', 1]],
+   miss: 'the split into the expert bank and the prefix cache in RAM: not reported by the engine'},
+  {t: 'expert tier served from VRAM', u: '%', k: 'expert_vram_ratio', times: 100, d: 1},
+  {t: 'PCIe traffic', u: 'KiB/s', lines: ['pcie_tx_kib_s', 'pcie_rx_kib_s'], names: ['tx', 'rx']}
+];
+
+var CPU = [
+  {k: 'cpu_system_pct', t: 'whole machine CPU load', u: '%', d: 1},
+  {k: 'cpu_process_cores', t: 'engine busy cores', u: 'cores', d: 2},
+  {k: 'gpu_util_pct', t: 'GPU utilisation', u: '%', d: 1},
+  {k: 'gpu_mem_util_pct', t: 'GPU memory-controller utilisation', u: '%', d: 1}
 ];
 
 var COLS = [
@@ -151,248 +251,799 @@ function rememberTheme(name) {
 }
 
 function clock(ms) {
-  var d = new Date(ms);
+  var date = new Date(ms);
   function two(n) { return (n < 10 ? '0' : '') + n; }
-  return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  return two(date.getHours()) + ':' + two(date.getMinutes()) + ':' + two(date.getSeconds());
 }
+
+// The client's own wall clock. Every sample carries the server's stamp; this only places the 30-minute window
+// on the client's timeline, which is the same machine's clock within the socket's round trip.
+function nowMs() { return Date.now(); }
 
 function number(value, digits, times) {
   if (typeof value !== 'number' || !isFinite(value)) { return '-'; }
-  var shown = value * (times || 1);
-  return shown.toFixed(digits);
+  return (value * (times || 1)).toFixed(digits);
 }
 
-function build() {
-  var tiles = node('tiles');
-  var charts = node('charts');
-  var head = document.querySelector('#requests thead');
-  var line = document.createElement('tr');
-  COLS.forEach(function (c) {
-    var th = document.createElement('th');
-    th.textContent = c[1];
-    line.appendChild(th);
-  });
-  head.appendChild(line);
-  TILES.forEach(function (d) {
-    var box = document.createElement('div');
-    box.className = 'tile';
-    box.innerHTML = '<div class="k"></div><div class="v">-</div><div class="s"></div>';
-    box.firstChild.textContent = d.label;
-    tiles.appendChild(box);
-    d.value = box.children[1];
-    d.sub = box.children[2];
-  });
-  CHARTS.forEach(function (d) {
-    var box = document.createElement('div');
-    box.className = 'panel';
-    box.innerHTML = '<div class="ph"><span class="pt"></span><span class="pv">-</span></div>' +
-      '<div class="plot"></div><div class="axis"></div>';
-    box.querySelector('.pt').textContent = d.t;
-    charts.appendChild(box);
-    d.value = box.querySelector('.pv');
-    d.plot = box.querySelector('.plot');
-    d.axis = box.querySelector('.axis');
-  });
+function word(value) { return value === null || value === undefined || value === '' ? '-' : String(value); }
+
+function ago(ms) {
+  var s = Math.round(ms / 1000);
+  if (s < 60) { return s + ' s'; }
+  if (s < 3600) { return Math.floor(s / 60) + ' min'; }
+  return Math.floor(s / 3600) + ' h ' + (s % 3600) + ' s';
+}
+// ---- the panels: built once when the first data arrives, redrawn every second
+var header = null;
+var charts = [], stacks = [];
+var built = false;
+var ticks = 0;
+
+function cap(list, limit) {
+  if (list.length > limit) { list.splice(0, list.length - limit); }
 }
 
-function renderTiles() {
-  var last = samples.length ? samples[samples.length - 1] : null;
-  TILES.forEach(function (d) {
-    var value = last ? last[d.k] : null;
-    if (d.only && !(last && last[d.only])) { value = null; }
-    d.value.textContent = number(value, d.digits, d.times);
-    var of = d.of ? (last ? last[d.of] : null) : null;
-    d.sub.textContent = typeof of === 'number' && isFinite(of) ? 'of ' + number(of, 0) : '';
-  });
+function newest() { return samples.length ? samples[samples.length - 1] : null; }
+
+function numOrNull(value) {
+  return typeof value === 'number' && isFinite(value) ? value : null;
 }
 
-function points(d, right) {
-  var out = [];
-  for (var i = 0; i < samples.length; i += 1) {
-    var s = samples[i];
-    if (s.at_ms < right - WINDOW_MS) { continue; }
-    var v = s[d.k];
-    out.push([s.at_ms, typeof v === 'number' && isFinite(v) ? v : null]);
+function value(sample, key, times) {
+  if (!sample) { return null; }
+  return numOrNull(sample[key]) === null ? null : sample[key] * (times || 1);
+}
+
+function inWindow(from) {
+  var kept = [];
+  for (var i = 0; i < samples.length; i++) { if (samples[i].at_ms >= from) { kept.push(samples[i]); } }
+  return kept;
+}
+
+// How many digits the axis labels need: a chart whose whole range is 0 to 1.5 tok/s is unreadable in whole
+// numbers, and one that runs to 450 W does not need decimals.
+function axisDigits(lo, hi) {
+  var span = hi - lo;
+  return span >= 10 ? 0 : span >= 1 ? 1 : 2;
+}
+
+function axisLabels(lo, hi, unit) {
+  var step = (hi - lo) / 3, digits = axisDigits(lo, hi), html = '';
+  for (var i = 3; i >= 0; i--) {
+    html += '<span>' + number(lo + step * i, digits) + (i === 3 && unit ? ' ' + unit : '') + '</span>';
   }
-  return out;
+  return html;
 }
 
-function areaOf(seg) {
-  var first = seg[0];
-  var last = seg[seg.length - 1];
-  return seg.concat([[last[0], 61], [first[0], 61]]);
+// A chart of one or more keys over the window: a y axis with min, max and ticks, a time axis, the mean as a
+// line, the max of the second as a faint band, a dashed limit, and a gap wherever a second has no sample.
+function Chart(box, spec) {
+  this.spec = spec;
+  this.keys = spec.lines || [spec.k];
+  this.names = spec.names || [];
+  this.unit = spec.u || '';
+  this.digits = spec.d === undefined ? 0 : spec.d;
+  this.from = 0;
+  this.points = [];
+  var el = document.createElement('div');
+  el.className = 'panel';
+  el.innerHTML = '<div class="ph"><span>' + spec.t + '</span><span class="pv"></span></div>' +
+    '<div class="plot"><div class="yax"></div><div class="field"><div class="cross"></div></div></div>' +
+    '<div class="xax"><span>-30 min</span><span>-20 min</span><span>-10 min</span><span>now</span></div>' +
+    '<div class="readout"></div>';
+  box.appendChild(el);
+  this.el = el;
+  this.pv = el.querySelector('.pv');
+  this.yax = el.querySelector('.yax');
+  this.field = el.querySelector('.field');
+  this.cross = el.querySelector('.cross');
+  this.readout = el.querySelector('.readout');
+  var self = this;
+  this.field.addEventListener('pointermove', function (ev) { self.show(ev); });
+  this.field.addEventListener('pointerleave', function () {
+    self.cross.style.display = 'none';
+    self.readout.textContent = '';
+  });
 }
 
-function svgOf(pts, right) {
-  var low = null;
-  var high = null;
-  pts.forEach(function (p) {
-    if (p[1] === null) { return; }
-    if (low === null || p[1] < low) { low = p[1]; }
-    if (high === null || p[1] > high) { high = p[1]; }
-  });
-  if (low === null) { return '<svg viewBox="0 0 300 64" preserveAspectRatio="none"></svg>'; }
-  if (high - low < 1e-9) { high = low + 1; }
-  var left = right - WINDOW_MS;
-  function x(t) { return (t - left) / WINDOW_MS * 300; }
-  function y(v) { return 61 - (v - low) / (high - low) * 55; }
-  var segs = [];
-  var run = [];
-  pts.forEach(function (p) {
-    if (p[1] === null) { if (run.length) { segs.push(run); run = []; } } else { run.push([x(p[0]), y(p[1])]); }
-  });
-  if (run.length) { segs.push(run); }
-  var body = '<line class="gline" x1="0" y1="33" x2="300" y2="33"/>';
-  segs.forEach(function (seg) {
-    var at = seg.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
-    if (seg.length > 1) {
-      body += '<polygon class="area" points="' + areaOf(seg).map(function (p) {
-        return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-      }).join(' ') + '"/>';
+// The dashed limit the chart is read against: the enforced power limit, from the system block.
+Chart.prototype.limit = function () {
+  if (this.spec.limit === 'power' && header && header.system) { return numOrNull(header.system.power_enforced_w); }
+  return null;
+};
+
+Chart.prototype.collect = function (from) {
+  var rows = inWindow(from), hi = null, lo = null, limit = this.limit(), i, j;
+  this.points = [];
+  this.from = from;
+  for (i = 0; i < rows.length; i++) {
+    var point = [rows[i].at_ms, []];
+    for (j = 0; j < this.keys.length; j++) {
+      var v = value(rows[i], this.keys[j], this.spec.times);
+      point[1].push(v);
+      if (v !== null) {
+        if (hi === null || v > hi) { hi = v; }
+        if (lo === null || v < lo) { lo = v; }
+      }
+      if (this.spec.max) {
+        var m = value(rows[i], this.spec.max, this.spec.times);
+        point[2] = m;
+        if (m !== null) {
+          if (hi === null || m > hi) { hi = m; }
+          if (lo === null || m < lo) { lo = m; }
+        }
+      }
     }
-    body += '<polyline class="line" points="' + at + '"/>';
-  });
-  return '<svg viewBox="0 0 300 64" preserveAspectRatio="none">' + body + '</svg>';
-}
+    this.points.push(point);
+  }
+  if (limit !== null) {
+    if (hi === null || limit > hi) { hi = limit; }
+    if (lo === null || limit < lo) { lo = limit; }
+  }
+  if (hi === null) { return null; }
+  if (lo > 0) { lo = 0; }
+  if (hi <= lo) { hi = lo + 1; }
+  return [lo, hi];
+};
 
-function drawCharts() {
-  var right = samples.length ? samples[samples.length - 1].at_ms : Date.now();
-  CHARTS.forEach(function (d) {
-    var pts = points(d, right);
-    var newest = null;
-    for (var i = pts.length - 1; i >= 0; i -= 1) {
-      if (pts[i][1] !== null) { newest = pts[i][1]; break; }
+Chart.prototype.draw = function (from) {
+  var range = this.collect(from);
+  if (!range) {
+    this.field.innerHTML = '';
+    this.yax.innerHTML = '<span>not reported</span>';
+    this.pv.textContent = '-';
+    return;
+  }
+  var W = 300, H = 64, lo = range[0], hi = range[1], i;
+  function x(at) { return ((at - from) / WINDOW_MS * W).toFixed(2); }
+  function y(v) { return (H - (v - lo) / (hi - lo) * H).toFixed(2); }
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">';
+  for (i = 0; i <= 3; i++) {
+    var gy = (H * i / 3).toFixed(2);
+    svg += '<line class="gline" x1="0" y1="' + gy + '" x2="' + W + '" y2="' + gy + '"/>';
+  }
+  var top = [], bottom = [];
+  for (i = 0; i < this.points.length; i++) {
+    var p = this.points[i];
+    if (p[1][0] !== null && p[2] !== null && p[2] > p[1][0]) {
+      top.push(x(p[0]) + ',' + y(p[2]));
+      bottom.push(x(p[0]) + ',' + y(p[1][0]));
     }
-    d.value.textContent = number(newest, 1);
-    d.plot.innerHTML = svgOf(pts, right);
-    d.axis.textContent = 'last 30 min';
+  }
+  if (top.length > 1) {
+    svg += '<path class="band" d="M' + top.join(' L') + ' L' + bottom.reverse().join(' L') + ' Z"/>';
+  }
+  for (var k = 0; k < this.keys.length; k++) {
+    var path = '', paths = [];
+    for (i = 0; i < this.points.length; i++) {
+      var v = this.points[i][1][k];
+      if (v === null) {
+        if (path) { paths.push(path); path = ''; }
+        continue;
+      }
+      path += (path ? ' L' : 'M') + x(this.points[i][0]) + ',' + y(v);
+    }
+    if (path) { paths.push(path); }
+    for (i = 0; i < paths.length; i++) {
+      svg += '<path class="line st' + k + '" d="' + paths[i] + '"/>';
+    }
+  }
+  var limit = this.limit();
+  if (limit !== null) {
+    svg += '<line class="limit" x1="0" y1="' + y(limit) + '" x2="' + W + '" y2="' + y(limit) + '"/>';
+  }
+  svg += '</svg>';
+  this.field.innerHTML = svg;
+  this.yax.innerHTML = axisLabels(lo, hi, this.unit);
+  var last = null;
+  for (i = this.points.length - 1; i >= 0; i--) {
+    if (this.points[i][1][0] !== null) { last = this.points[i][1][0]; break; }
+  }
+  this.pv.innerHTML = number(last, this.digits) + (this.unit ? '<span class="u">' + this.unit + '</span>' : '');
+};
+
+Chart.prototype.show = function (ev) {
+  var box = this.field.getBoundingClientRect();
+  if (!box.width || !this.points.length) { return; }
+  var at = this.from + (ev.clientX - box.left) / box.width * WINDOW_MS;
+  var best = null, gap = 1e18;
+  for (var i = 0; i < this.points.length; i++) {
+    var near = Math.abs(this.points[i][0] - at);
+    if (near < gap) { gap = near; best = this.points[i]; }
+  }
+  if (!best) { return; }
+  this.cross.style.display = 'block';
+  this.cross.style.left = Math.round((best[0] - this.from) / WINDOW_MS * box.width) + 'px';
+  var parts = [];
+  for (i = 0; i < this.keys.length; i++) {
+    var v = best[1][i];
+    var name = this.names[i] || this.spec.t;
+    parts.push((this.keys.length > 1 ? name + ' ' : '') + (v === null ? 'no sample' : number(v, this.digits) + ' ' + this.unit));
+  }
+  if (best[2] !== undefined && best[2] !== null && best[1][0] !== null && best[2] !== best[1][0]) {
+    parts.push('max ' + number(best[2], this.digits) + ' ' + this.unit);
+  }
+  this.readout.textContent = clock(best[0]) + '   ' + parts.join('   ');
+};
+
+// The stacked memory view: the segments of one tier over the window, each its own colour, the free part grey.
+function Stack(box, spec) {
+  this.spec = spec;
+  this.unit = spec.u || 'MiB';
+  var el = document.createElement('div');
+  el.className = 'panel';
+  el.innerHTML = '<div class="ph"><span>' + spec.t + '</span><span class="pv"></span></div>' +
+    '<div class="plot"><div class="yax"></div><div class="field"><div class="cross"></div></div></div>' +
+    '<div class="xax"><span>-30 min</span><span>-20 min</span><span>-10 min</span><span>now</span></div>' +
+    '<div class="legend"></div>' + (spec.miss ? '<div class="readout miss">' + spec.miss + '</div>' : '<div class="readout"></div>');
+  box.appendChild(el);
+  this.el = el;
+  this.pv = el.querySelector('.pv');
+  this.yax = el.querySelector('.yax');
+  this.field = el.querySelector('.field');
+  this.legend = el.querySelector('.legend');
+  this.cross = el.querySelector('.cross');
+  this.readout = el.querySelector('.readout');
+  this.missText = spec.miss || '';
+  this.from = 0;
+  this.cols = [];
+  var self = this;
+  this.field.addEventListener('pointermove', function (ev) { self.show(ev); });
+  this.field.addEventListener('pointerleave', function () {
+    self.cross.style.display = 'none';
+    self.readout.textContent = self.missText;
   });
 }
 
-function draw() {
-  renderTiles();
-  drawCharts();
-  renderRows();
+Stack.prototype.draw = function (from) {
+  var spec = this.spec, rows = inWindow(from), W = 300, H = 64, i, j;
+  var cols = [], hi = null;
+  for (i = 0; i < rows.length; i++) {
+    var total = value(rows[i], spec.total);
+    if (total === null) { continue; }
+    var parts = [], sum = 0;
+    for (j = 0; j < spec.stack.length; j++) {
+      var v = value(rows[i], spec.stack[j][0]);
+      if (v === null) { v = 0; }
+      if (v > total - sum) { v = Math.max(total - sum, 0); }
+      sum += v;
+      parts.push(v);
+    }
+    var free = value(rows[i], spec.free[0]);
+    parts.push(free === null ? Math.max(total - sum, 0) : free);
+    cols.push([rows[i].at_ms, parts, total]);
+    if (hi === null || total > hi) { hi = total; }
+  }
+  if (!cols.length || hi === null || hi <= 0) {
+    this.field.innerHTML = '';
+    this.yax.innerHTML = '<span>not reported</span>';
+    this.pv.textContent = '-';
+    this.legend.innerHTML = '';
+    this.cols = [];
+    return;
+  }
+  function x(at) { return ((at - from) / WINDOW_MS * W).toFixed(2); }
+  function y(v) { return (H - v / hi * H).toFixed(2); }
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">';
+  var layers = spec.stack.length + 1;
+  for (var layer = 0; layer < layers; layer++) {
+    var up = [], down = [];
+    for (i = 0; i < cols.length; i++) {
+      var cum = 0;
+      for (j = 0; j <= layer; j++) { cum += cols[i][1][j]; }
+      up.push(x(cols[i][0]) + ',' + y(cum));
+      var below = 0;
+      for (j = 0; j < layer; j++) { below += cols[i][1][j]; }
+      down.push(x(cols[i][0]) + ',' + y(below));
+    }
+    var cls = layer < spec.stack.length ? 'ar' + spec.stack[layer][2] : 'free';
+    svg += '<path class="' + (layer < spec.stack.length ? 'seg ' + cls : cls) + '" d="M' + up.join(' L') +
+      ' L' + down.reverse().join(' L') + ' Z"/>';
+  }
+  svg += '</svg>';
+  this.field.innerHTML = svg;
+  this.yax.innerHTML = axisLabels(0, hi, this.unit);
+  var last = cols[cols.length - 1], html = '';
+  for (i = 0; i < spec.stack.length; i++) {
+    html += '<span><i class="ar' + spec.stack[i][2] + '"></i>' + spec.stack[i][1] + ' <b>' +
+      number(last[1][i], 0) + ' ' + this.unit + '</b> ' + (last[2] ? (last[1][i] / last[2] * 100).toFixed(1) : '-') + '%</span>';
+  }
+  html += '<span><i class="free"></i>' + spec.free[1] + ' <b>' + number(last[1][layers - 1], 0) + ' ' + this.unit +
+    '</b> ' + (last[2] ? (last[1][layers - 1] / last[2] * 100).toFixed(1) : '-') + '%</span>';
+  this.legend.innerHTML = html;
+  this.pv.innerHTML = number(last[2], 0) + '<span class="u">' + this.unit + ' total</span>';
+  this.from = from;
+  this.cols = cols;
+};
+
+// The read-out of the value and the time under the cursor: the same rule the line charts follow.
+Stack.prototype.show = function (ev) {
+  var box = this.field.getBoundingClientRect(), spec = this.spec, i, j;
+  if (!box.width || !this.cols.length) { return; }
+  var at = this.from + (ev.clientX - box.left) / box.width * WINDOW_MS;
+  var best = null, gap = 1e18;
+  for (i = 0; i < this.cols.length; i++) {
+    var near = Math.abs(this.cols[i][0] - at);
+    if (near < gap) { gap = near; best = this.cols[i]; }
+  }
+  if (!best) { return; }
+  this.cross.style.display = 'block';
+  this.cross.style.left = Math.round((best[0] - this.from) / WINDOW_MS * box.width) + 'px';
+  var parts = [];
+  for (j = 0; j < spec.stack.length; j++) {
+    parts.push(spec.stack[j][1] + ' ' + number(best[1][j], 0) + ' ' + this.unit);
+  }
+  parts.push(spec.free[1] + ' ' + number(best[1][spec.stack.length], 0) + ' ' + this.unit);
+  this.readout.textContent = clock(best[0]) + '   ' + parts.join('   ') + '   total ' +
+    number(best[2], 0) + ' ' + this.unit;
+};
+// ---- the tiles: the current figure, its unit, and what it is measured against
+function renderTiles(s) {
+  var html = '', i;
+  for (i = 0; i < TILES.length; i++) {
+    var t = TILES[i], v = value(s, t.k, t.times), shown, sub = '', label = t.label;
+    if (v === null) { shown = '-'; sub = 'not reported'; }
+    else if (t.idle && v === 0) { shown = 'idle'; sub = 'nothing generating'; }
+    else { shown = number(v, t.digits) + (t.unit ? '<span class="u">' + t.unit + '</span>' : ''); }
+    if (t.of) {
+      var total = value(s, t.of);
+      if (total !== null) { sub = 'of ' + number(total, 0) + (t.unit ? ' ' + t.unit : ''); }
+    }
+    if (t.limit && header && header.system) {
+      var lim = numOrNull(header.system.power_enforced_w);
+      if (lim !== null) { sub = 'of ' + number(lim, 0) + ' W (enforced limit)'; }
+    }
+    if (t.live && s) {
+      label = s.context_live ? 'live context' : 'context kept';
+      sub = s.context_live ? 'a request is running' : 'idle, the engine keeps it';
+    }
+    if (t.reuse && s) {
+      sub = 'last request ' + number(value(s, 'reuse_rate'), 1) + '% - last minute ' +
+        number(value(s, 'reuse_rate_min'), 1) + '%';
+    }
+    if (t.note) { sub = sub ? sub + ' - ' + t.note : t.note; }
+    html += '<div class="tile"><div class="k">' + label + '</div><div class="v">' + shown +
+      '</div><div class="s">' + (sub || '&nbsp;') + '</div></div>';
+  }
+  node('tiles').innerHTML = html;
 }
 
-function requestDraw() {
-  if (queued) { return; }
-  queued = true;
-  var run = function () { queued = false; draw(); };
-  if (window.requestAnimationFrame) { window.requestAnimationFrame(run); } else { setTimeout(run, 60); }
+// ---- ACTIVE NOW: the request in flight, as the engine's own counters describe it this second
+function renderActive(s) {
+  if (!s) { node('active').innerHTML = '<span class="meta">no sample yet</span>'; return; }
+  var rows = [['phase', word(s.phase)]];
+  var elapsed = numOrNull(s.live_elapsed_s);
+  rows.push(['elapsed', elapsed === null ? (s.generating ? (s.generating_ms / 1000).toFixed(1) + ' s' : '-') : elapsed.toFixed(1) + ' s']);
+  rows.push(['prompt tokens', number(value(s, 'live_prompt_tokens'), 0)]);
+  var liveCached = value(s, 'live_cached_tokens');
+  rows.push(['cached so far', liveCached === null ? 'not reported' : number(liveCached, 0)]);
+  rows.push(['generated so far', number(value(s, 'live_generated_tokens'), 0)]);
+  rows.push(['decode now', number(value(s, 'decode_tps'), 1) + ' tok/s']);
+  rows.push(['prefill now', number(value(s, 'prefill_tps'), 0) + ' tok/s']);
+  rows.push(['context', number(value(s, 'context_tokens'), 0) + (s.context_live ? ' (live)' : ' (kept)')]);
+  rows.push(['queued', number(s.queued, 0)]);
+  rows.push(['queue used', number(s.queue_used, 0) + ' of ' + number(s.queue_capacity, 0)]);
+  var html = '<div class="kv">';
+  for (var i = 0; i < rows.length; i++) { html += '<div><span>' + rows[i][0] + '</span><span>' + rows[i][1] + '</span></div>'; }
+  html += '</div>';
+  if (s.phase === 'idle') {
+    html += '<div class="readout">idle - nothing in flight. the last finished request: prompt ' +
+      number(s.prompt_tokens, 0) + ', cached ' + number(s.reused_tokens, 0) + ', prefill ' +
+      number(s.last_prefill_tps, 0) + ' tok/s, decode ' + number(s.last_decode_tps, 1) +
+      ' tok/s (its own numbers are in the table below)</div>';
+  }
+  node('active').innerHTML = html;
 }
 
-function cell(row, key) {
-  var value = row[key];
-  if (key === 'at_ms') { return clock(value); }
-  if (typeof value === 'number') { return number(value, key.indexOf('_tps') > 0 ? 1 : 0); }
-  return value === null || value === undefined ? '' : String(value);
+// ---- ACTIVITY STRIP: one bar per busy period of the last 30 minutes
+function renderStrip() {
+  var from = nowMs() - WINDOW_MS, html = '', list = [], key;
+  for (key in spans) { if (Object.prototype.hasOwnProperty.call(spans, key)) { list.push(spans[key]); } }
+  for (var i = 0; i < list.length; i++) {
+    var sp = list[i], open = sp.end_ms === null || sp.end_ms === undefined;
+    var start = Math.max(sp.start_ms, from), end = open ? nowMs() : sp.end_ms;
+    if (end < from) { continue; }
+    var left = (start - from) / WINDOW_MS * 100;
+    var width = Math.max((end - start) / WINDOW_MS * 100, 0.6);
+    var title = clock(sp.start_ms) + '  ' + (open ? 'running' : clock(sp.end_ms)) + '  ' +
+      ((end - start) / 1000).toFixed(1) + ' s  ' + number(sp.requests, 0) + ' requests  prompt ' +
+      number(sp.prompt_tokens, 0) + '  cached ' + number(sp.cached_tokens, 0) + '  output ' + number(sp.output_tokens, 0);
+    html += '<span class="sp' + (open ? ' run' : '') + '" style="left:' + left.toFixed(3) + '%;width:' +
+      width.toFixed(3) + '%" title="' + title + '"></span>';
+  }
+  node('strip').innerHTML = html;
+  var busy = newest();
+  node('stripRead').textContent = list.length + ' busy periods in the window - engine busy ' +
+    number(busy ? busy.busy_pct : null, 1) + '% of the last minute';
 }
 
-function renderRows() {
-  var body = document.querySelector('#requests tbody');
+// ---- STORAGE: one segmented bar per tier, iPhone style, free greyed at the end
+function bar(title, segs, note) {
+  var total = 0, i;
+  for (i = 0; i < segs.length; i++) { if (segs[i].mib !== null) { total += segs[i].mib; } }
+  var html = '<div class="panel"><div class="ph"><span>' + title + '</span><span class="pv">' +
+    number(total, 0) + '<span class="u">MiB counted</span></span></div><div class="bar3">';
+  for (i = 0; i < segs.length; i++) {
+    var seg = segs[i];
+    if (seg.mib === null) { continue; }
+    var pct = total ? seg.mib / total * 100 : 0;
+    html += '<span' + (seg.grey ? ' class="free"' : '') + ' style="width:' + pct.toFixed(2) + '%' +
+      (seg.grey ? '' : ';background:var(--c' + seg.cls + ')') + '" title="' + seg.name + ': ' +
+      number(seg.mib, 0) + ' MiB (' + pct.toFixed(1) + '%)"></span>';
+  }
+  html += '</div><div class="legend">';
+  for (i = 0; i < segs.length; i++) {
+    var g = segs[i];
+    if (g.mib === null) { html += '<span class="miss">' + g.name + ': not reported</span>'; continue; }
+    var share = total ? (g.mib / total * 100).toFixed(1) : '-';
+    html += '<span><i ' + (g.grey ? 'class="free"' : 'style="background:var(--c' + g.cls + ')"') + '></i>' +
+      g.name + ' <b>' + number(g.mib, 0) + ' MiB</b> ' + share + '%</span>';
+  }
+  html += '</div><div class="readout">' + note + '</div></div>';
+  return html;
+}
+
+function minus(a, b) {
+  if (a === null || b === null) { return null; }
+  return Math.max(a - b, 0);
+}
+
+function renderStorage() {
+  var s = newest();
+  if (!s) { node('storage').innerHTML = '<div class="panel"><span class="meta">no sample yet</span></div>'; return; }
+  var vramTotal = value(s, 'vram_total_mib'), vramUsed = value(s, 'vram_used_mib');
+  var html = bar('GPU VRAM', [
+    {name: 'in use, split not reported', mib: vramUsed, cls: 0},
+    {name: 'weights resident', mib: null},
+    {name: 'KV and state', mib: null},
+    {name: 'prefix cache in VRAM', mib: null},
+    {name: 'working buffers', mib: null},
+    {name: 'free', mib: value(s, 'vram_free_mib'), grey: true}
+  ], 'the engine reports VRAM used and total; the split into weights, KV and state, cache and buffers is not reported' +
+    (vramTotal === null ? '' : ' - the board has ' + number(vramTotal, 0) + ' MiB'));
+  var rss = value(s, 'process_rss_mib');
+  html += bar('host RAM', [
+    {name: 'engine resident', mib: rss, cls: 0},
+    {name: 'other processes', mib: value(s, 'ram_other_mib'), cls: 1},
+    {name: 'expert bank in RAM', mib: null},
+    {name: 'prefix cache in RAM', mib: null},
+    {name: 'available', mib: value(s, 'ram_free_mib'), grey: true}
+  ], 'engine resident ' + number(rss, 0) + ' MiB, of which pinned ' + number(value(s, 'process_pinned_mib'), 0) +
+    ' MiB; swap in use ' + number(value(s, 'swap_used_mib'), 0) + ' MiB');
+  var d = disk;
+  var other = null;
+  if (d) {
+    other = minus(minus(minus(value(d, 'volume_total_mib'), value(d, 'volume_free_mib')), value(d, 'state_mib')), value(d, 'logs_mib'));
+  }
+  html += bar('disk', [
+    {name: 'model archive', mib: d ? value(d, 'model_archive_mib') : null},
+    {name: 'state and prefix directory', mib: d ? value(d, 'state_mib') : null, cls: 2},
+    {name: 'logs', mib: d ? value(d, 'logs_mib') : null, cls: 3},
+    {name: 'other on this volume', mib: other, cls: 4},
+    {name: 'free', mib: d ? value(d, 'volume_free_mib') : null, grey: true}
+  ], d ? 'walked ' + ago(nowMs() - d.at_ms) + ' ago, once a minute; the model archive is not reported by the engine'
+       : 'the disk has not been walked yet');
+  node('storage').innerHTML = html;
+}
+
+// ---- the panels that come from the first message
+function kv(rows) {
   var html = '';
-  for (var i = rows.length - 1; i >= 0 && i >= rows.length - 40; i -= 1) {
-    var row = rows[i];
-    html += '<tr>';
-    COLS.forEach(function (c) {
-      var cls = c[0] === 'error_class' && row.error_class !== 'none' ? ' class="err"' : '';
-      if (c[0] === 'outcome') { cls = ' class="' + (row.outcome === 'stop' ? 'stop' : '') + '"'; }
-      html += '<td' + cls + '>' + cell(row, c[0]) + '</td>';
-    });
-    html += '</tr>';
+  for (var i = 0; i < rows.length; i++) {
+    html += '<div><span>' + rows[i][0] + '</span><span>' + rows[i][1] + '</span></div>';
   }
-  body.innerHTML = html;
+  return html;
 }
 
-function setStatus(text, live) {
+function renderModel() {
+  if (!header) { return; }
+  var h = header, s = newest() || {}, f = h.flags || {};
+  node('modelPanel').innerHTML = kv([
+    ['model', word(h.model)],
+    ['quantisation', word(h.quantisation)],
+    ['profile', word(h.profile)],
+    ['context native', number(h.context_native, 0) + ' tok'],
+    ['context maximum', number(h.context_max, 0) + ' tok'],
+    ['concurrency', number(h.concurrency_serving, 0) + ' serving slots'],
+    ['service uptime', h.uptime_s + ' s'],
+    ['engine uptime', h.engine_uptime_s === undefined || h.engine_uptime_s === null ? 'not reported' : h.engine_uptime_s + ' s'],
+    ['supervisor uptime', h.service_uptime_s === undefined || h.service_uptime_s === null ? 'not reported' : h.service_uptime_s + ' s'],
+    ['model load time', 'not reported'],
+    ['load phases', 'not reported'],
+    ['requests since start', number(s.requests_total, 0)],
+    ['prompt tokens since start', number(s.prompt_tokens_total, 0)],
+    ['generated tokens since start', number(s.generated_tokens_total, 0)],
+    ['reused tokens since start', number(s.reused_tokens_total, 0)],
+    ['prefill capacity', number(f.prefill_capacity, 0) + ' tok'],
+    ['kv resident', number(f.kv_resident, 0) + ' tok'],
+    ['cpu workers', number(f.cpu_workers, 0)],
+    ['spec min p', number(f.spec_min_p, 2)],
+    ['prefix tail', word(f.prefix_tail)],
+    ['prefix block tokens', number(f.prefix_block_tokens, 0)],
+    ['prefix retention', number(f.prefix_retention_min, 0) + ' min'],
+    ['conversation cache', f.conversation_cache === true ? 'on' : f.conversation_cache === false ? 'off' : 'not reported']
+  ]);
+}
+
+function renderSystem() {
+  if (!header || !header.system) { return; }
+  var y = header.system;
+  node('systemPanel').innerHTML = kv([
+    ['gpu', word(y.gpu_name)],
+    ['vram total', number(y.vram_total_mib, 0) + ' MiB'],
+    ['driver', word(y.driver)],
+    ['cuda', word(y.cuda)],
+    ['compute capability', word(y.compute)],
+    ['power limit enforced', number(y.power_enforced_w, 0) + ' W'],
+    ['power limit default', number(y.power_default_w, 0) + ' W'],
+    ['power limit max', number(y.power_max_w, 0) + ' W'],
+    ['pcie', (y.pcie_gen === undefined || y.pcie_gen === null ? 'not reported' : 'gen ' + y.pcie_gen) +
+      ', ' + (y.pcie_width === undefined || y.pcie_width === null ? 'width not reported' : 'width ' + y.pcie_width)],
+    ['cpu', word(y.cpu_model)],
+    ['cores logical', number(y.cores_logical, 0)],
+    ['cores physical', number(y.cores_physical, 0)],
+    ['cores this process may use', number(y.cores_allowed, 0)],
+    ['ram total', number(y.ram_total_mib, 0) + ' MiB'],
+    ['swap total', number(y.swap_total_mib, 0) + ' MiB'],
+    ['os', word(y.os)],
+    ['kernel or build', word(y.kernel)]
+  ]);
+}
+
+function renderPrefix() {
+  var s = newest();
+  if (!s) { return; }
+  node('prefixPanel').innerHTML = kv([
+    ['nodes', number(s.cache_nodes, 0)],
+    ['blocks', number(s.cache_blocks, 0)],
+    ['used', number(s.cache_used_mib, 0) + ' MiB of ' + number(s.cache_budget_mib, 0) + ' MiB'],
+    ['hits', number(s.cache_hits, 0)],
+    ['shared hits', number(s.cache_shared_hits, 0)],
+    ['misses', number(s.cache_misses, 0)],
+    ['evicted', number(s.cache_evicted, 0)],
+    ['requests', number(s.cache_requests, 0)],
+    ['requests that hit', number(s.cache_hit_requests, 0)],
+    ['token hit ratio', number(value(s, 'cache_token_hit_ratio', 100), 1) + ' %'],
+    ['reuse, last request', number(value(s, 'reuse_rate'), 1) + ' %'],
+    ['reuse, last minute', number(value(s, 'reuse_rate_min'), 1) + ' %'],
+    ['requests, last minute', number(s.requests_min, 0)],
+    ['oldest entry age', 'not reported'],
+    ['newest entry age', 'not reported']
+  ]);
+}
+// ---- the per-core heat strip: one row per core, colour by load, 5 s steps
+function drawHeat() {
+  var c = node('heat'), i, cores = 0;
+  if (!c.getContext) { return; }
+  for (i = 0; i < coreRows.length; i++) { if (coreRows[i].load.length > cores) { cores = coreRows[i].load.length; } }
+  if (!cores) {
+    node('heatRead').textContent = 'per-core load: not reported on this operating system';
+    node('heatNow').textContent = '-';
+    return;
+  }
+  var ctx = c.getContext('2d');
+  if (!ctx) { return; }
+  c.width = 361;
+  c.height = cores;
+  c.style.height = Math.max(cores * 3, 24) + 'px';
+  var style = getComputedStyle(document.documentElement);
+  var cold = (style.getPropertyValue('--grid') || '#242c36').trim();
+  var warm = (style.getPropertyValue('--c3') || '#d29922').trim();
+  var hot = (style.getPropertyValue('--c6') || '#f85149').trim();
+  ctx.fillStyle = cold;
+  ctx.fillRect(0, 0, c.width, c.height);
+  var from = nowMs() - WINDOW_MS, last = null;
+  for (i = 0; i < coreRows.length; i++) {
+    var row = coreRows[i], x = Math.round((row.at_ms - from) / WINDOW_MS * (c.width - 1));
+    if (x < 0) { continue; }
+    last = row;
+    for (var r = 0; r < row.load.length; r++) {
+      var load = row.load[r];
+      if (load <= 5) { continue; }
+      ctx.fillStyle = load > 66 ? hot : load > 25 ? warm : cold;
+      ctx.fillRect(x, r, 1, 1);
+    }
+  }
+  var peak = 0, sum = 0;
+  if (last) {
+    for (i = 0; i < last.load.length; i++) { if (last.load[i] > peak) { peak = last.load[i]; } sum += last.load[i]; }
+    node('heatNow').innerHTML = 'peak ' + peak + '%   mean ' + Math.round(sum / last.load.length) + '%';
+    node('heatRead').textContent = last.load.length + ' cores, ' + coreRows.length + ' rows of 5 s; ' +
+      'grey is under 5 per cent, amber 25, red 66';
+  }
+}
+
+// ---- the table of finished requests: the last request's own numbers live here, not in the tiles
+function renderTable() {
+  var head = '<tr>', i;
+  for (i = 0; i < COLS.length; i++) { head += '<th>' + COLS[i][1] + '</th>'; }
+  head += '</tr>';
+  var table = node('requests');
+  table.getElementsByTagName('thead')[0].innerHTML = head;
+  var body = '';
+  for (i = rows.length - 1; i >= 0 && i >= rows.length - 120; i--) {
+    var r = rows[i];
+    body += '<tr><td>' + clock(r.at_ms) + '</td><td class="' +
+      (r.outcome === 'stop' ? 'stop' : r.outcome === 'error' ? 'err' : '') + '">' + word(r.outcome) + '</td><td' +
+      (r.error_class && r.error_class !== 'none' ? ' class="err"' : '') + '>' + word(r.error_class) + '</td><td>' +
+      number(r.prompt_tokens, 0) + '</td><td>' + number(r.cached_tokens, 0) + '</td><td>' + number(r.output_tokens, 0) +
+      '</td><td>' + number(r.ttft_ms, 0) + '</td><td>' + number(r.prefill_tps, 0) + '</td><td>' +
+      number(r.decode_tps, 1) + '</td><td>' + number(r.total_ms, 0) + '</td></tr>';
+  }
+  table.getElementsByTagName('tbody')[0].innerHTML = body || '<tr><td colspan="10">no finished request yet</td></tr>';
+}
+
+// ---- the header: which service this is, and an uptime that ticks between messages
+function renderHeader() {
+  if (!header) { return; }
+  node('service').textContent = word(header.service) + ' ' + word(header.version);
+  node('model').textContent = word(header.model);
+  node('version').textContent = 'charts: last ' + Math.round((header.window_s || 1800) / 60) + ' min';
+  node('ready').textContent = header.ready ? 'ready' : 'not ready';
+  node('ready').className = 'badge ' + (header.ready ? 'ok' : 'bad');
+  upBase = header.uptime_s || 0;
+  upAt = nowMs();
+  limitW = header.system ? numOrNull(header.system.power_enforced_w) : null;
+  tickUptime();
+  renderModel();
+  renderSystem();
+  node('foot').innerHTML = FOOT + (header.gaps && header.gaps.length ?
+    ' this build does not report: <b>' + header.gaps.join(', ') + '</b>.' : '');
+}
+
+function tickUptime() {
+  if (upBase === null) { return; }
+  node('uptime').textContent = 'up ' + ago((upBase + (nowMs() - upAt) / 1000) * 1000);
+}
+
+// ---- the socket: the server speaks, the page listens
+function say(text, live) {
   node('state').textContent = text;
-  node('dot').className = 'dot ' + (live ? 'live' : (text === 'down' ? 'down' : ''));
-  node('down').className = text === 'down' ? 'on' : '';
+  node('dot').className = 'dot ' + (live ? 'live' : 'down');
+  node('down').className = live ? '' : 'on';
 }
 
-function renderHead() {
-  if (!socket || !socket.info) { return; }
-  var h = socket.info;
-  node('service').textContent = h.service;
-  node('model').textContent = h.model;
-  node('version').textContent = 'v' + h.version;
-  node('ready').textContent = h.ready ? 'ready' : 'not ready';
-  node('ready').className = 'badge ' + (h.ready ? 'ok' : 'bad');
-  node('uptime').textContent = 'up ' + h.uptime_s + ' s';
+function ensurePanels() {
+  if (built) { return; }
+  built = true;
+  var i;
+  for (i = 0; i < MEMORY.length; i++) {
+    var m = MEMORY[i];
+    if (m.stack) { stacks.push(new Stack(node('memory'), m)); }
+    else { charts.push(new Chart(node('memory'), m)); }
+  }
+  for (i = 0; i < CHARTS.length; i++) { charts.push(new Chart(node('charts'), CHARTS[i])); }
+  for (i = 0; i < CPU.length; i++) { charts.push(new Chart(node('cpu'), CPU[i])); }
 }
 
-function trim() {
-  var right = samples.length ? samples[samples.length - 1].at_ms : 0;
-  var cut = right - WINDOW_MS;
-  while (samples.length && samples[0].at_ms < cut) { samples.shift(); }
-  while (rows.length > 200) { rows.shift(); }
+function renderAll() {
+  var from = nowMs() - WINDOW_MS, i;
+  renderTiles(newest());
+  renderActive(newest());
+  for (i = 0; i < charts.length; i++) { charts[i].draw(from); }
+  for (i = 0; i < stacks.length; i++) { stacks[i].draw(from); }
+  renderPrefix();
+  ticks++;
+  if (ticks === 1 || ticks % 5 === 0) { renderStorage(); renderStrip(); }
 }
 
-function receive(message) {
-  lastHeard = Date.now();
-  if (message.t === 'hello') {
-    socket.info = message.h;
-    renderHead();
-  } else if (message.t === 'history') {
-    WINDOW_MS = (message.window_s || 1800) * 1000;
-    samples = message.samples || [];
-    rows = message.requests || [];
-    draw();
-  } else if (message.t === 'sample') {
-    samples.push(message.s);
-    trim();
-    requestDraw();
-  } else if (message.t === 'request') {
-    rows.push(message.r);
-    trim();
-    requestDraw();
+function push(sample) {
+  samples.push(sample);
+  cap(samples, 1801);
+  while (samples.length && samples[0].at_ms < nowMs() - WINDOW_MS) { samples.shift(); }
+  ensurePanels();
+  renderAll();
+}
+
+function message(text) {
+  var m = null;
+  try { m = JSON.parse(text); } catch (e) { return; }
+  if (!m || !m.t) { return; }
+  if (m.t === 'hello') {
+    header = m.h;
+    renderHeader();
+  } else if (m.t === 'history') {
+    WINDOW_MS = (m.window_s || 1800) * 1000;
+    samples = m.samples || [];
+    rows = m.requests || [];
+    coreRows = m.cores || [];
+    disk = m.disk || null;
+    spans = {};
+    var list = m.spans || [];
+    for (var i = 0; i < list.length; i++) { spans[list[i].start_ms] = list[i]; }
+    ensurePanels();
+    renderAll();
+    renderStorage();
+    renderStrip();
+    renderTable();
+    drawHeat();
+  } else if (m.t === 'sample') {
+    push(m.s);
+  } else if (m.t === 'request') {
+    rows.push(m.r);
+    cap(rows, 120);
+    renderTable();
+  } else if (m.t === 'busy') {
+    spans[m.s.start_ms] = m.s;
+    renderStrip();
+  } else if (m.t === 'cores') {
+    coreRows.push({at_ms: m.at_ms, load: m.load || []});
+    cap(coreRows, 361);
+    drawHeat();
+  } else if (m.t === 'disk') {
+    disk = m.d;
+    renderStorage();
   }
 }
+
+var pinger = null;
 
 function connect() {
-  if (socket && (socket.readyState === 0 || socket.readyState === 1)) { return; }
-  var secure = window.location.protocol === 'https:';
-  var socketUrl = (secure ? 'wss://' : 'ws://') + window.location.host + '/ui-stats/stream';
-  setStatus('connecting', false);
-  socket = new WebSocket(socketUrl);
-  socket.onopen = function () {
+  var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  var sock;
+  try { sock = new WebSocket(proto + '//' + location.host + SOCKET); } catch (e) { say('cannot connect', false); retry(); return; }
+  socket = sock;
+  sock.onopen = function () {
     tries = 0;
-    setStatus('live', true);
+    say('live', true);
+    if (pinger) { clearInterval(pinger); }
+    pinger = setInterval(function () {
+      if (socket && socket.readyState === 1) { socket.send('ping'); }
+    }, 20000);
   };
-  socket.onmessage = function (event) {
-    var message = null;
-    try { message = JSON.parse(event.data); } catch (e) {}
-    if (message) { receive(message); }
+  sock.onmessage = function (ev) { message(ev.data); };
+  sock.onclose = function () {
+    if (pinger) { clearInterval(pinger); pinger = null; }
+    say('service down', false);
+    retry();
   };
-  socket.onclose = function () { setStatus('down', false); schedule(); };
-  socket.onerror = function () { setStatus('down', false); };
+  sock.onerror = function () { try { sock.close(); } catch (e) {} };
 }
 
-function schedule() {
-  tries += 1;
-  var wait = Math.min(1000 * (1 << Math.min(tries, 4)), 10000);
+function retry() {
+  var wait = Math.min(30000, 1000 * Math.pow(2, Math.min(tries++, 5)));
   setTimeout(connect, wait);
 }
 
-function keepalive() {
-  if (socket && socket.readyState === 1) {
-    if (Date.now() - lastHeard > 20000) { socket.close(); } else { socket.send('ping'); }
-  } else {
-    connect();
-  }
-}
-
-build();
 applyTheme(savedTheme());
-node('theme').onclick = function () {
+node('theme').addEventListener('click', function () {
   var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   applyTheme(next);
   rememberTheme(next);
-};
-node('foot').textContent = 'leleka control plane - /ui-stats - no key, read only';
+  drawHeat();
+});
+node('strip').addEventListener('click', function (ev) {
+  if (ev.target && ev.target.title) { node('stripRead').textContent = ev.target.title; }
+});
+node('storage').addEventListener('click', function (ev) {
+  var seg = ev.target;
+  if (!seg || !seg.title) { return; }
+  var box = seg.parentNode.parentNode.querySelector('.readout');
+  if (box) { box.textContent = seg.title; }
+});
+node('heat').addEventListener('pointermove', function (ev) {
+  var c = node('heat'), i;
+  if (!coreRows.length || !c.width) { return; }
+  var box = c.getBoundingClientRect();
+  if (!box.width) { return; }
+  var at = nowMs() - WINDOW_MS + (ev.clientX - box.left) / box.width * WINDOW_MS;
+  var best = null, gap = 1e18;
+  for (i = 0; i < coreRows.length; i++) {
+    var near = Math.abs(coreRows[i].at_ms - at);
+    if (near < gap) { gap = near; best = coreRows[i]; }
+  }
+  if (!best) { return; }
+  var core = Math.floor((ev.clientY - box.top) / box.height * best.load.length);
+  if (core < 0) { core = 0; }
+  if (core >= best.load.length) { core = best.load.length - 1; }
+  node('heatRead').textContent = clock(best.at_ms) + '   core ' + core + ' at ' + best.load[core] +
+    '%   ' + best.load.length + ' cores, 5 s steps';
+});
+node('foot').textContent = FOOT;
+renderTable();
 connect();
-setInterval(keepalive, 5000);
+setInterval(tickUptime, 1000);
+setInterval(function () { if (samples.length) { renderAll(); } }, 5000);
 </script>
 </body>
 </html>
