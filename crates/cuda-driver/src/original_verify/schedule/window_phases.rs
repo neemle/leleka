@@ -324,7 +324,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             || selection.vocabulary() != self.bank()?.geometry().vocabulary
         {
             self.failed = true;
-            return combine(Err(Error::InvalidQwenShape), self.abort_gpu_waits());
+            return combine(
+                Err(Error::InvalidQwenShape),
+                self.abort_gpu_waits("verifier.window.complete", "the window receipt is not this round's"),
+            );
         }
         self.completed_ids[..t].copy_from_slice(selection.ids());
         self.active = false;
@@ -344,12 +347,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             Ok(Ok(selection)) => self.complete_window(selection, (t, position, generation)),
             Ok(Err(primary)) => {
                 self.failed = true;
-                let cleanup = self.abort_gpu_waits();
+                let cleanup = self.abort_gpu_waits("verifier.window.run", "the window failed");
                 combine(Err(primary), cleanup)
             }
             Err(panic) => {
                 self.failed = true;
-                let _ = self.abort_gpu_waits();
+                let _ = self.abort_gpu_waits("verifier.window.run", "the window panicked");
                 std::panic::resume_unwind(panic)
             }
         }

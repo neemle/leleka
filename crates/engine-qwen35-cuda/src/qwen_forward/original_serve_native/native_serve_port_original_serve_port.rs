@@ -130,7 +130,9 @@ where
         }
         let _p = profile::span("round.discard_window");
         if let Err(e) = self.verifier.discard_window() {
-            eprintln!("leleka-serve nan-guard: the verifier could not take the refused window back ({e:?})");
+            // This is the take-back of BOTH the NaN guard's retry and the cancelled round (STRA-507): the line names
+            // the window, not the guard, because a cancel reaches it with no non-finite window anywhere.
+            eprintln!("leleka-serve round window: the verifier could not take the refused window back ({e:?})");
             self.failed = true;
             return Err(super::super::original_serve_verifier::driver_error(&e));
         }

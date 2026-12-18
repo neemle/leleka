@@ -265,6 +265,7 @@ pub(super) fn adopt_disassembled<'ctx>(
             }
         }
         Err(lost) => {
+            let lost = lost.in_phase("decode.disassemble");
             operator_line("disassemble", &lost);
             broken.get_or_insert(lost.error);
         }

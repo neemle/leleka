@@ -72,7 +72,11 @@ impl OriginalSpecController {
     ) -> SpecResult<Option<CommittedRound<E::Verified, E::AdaptiveWork>>> {
         let (verified, plan, next_round) = judged;
         if cancel() {
-            let _ = engine.drain_verified(verified);
+            if let Err(error) = engine.drain_verified(verified) {
+                // STRA-507: the receipt of the cancelled round could not be drained, and the engine marks itself
+                // poisoned on that. The cancel used to swallow it, so the teardown that followed had no trace of it.
+                eprintln!("leleka-serve drain after the cancelled round: {error:?}");
+            }
             return Err(self.abort(engine, round.target, round.draft, SpecError::Cancelled));
         }
         let (outputs, accepted) = accepted_prefix(engine, round, &verified);

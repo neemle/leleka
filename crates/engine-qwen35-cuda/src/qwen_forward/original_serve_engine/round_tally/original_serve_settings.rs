@@ -229,8 +229,11 @@ pub(crate) fn serve_request<E: OriginalSpecEngine>(
     let looped = serve_rounds(controller, engine, &mut tally, (&mut emit, &mut cancel, &mut clock_ms));
     if let Err(e) = looped {
         // Close the request best-effort (waits the last commit) so the controller is reusable
-        // unless a restore/finish failure already marked it failed.
-        let _ = controller.finish_request(engine);
+        // unless a restore/finish failure already marked it failed. When that close itself fails the last commit was
+        // never waited for, which is what the teardown of the device owners can then race with (STRA-507).
+        if let Err(error) = controller.finish_request(engine) {
+            eprintln!("leleka-serve finish after a cancelled round: {error:?}; the last commit was not waited for");
+        }
         return Err(e);
     }
     controller.finish_request(engine)?;

@@ -48,13 +48,18 @@ impl From<Error> for ServeFailure {
 }
 impl From<leleka_cuda_driver::Error> for ServeFailure {
     fn from(driver: leleka_cuda_driver::Error) -> Self {
-        let error = driver_error(&driver);
+        let error = driver_class(&driver);
         let detail = match &driver {
             leleka_cuda_driver::Error::InvalidDriverValue(message) => Some((*message).to_owned()),
             leleka_cuda_driver::Error::UnsupportedQwenOperation => {
                 Some("a compiled asset is unsealed or the operation is not supported by this build".to_owned())
             }
             leleka_cuda_driver::Error::GraphOutOfMemory { .. } => Some(driver.to_string()),
+            // A CUDA execution failure is the class the engine can say nothing about on its own, and the only one
+            // that reaches here without the driver having named the call. The driver's own fields say which call
+            // failed and with what CUDA code; the phase of the request is added by the caller that knows it
+            // (`in_phase`). No prompt, answer or other request content is ever part of it.
+            _ if error == Error::CudaExecution => Some(cuda_failure_text(&driver)),
             _ => None,
         };
         Self { error, detail }
@@ -68,9 +73,30 @@ impl ServeFailure {
             None => format!("{:?}", self.error),
         }
     }
+    /// Name the phase of the request this failure was seen in (which leg of the decode teardown closed the device
+    /// work, for a CUDA failure). It joins the detail, it never replaces it.
+    pub(crate) fn in_phase(mut self, phase: &'static str) -> Self {
+        self.detail = Some(match self.detail.take() {
+            Some(detail) => format!("{detail} phase={phase}"),
+            None => format!("phase={phase}"),
+        });
+        self
+    }
 }
 /// The runtime error class of a driver error (the same mapping every Original owner uses).
 pub(in crate::qwen_forward) fn driver_error(error: &leleka_cuda_driver::Error) -> Error {
+    let class = driver_class(error);
+    // The class is all that survives most of the serve path (`contract::Error` carries no text), so the driver's own
+    // fields are printed here as well: one line per CUDA failure, whatever the caller does with the class next.
+    if class == Error::CudaExecution {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "leleka-serve cuda failure: {}", cuda_failure_text(error));
+    }
+    class
+}
+/// The class of a driver error on its own, with no operator line (`ServeFailure::from` prints the same fields in the
+/// line it is itself asked to print).
+fn driver_class(error: &leleka_cuda_driver::Error) -> Error {
     use leleka_cuda_driver::Error as D;
     match error {
         D::NonFiniteMmqOutput(_) => Error::NonFinite,
@@ -80,6 +106,18 @@ pub(in crate::qwen_forward) fn driver_error(error: &leleka_cuda_driver::Error) -
         D::UnsupportedQwenOperation => Error::Unsupported(Stage::Session),
         D::InvalidDriverValue(_) => Error::Unsupported(Stage::Executor),
         _ => Error::CudaExecution,
+    }
+}
+/// What a CUDA failure says to the operator: the driver call that failed, the CUDA code it returned, and the name of
+/// the driver error the class stands for. A cleanup failure behind the failure that matters is named after it.
+fn cuda_failure_text(error: &leleka_cuda_driver::Error) -> String {
+    use leleka_cuda_driver::Error as D;
+    match error {
+        D::Driver { operation, code } => format!("call={operation} cuda_code={code} cuda_error=Driver"),
+        D::Multiple { primary, secondary } => {
+            format!("{} subsequent={}", cuda_failure_text(primary), cuda_failure_text(secondary))
+        }
+        other => format!("cuda_error={other:?} ({other})"),
     }
 }
 

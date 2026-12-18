@@ -61,6 +61,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.validate()?;
         Ok(self.resources.as_ref().ok_or(Error::ContextPoisoned)?.verifier_journal().has_ple())
     }
+    /// Whether the journal behind this graph was armed for the per-window snapshots a window take-back needs. A read
+    /// of that switch only: it waits for nothing, so the route of a take-back cannot itself touch the device.
+    pub(crate) fn verifier_window_snapshots_armed(&self) -> Result<bool> {
+        self.validate()?;
+        Ok(self.resources.as_ref().ok_or(Error::ContextPoisoned)?.verifier_qsa().window_snapshots_armed())
+    }
     pub(crate) fn verifier_begin_window(&self, bank: &crate::OriginalVerifyBank<'ctx>) -> Result<()> {
         self.validate()?;
         if self.launched {

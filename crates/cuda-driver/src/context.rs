@@ -7,9 +7,18 @@ use super::{
 };
 
 impl Context<'_> {
-    /// Private sticky failure primitive shared by native owners.
+    /// Private sticky failure primitive shared by native owners. The first poison of a context prints one
+    /// `leleka-serve context poison:` line naming the call site that wrote the flag: once it is set every later CUDA
+    /// call in the process refuses, and until STRA-507 nothing said who wrote it or when.
+    #[track_caller]
     pub(super) fn poison(&self) {
-        self.poisoned.set(true);
+        self.poisoned.poison_at("", "", "", std::panic::Location::caller());
+    }
+    /// `poison`, for a writer that can say why it gave up, which phase of the serve path it was in, and what was
+    /// still outstanding on the device when it did.
+    #[track_caller]
+    pub(super) fn poison_because(&self, reason: &str, phase: &str, outstanding: &str) {
+        self.poisoned.poison_at(reason, phase, outstanding, std::panic::Location::caller());
     }
     /// Retain the actual loaded API after uncertain completion/restoration.
     pub(super) fn retain_driver(&self) {
