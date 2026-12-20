@@ -1,4 +1,4 @@
-FROM ubuntu@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b
+FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 # The base image is pinned by digest. The apt packages are not pinned to versions: the Ubuntu archive keeps only the current
 # security/updates builds, so exact version pins (systemd=255.4-1ubuntu8.17, ca-certificates=20260601~24.04.1 ...) stop resolving
 # within months ("Version ... was not found") and the image can no longer be built. This image is a disposable fixture, not a
